@@ -1,0 +1,64 @@
+{
+bundle
+:
+"FRONTIER Lane L seed source"
+upstream_repository
+:
+"karyaberkah2025/aSelf"
+upstream_ref
+:
+"main"
+upstream_commit
+:
+"db1d491ac5425f473a8c7aeb064d245f289e950a"
+0
+:
+"engine/artifact_store.py"
+1
+:
+"verification/independent_report_verifier.py"
+]
+0
+:
+"engine/__init__.py"
+1
+:
+"verification/__init__.py"
+]
+verification/tcb_ed25519_verifier.py
+:
+"Bound to aSelf TCB RunEnvelope identity/observation and execution attestation; not Lane L."
+sandbox/run_envelope.py
+:
+"Lane P execution lifecycle coupling."
+sandbox/tcb_ed25519.py
+:
+"Lane P TCB signing/attestation implementation."
+sandbox/supervisor_ipc.py
+:
+"Execution supervisor report producer."
+sandbox/execution_backend.py
+:
+"aSelf execution backend; excluded from Lane L."
+}
+engine/artifact_store.py
+:
+"Python standard library only"
+verification/independent_report_verifier.py
+:
+"Python standard library only"
+}
+0
+:
+"Source files are copied as Lane L candidates, not integrated into a repository."
+1
+:
+"No BedRock files or aSelf Lane P execution-control components are included."
+2
+:
+"No LICENSE file was found at the upstream repository root during packaging; verify licensing before redistribution."
+3
+:
+"No tests were run during packaging."
+]
+}
