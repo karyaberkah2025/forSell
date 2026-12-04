@@ -1,64 +1,62 @@
 {
-bundle
-:
-"FRONTIER Lane L seed source"
-upstream_repository
-:
-"karyaberkah2025/aSelf"
-upstream_ref
-:
-"main"
-upstream_commit
-:
-"db1d491ac5425f473a8c7aeb064d245f289e950a"
-0
-:
-"engine/artifact_store.py"
-1
-:
-"verification/independent_report_verifier.py"
-]
-0
-:
-"engine/__init__.py"
-1
-:
-"verification/__init__.py"
-]
-verification/tcb_ed25519_verifier.py
-:
-"Bound to aSelf TCB RunEnvelope identity/observation and execution attestation; not Lane L."
-sandbox/run_envelope.py
-:
-"Lane P execution lifecycle coupling."
-sandbox/tcb_ed25519.py
-:
-"Lane P TCB signing/attestation implementation."
-sandbox/supervisor_ipc.py
-:
-"Execution supervisor report producer."
-sandbox/execution_backend.py
-:
-"aSelf execution backend; excluded from Lane L."
-}
-engine/artifact_store.py
-:
-"Python standard library only"
-verification/independent_report_verifier.py
-:
-"Python standard library only"
-}
-0
-:
-"Source files are copied as Lane L candidates, not integrated into a repository."
-1
-:
-"No BedRock files or aSelf Lane P execution-control components are included."
-2
-:
-"No LICENSE file was found at the upstream repository root during packaging; verify licensing before redistribution."
-3
-:
-"No tests were run during packaging."
-]
+  "schema": "FRONTIER-LANE-L-SEED-MANIFEST-1",
+  "bundle": "FRONTIER Lane L seed source",
+  "lane": "L",
+  "status": "FOUNDATION_ONLY",
+  "upstream": {
+    "repository": "karyaberkah2025/aSelf",
+    "ref": "main",
+    "commit": "db1d491ac5425f473a8c7aeb064d245f289e950a"
+  },
+  "included_files": [
+    {
+      "path": "engine/__init__.py",
+      "role": "Python package marker",
+      "origin": "aSelf:engine/__init__.py"
+    },
+    {
+      "path": "engine/artifact_store.py",
+      "role": "FRONTIER-CANON-1 content-addressed artifact store",
+      "origin": "aSelf:engine/artifact_store.py",
+      "dependencies": ["Python standard library"],
+      "integrity": "Retained unchanged from the inspected aSelf source candidate."
+    }
+  ],
+  "excluded_from_lane_l": {
+    "independent_report_verifier.py": "FRONTIER-SUPERVISOR-REPORT-2 verifier; validates execution, stdout/stderr streams, isolation claims, and cgroup containment. This is Lane P execution evidence, not Lane L research evidence.",
+    "verification/tcb_ed25519_verifier.py": "Bound to aSelf TCB RunEnvelope identity, observations, and execution attestation.",
+    "sandbox/run_envelope.py": "Lane P execution lifecycle coupling.",
+    "sandbox/tcb_ed25519.py": "Lane P TCB signing and attestation implementation.",
+    "sandbox/supervisor_ipc.py": "Execution supervisor report producer.",
+    "sandbox/execution_backend.py": "aSelf Lane P execution backend."
+  },
+  "lane_boundaries": {
+    "owns": [
+      "research and intelligence domain model",
+      "source provenance and source snapshots",
+      "claim-to-evidence relationships",
+      "research artifacts and reproducible analysis records",
+      "Lane L-specific evidence validation"
+    ],
+    "does_not_own": [
+      "VM lifecycle",
+      "QEMU or systemd execution",
+      "cgroups or OS sandboxing",
+      "privileged launchers",
+      "execution supervisor or TCB lifecycle"
+    ],
+    "bedrock": "No BedRock source or lifecycle component is included or modified."
+  },
+  "implementation_status": {
+    "artifact_store": "seed foundation present",
+    "research_intelligence_engine": "not yet implemented; must be designed and built as new Lane L core",
+    "lane_l_evidence_verifier": "not yet implemented; supervisor report verifier was excluded",
+    "tests": "not run"
+  },
+  "notes": [
+    "This repository is a Lane L source seed, not a complete Research & Intelligence Engine.",
+    "Only source components inspected as Lane L foundations are included.",
+    "No aSelf Lane P execution-control components are imported.",
+    "Verify upstream licensing before redistribution."
+  ]
 }
