@@ -1,1 +1,1 @@
-"""Lane L evidence verification foundations."""
+"""Lane L artifact foundations."""
