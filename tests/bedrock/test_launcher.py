@@ -200,7 +200,6 @@ def test_promote_broker_socket_moves_into_protected_dir_before_chown(monkeypatch
     destination = "/run/test/control/b.sock"
     dest_states = [
         SimpleNamespace(st_mode=stat.S_IFSOCK | 0o770, st_uid=61000, st_gid=900),
-        SimpleNamespace(st_mode=stat.S_IFSOCK | 0o770, st_uid=61000, st_gid=812),
         SimpleNamespace(st_mode=stat.S_IFSOCK | 0o660, st_uid=61000, st_gid=812),
     ]
     missing = {"value": True}
