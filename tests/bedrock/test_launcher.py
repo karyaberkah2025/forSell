@@ -167,6 +167,8 @@ def test_alloc_uid_refuses_when_pool_accounts_missing(tmp_path, monkeypatch):
         L.alloc_uid()
 
 
-def test_uid_range_matches_service_guard():
-    from bedrock import service
-    assert (service.VM_UID_MIN, service.VM_UID_MAX) == (L.UID_BASE, L.UID_BASE + L.UID_COUNT)
+def test_uid_pool_is_exactly_128_dedicated_ids():
+    # The BedRock Monitor is deliberately not imported: aSelf TCB owns host
+    # lifecycle. Keep the launcher's per-run UID pool explicit and bounded.
+    assert L.UID_BASE == 61000
+    assert L.UID_COUNT == 128
