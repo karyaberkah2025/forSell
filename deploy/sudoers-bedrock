@@ -1,0 +1,1 @@
+%bedrock-ctl ALL=(root) NOPASSWD: /usr/local/sbin/bedrock-launch prep *, /usr/local/sbin/bedrock-launch start *, /usr/local/sbin/bedrock-launch destroy *
