@@ -158,7 +158,7 @@ fn control_rpc(socket_path: &PathBuf, request: Value) -> Result<Value, ApiError>
     limited
         .read_until(b'\n', &mut reply)
         .map_err(|_| ApiError::unavailable())?;
-    if reply.is_empty() || reply.len() > MAX_CONTROL_REPLY || !reply.ends_with(b'\n') {
+    if reply.is_empty() || reply.len() > MAX_CONTROL_REPLY || !reply.ends_with(b"\n") {
         return Err(ApiError::unavailable());
     }
     let value: Value = serde_json::from_slice(&reply).map_err(|_| ApiError::unavailable())?;
