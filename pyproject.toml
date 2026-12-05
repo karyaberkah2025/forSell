@@ -1,0 +1,6 @@
+[project]
+name = "frontier-lane-l"
+version = "0.1.0"
+description = "FRONTIER Lane L Research and Intelligence foundations"
+requires-python = ">=3.11"
+dependencies = []
