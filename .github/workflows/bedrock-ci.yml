@@ -175,10 +175,14 @@ jobs:
           sudo grep -q '"error":"DENIED"' "$log"
           status=$(curl -fsS http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token")
           printf '%s' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"] == "RUNNING" and d["active"] is True, d'
-          stop_code=$(curl -sS -o /tmp/bedrock-stop-body -w '%{http_code}' -X DELETE http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token" || true)
-          stopped=$(cat /tmp/bedrock-stop-body 2>/dev/null || true)
+          set +e
+          curl --disable -sS -o /tmp/bedrock-stop-body -w '%{http_code}' -X DELETE http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token" > /tmp/bedrock-stop-code
+          stop_curl_rc=$?
+          stop_code=$(cat /tmp/bedrock-stop-code)
+          stopped=$(cat /tmp/bedrock-stop-body)
+          set -e
+          echo "DELETE curl_rc=$stop_curl_rc HTTP=$stop_code body=$stopped"
           if [ "$stop_code" != "200" ]; then
-            echo "DELETE failed: HTTP $stop_code body=$stopped"
             sudo systemctl status bedrock-control.service --no-pager || true
             sudo journalctl -u bedrock-control.service -n 100 --no-pager || true
             sudo systemctl status "bedrock-run-$run_id.service" --no-pager || true
