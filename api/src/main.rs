@@ -171,9 +171,7 @@ fn control_rpc(socket_path: &PathBuf, request: Value) -> Result<Value, ApiError>
             "NOT_FOUND" => {
                 ApiError::new(StatusCode::NOT_FOUND, "RUN_NOT_FOUND", "run does not exist")
             }
-            "INVALID_RUN_ID" | "INVALID_CAPABILITIES" | "MALFORMED" => {
-                ApiError::bad_request()
-            }
+            "INVALID_RUN_ID" | "INVALID_CAPABILITIES" | "MALFORMED" => ApiError::bad_request(),
             "START_FAILED" | "FINALIZATION_FAILED" => ApiError::new(
                 StatusCode::CONFLICT,
                 "RUN_FAILED",
