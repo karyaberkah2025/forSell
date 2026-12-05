@@ -144,6 +144,15 @@ def cmd_prep(run):
                 os.write(fd, str(uid).encode())
             os.close(fd)
 
+def secure_broker_socket(path, expected_uid):
+    st = os.lstat(path)
+    if not stat.S_ISSOCK(st.st_mode) or st.st_uid != expected_uid:
+        raise RuntimeError("broker socket bukan socket milik UID run")
+    gid = grp.getgrnam("bedrock-ctl").gr_gid
+    os.chown(path, 0, gid, follow_symlinks=False)
+    os.chmod(path, 0o660, follow_symlinks=False)
+
+
 def cmd_start(run, mem, kernel, initrd, extra):
     check_run(run)
     if not mem.isdigit() or not 16 <= int(mem) <= 2048:
@@ -181,12 +190,12 @@ def cmd_start(run, mem, kernel, initrd, extra):
                 die(5, "broker socket tidak dibuat dalam batas waktu")
             time.sleep(0.05)
             continue
-        if not stat.S_ISSOCK(st.st_mode) or st.st_uid != uid:
+        try:
+            secure_broker_socket(sock, uid)
+        except (OSError, RuntimeError):
             subprocess.run([SYSTEMCTL, "kill", "--kill-whom=all", "-s", "KILL",
                             f"{PREFIX}{run}.service"], capture_output=True)
-            die(5, "broker socket bukan socket milik UID run")
-        os.chown(sock, 0, grp.getgrnam("bedrock-ctl").gr_gid, follow_symlinks=False)
-        os.chmod(sock, 0o660, follow_symlinks=False)
+            die(5, "gagal mengamankan broker socket")
         break
 
 def cmd_destroy(run):
