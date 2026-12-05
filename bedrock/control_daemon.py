@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import grp
 import json
+import logging
 import os
 import pwd
 import secrets
@@ -19,6 +20,8 @@ from bedrock.channel import serve
 from bedrock.drivers import SystemdQemuVM
 from bedrock.monitor import LIVE, Monitor
 from bedrock.service import build_monitor
+
+LOG = logging.getLogger("bedrock.control")
 
 MAX_REQUEST = 8192
 MAX_REPLY = 8192
@@ -106,7 +109,10 @@ class BedRockControl:
                 watch=lambda: stop_event.is_set() or self.driver.log_exceeded(run_id),
             )
         except Exception:
+            LOG.exception("guest broker session failed run_id=%s", run_id)
             reason = "ERROR"
+        else:
+            LOG.info("guest broker session ended run_id=%s reason=%s", run_id, reason)
         finally:
             with self.lock:
                 if self.monitor.state.get(run_id) in LIVE:

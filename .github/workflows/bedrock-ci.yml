@@ -160,6 +160,7 @@ jobs:
           done
           if ! sudo test -f "$log" || ! sudo grep -q 'BROKER_DONE' "$log"; then
             echo "Guest did not complete broker exchange; collecting diagnostics"
+            curl -sS http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token" || true
             sudo systemctl status bedrock-control.service --no-pager || true
             sudo journalctl -u bedrock-control.service -n 100 --no-pager || true
             sudo systemctl status "bedrock-run-$run_id.service" --no-pager || true
