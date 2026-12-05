@@ -149,9 +149,7 @@ jobs:
         run: |
           set -e
           token=$(sudo cat /etc/forsell/api.token)
-          response=$(curl -fsS -X POST http://127.0.0.1:8080/v1/runs \\
-            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \\
-            -d '{"capabilities":["ping"]}')
+          response=$(curl -fsS -X POST http://127.0.0.1:8080/v1/runs -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"capabilities":["ping"]}')
           run_id=$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
           case "$run_id" in run-*) ;; *) echo "invalid run id: $run_id"; exit 1;; esac
           log="/var/lib/bedrock/run/$run_id/serial.log"
