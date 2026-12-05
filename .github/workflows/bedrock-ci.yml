@@ -152,11 +152,22 @@ jobs:
           response=$(curl -fsS -X POST http://127.0.0.1:8080/v1/runs -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"capabilities":["ping"]}')
           run_id=$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
           case "$run_id" in run-*) ;; *) echo "invalid run id: $run_id"; exit 1;; esac
+          echo "Testing BedRock run $run_id"
           log="/var/lib/bedrock/run/$run_id/serial.log"
           for i in $(seq 1 30); do
             if sudo test -f "$log" && sudo grep -q 'BROKER_DONE' "$log"; then break; fi
             sleep 1
           done
+          if ! sudo test -f "$log" || ! sudo grep -q 'BROKER_DONE' "$log"; then
+            echo "Guest did not complete broker exchange; collecting diagnostics"
+            sudo systemctl status bedrock-control.service --no-pager || true
+            sudo journalctl -u bedrock-control.service -n 100 --no-pager || true
+            sudo systemctl status "bedrock-run-$run_id.service" --no-pager || true
+            sudo journalctl -u "bedrock-run-$run_id.service" -n 100 --no-pager || true
+            sudo find "/var/lib/bedrock/run/$run_id" -maxdepth 3 -type f -ls || true
+            sudo cat "$log" || true
+            exit 1
+          fi
           sudo grep -q '"result":"pong"' "$log"
           sudo grep -q '"error":"DENIED"' "$log"
           status=$(curl -fsS http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token")
