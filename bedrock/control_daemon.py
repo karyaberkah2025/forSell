@@ -85,10 +85,12 @@ class BedRockControl:
                 self.monitor.admit_certified(run_id, cert)
                 self.monitor.start(run_id)
             except Exception as exc:
+                LOG.exception("run startup failed run_id=%s", run_id)
                 if self.monitor.state.get(run_id) in LIVE:
                     try:
                         self.monitor.finish(run_id)
                     except Exception:
+                        LOG.exception("run startup rollback failed run_id=%s", run_id)
                         raise ControlError("FINALIZATION_FAILED", "start cleanup failed closed") from None
                 raise ControlError("START_FAILED", type(exc).__name__) from None
             record = {"state": "RUNNING", "reason": None, "stop": stop_event}
