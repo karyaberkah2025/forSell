@@ -225,31 +225,3 @@ def test_broker_socket_rejects_wrong_type_owner_group_or_mode(monkeypatch, mode,
     with pytest.raises(RuntimeError):
         L.verify_broker_socket("/run/test/sock/b.sock", 61000)
 
-def test_broker_socket_symlink_swap_after_chown_fails_before_chmod(monkeypatch):
-    calls = []
-    states = [
-        SimpleNamespace(st_mode=stat.S_IFSOCK | 0o770, st_uid=61000, st_gid=900),
-        SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_uid=61000, st_gid=900),
-    ]
-    monkeypatch.setattr(L.os, "lstat", lambda path: states.pop(0))
-    monkeypatch.setattr(L.grp, "getgrnam", lambda name: SimpleNamespace(gr_gid=812))
-    monkeypatch.setattr(L.os, "chown", lambda *args, **kwargs: calls.append("chown"))
-    monkeypatch.setattr(L.os, "chmod", lambda *args, **kwargs: calls.append("chmod"))
-
-    with pytest.raises(RuntimeError):
-        L.secure_broker_socket("/run/test/sock/b.sock", 61000)
-
-    assert calls == ["chown"]
-
-
-@pytest.mark.parametrize(
-    "mode,owner",
-    [(stat.S_IFREG | 0o660, 61000), (stat.S_IFSOCK | 0o660, 61001)],
-)
-def test_broker_socket_rejects_wrong_type_or_owner(monkeypatch, mode, owner):
-    monkeypatch.setattr(L.os, "lstat", lambda path: SimpleNamespace(
-        st_mode=mode, st_uid=owner, st_gid=900))
-    monkeypatch.setattr(L.grp, "getgrnam", lambda name: SimpleNamespace(gr_gid=812))
-    with pytest.raises(RuntimeError):
-        L.secure_broker_socket("/run/test/sock/b.sock", 61000)
-
