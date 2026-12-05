@@ -1,6 +1,8 @@
 import importlib.machinery
 import importlib.util
 import os
+import stat
+from types import SimpleNamespace
 
 import pytest
 
@@ -172,3 +174,27 @@ def test_uid_pool_is_exactly_128_dedicated_ids():
     # lifecycle. Keep the launcher's per-run UID pool explicit and bounded.
     assert L.UID_BASE == 61000
     assert L.UID_COUNT == 128
+
+
+def test_broker_socket_is_granted_only_to_control_group(monkeypatch):
+    calls = []
+    monkeypatch.setattr(L.os, "lstat", lambda path: SimpleNamespace(
+        st_mode=stat.S_IFSOCK | 0o770, st_uid=61000))
+    monkeypatch.setattr(L.grp, "getgrnam", lambda name: SimpleNamespace(gr_gid=812))
+    monkeypatch.setattr(L.os, "chown", lambda *args, **kwargs: calls.append(("chown", args, kwargs)))
+    monkeypatch.setattr(L.os, "chmod", lambda *args, **kwargs: calls.append(("chmod", args, kwargs)))
+
+    L.secure_broker_socket("/run/test/sock/b.sock", 61000)
+
+    assert calls == [
+        ("chown", ("/run/test/sock/b.sock", 0, 812), {"follow_symlinks": False}),
+        ("chmod", ("/run/test/sock/b.sock", 0o660), {"follow_symlinks": False}),
+    ]
+
+
+@pytest.mark.parametrize("mode,owner", [(stat.S_IFREG | 0o660, 61000),
+                                         (stat.S_IFSOCK | 0o660, 61001)])
+def test_broker_socket_rejects_wrong_type_or_owner(monkeypatch, mode, owner):
+    monkeypatch.setattr(L.os, "lstat", lambda path: SimpleNamespace(st_mode=mode, st_uid=owner))
+    with pytest.raises(RuntimeError):
+        L.secure_broker_socket("/run/test/sock/b.sock", 61000)
