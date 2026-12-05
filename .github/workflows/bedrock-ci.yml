@@ -124,7 +124,9 @@ jobs:
         run: |
           cargo build --release --manifest-path api/Cargo.toml
           sudo install -o root -g root -m 0755 target/release/forsell-api /usr/local/bin/forsell-api
-          sudo ln -s "$GITHUB_WORKSPACE" /opt/forsell
+          sudo install -d -o root -g root -m 0755 /opt/forsell
+          sudo cp -a "$GITHUB_WORKSPACE"/. /opt/forsell/
+          sudo chown -R root:root /opt/forsell
       - name: Provision test-only service credentials
         run: |
           set -e
