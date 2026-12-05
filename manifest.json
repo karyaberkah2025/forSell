@@ -1,62 +1,32 @@
 {
-  "schema": "FRONTIER-LANE-L-SEED-MANIFEST-1",
-  "bundle": "FRONTIER Lane L seed source",
+  "schema": "FRONTIER-LANE-L-MANIFEST-2",
+  "bundle": "FRONTIER Lane L Research and Intelligence Engine",
   "lane": "L",
-  "status": "FOUNDATION_ONLY",
+  "status": "FOUNDATION_IMPLEMENTED",
   "upstream": {
     "repository": "karyaberkah2025/aSelf",
     "ref": "main",
     "commit": "db1d491ac5425f473a8c7aeb064d245f289e950a"
   },
-  "included_files": [
-    {
-      "path": "engine/__init__.py",
-      "role": "Python package marker",
-      "origin": "aSelf:engine/__init__.py"
-    },
-    {
-      "path": "engine/artifact_store.py",
-      "role": "FRONTIER-CANON-1 content-addressed artifact store",
-      "origin": "aSelf:engine/artifact_store.py",
-      "dependencies": ["Python standard library"],
-      "integrity": "Retained unchanged from the inspected aSelf source candidate."
-    }
-  ],
-  "excluded_from_lane_l": {
-    "independent_report_verifier.py": "FRONTIER-SUPERVISOR-REPORT-2 verifier; validates execution, stdout/stderr streams, isolation claims, and cgroup containment. This is Lane P execution evidence, not Lane L research evidence.",
-    "verification/tcb_ed25519_verifier.py": "Bound to aSelf TCB RunEnvelope identity, observations, and execution attestation.",
-    "sandbox/run_envelope.py": "Lane P execution lifecycle coupling.",
-    "sandbox/tcb_ed25519.py": "Lane P TCB signing and attestation implementation.",
-    "sandbox/supervisor_ipc.py": "Execution supervisor report producer.",
-    "sandbox/execution_backend.py": "aSelf Lane P execution backend."
+  "components": {
+    "artifact_store": {"path": "engine/artifact_store.py", "status": "existing", "contract": "FRONTIER-CANON-1"},
+    "domain_model": {"path": "engine/domain.py", "status": "implemented", "entities": ["SourceSnapshot", "Claim", "EvidenceLink", "Experiment", "ResearchResult"]},
+    "provenance": {"path": "engine/provenance.py", "status": "implemented", "capabilities": ["source content digest verification", "artifact reference verification"]},
+    "evidence_graph": {"path": "engine/evidence.py", "status": "implemented", "relations": ["supports", "contradicts", "contextualizes"]},
+    "independent_verifier": {"path": "engine/verifier.py", "status": "implemented", "contract": "FRONTIER-LANE-L-VERIFICATION-1"},
+    "research_bundle": {"path": "engine/research.py", "status": "implemented", "contract": "FRONTIER-RESEARCH-BUNDLE-1"}
   },
   "lane_boundaries": {
-    "owns": [
-      "research and intelligence domain model",
-      "source provenance and source snapshots",
-      "claim-to-evidence relationships",
-      "research artifacts and reproducible analysis records",
-      "Lane L-specific evidence validation"
-    ],
-    "does_not_own": [
-      "VM lifecycle",
-      "QEMU or systemd execution",
-      "cgroups or OS sandboxing",
-      "privileged launchers",
-      "execution supervisor or TCB lifecycle"
-    ],
+    "owns": ["research and intelligence domain model", "source provenance and source snapshots", "claim-to-evidence relationships", "research artifacts and reproducible analysis records", "Lane L-specific evidence validation"],
+    "does_not_own": ["VM lifecycle", "QEMU or systemd execution", "cgroups or OS sandboxing", "privileged launchers", "execution supervisor or TCB lifecycle"],
     "bedrock": "No BedRock source or lifecycle component is included or modified."
   },
-  "implementation_status": {
-    "artifact_store": "seed foundation present",
-    "research_intelligence_engine": "not yet implemented; must be designed and built as new Lane L core",
-    "lane_l_evidence_verifier": "not yet implemented; supervisor report verifier was excluded",
-    "tests": "not run"
+  "verification": {
+    "unit_tests": "added; execution pending CI",
+    "formal_proofs": "not yet completed",
+    "truth_guarantee": "Structural verification does not establish source truth or scientific correctness."
   },
-  "notes": [
-    "This repository is a Lane L source seed, not a complete Research & Intelligence Engine.",
-    "Only source components inspected as Lane L foundations are included.",
-    "No aSelf Lane P execution-control components are imported.",
-    "Verify upstream licensing before redistribution."
-  ]
+  "runtime_dependencies": [],
+  "python_requires": ">=3.11",
+  "documentation": ["README.md", "docs/ARCHITECTURE.md", "docs/VERIFICATION.md"]
 }
