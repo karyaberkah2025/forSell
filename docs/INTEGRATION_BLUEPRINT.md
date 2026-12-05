@@ -71,3 +71,48 @@ New public APIs are Rust. The API must not directly launch QEMU or call privileg
 ## 8. Non-negotiable
 
 No source rewrite when donor implementation exists. Preserve donor SHA, tests, and security boundaries. Failed/blocked tests remain visible. One run has one lifecycle owner. A copy is not an integration until its exact candidate commit passes the relevant runtime tests.
+
+
+## 9. Executable integration checkpoint — 2026-12-05
+
+### BedRock imported into forSell
+
+Donor: `karyaberkah2025/BedRock@13fb5487a3fc9bc86f9a6c92e85eb6578a962b3a`  
+Donor Git tree: `f7d3099500d7e645515b608c621d7f01aa847448`
+
+The following donor runtime source is present in forSell: `bedrock/{anchor,broker,cert,channel,drivers,file_ledger,ledger,monitor,replay,service,supervisor}.py`, the fixed launcher and installer under `deploy/`, and the TLA+ lifecycle model under `spec/`. Original donor tests are under `tests/bedrock/`; path changes are documented in `integrations/bedrock/README.md`.
+
+### Runtime evidence on the integrated repository
+
+forSell commit `fc9394fb5818373db11b0660ec74a750e926acc1` passed:
+- BedRock unit/contract suite;
+- TLC lifecycle model workflow;
+- privileged QEMU/KVM workflow, with 37/37 per-run UID/systemd guest/broker/attack tests and 11/11 QEMU hardening/guest tests passing.
+
+The VM workflow provisioned a guest kernel/initramfs, installed the fixed launcher, and exercised the actual systemd + QEMU path. It is stronger evidence than static command-construction tests. It still does not establish resistance to a privileged host administrator, independent remote attestation, or all kernel/systemd versions.
+
+### Rust API and control daemon
+
+The Rust API lives under `api/`; its public surface is:
+- `GET /healthz`
+- `POST /v1/runs`
+- `GET /v1/runs/{run_id}`
+- `DELETE /v1/runs/{run_id}`
+
+The API is loopback-only and bearer-token protected. It forwards typed, bounded JSON over a Unix socket. `bedrock/control_daemon.py` checks peer UID via `SO_PEERCRED`; BedRock Monitor remains the only lifecycle authority. The API identity is deliberately not a member of `bedrock-ctl`. Only the non-root BedRock control identity has the narrow sudoers permission to invoke the fixed launcher.
+
+**Current capability boundary:** v1 exposes only `ping` on a fixed operator-provisioned guest image. It does not accept arbitrary code, arbitrary kernel/initramfs paths, file operations, or agent-generated commands. This is a functioning lifecycle/control vertical slice, not a general-purpose execution API.
+
+The Rust workflow has been added for formatting, unit tests, and Clippy. API↔daemon HTTP end-to-end validation and deployment on the owner's target host remain open.
+
+### aSelf mathematical synthesis/atom recovery
+
+The aSelf audit covered all 12 visible branches and inspected the initial repository commit, the tested #257 source snapshot, the green baseline, the mainline consolidation, and TRUE LINE/review candidates. No executable mathematical synthesis/atom source, formal-language implementation, or canonical E1–E6 harness was present in those Git trees. The master registry itself marks the E2 canonical source/harness missing and E6 as bounded partial success. Therefore no language choice can be responsibly inferred and no substitute is being invented. The existing aSelf artifact store is verified byte-for-byte identical to the donor blob `813db39718d66814ef7d93276a1e3464f00bcb3f`.
+
+### Security limitations retained
+
+- BedRock FileAnchor is a local HMAC anchor, not an independent TPM/remote monotonic counter.
+- BedRock certificates are HMAC-based, not Ed25519/public-key remote attestation.
+- Rust API bearer token and BedRock master key must be provisioned out of band; neither is committed.
+- Target-host provisioning and a full API→Unix IPC→systemd launcher→guest round-trip using owner-supplied guest images remain NOT RUN.
+- aSelf TCB remains HOLD and must not concurrently own BedRock VM lifecycle.

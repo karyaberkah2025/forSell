@@ -1,46 +1,44 @@
-# FRONTIER — forSell Integration Workspace
+# FRONTIER — forSell integration workspace
 
-forSell is the convergence repository for the existing aSelf and BedRock systems. It is **not a greenfield rewrite** and the current Lane L code is not yet the canonical recovered research/synthesis engine.
+forSell is the convergence repository for the existing aSelf and BedRock systems. It is **not a greenfield rewrite**.
 
-## Integration objective
+## Selected system ownership
 
-Preserve and integrate functioning source from:
+- **aSelf:** exact FRONTIER-CANON-1 artifact store and Lane L research/evidence/provenance foundation. Its sandbox/TCB remains a candidate for later independent verification; it is not the active VM lifecycle owner because its baseline did not exercise production worker execution and later runtime finalization attempts failed closed.
+- **BedRock:** active first vertical slice for untrusted VM lifecycle—QEMU/KVM, dedicated per-run UID/GID, fixed privileged launcher, systemd resource/security properties, monitor/replay, file ledger/anchor, capability broker, and guest-host Unix channel.
+- **Rust API:** public HTTP control surface. Python BedRock controller is reachable only through a bounded Unix socket with peer-UID validation. The API is loopback-only and bearer-token protected.
 
-- **aSelf:** artifact identity, Linux worker execution, sandboxing, TCB, lifecycle, recovery, attestation, verification, and recovered research/synthesis assets.
-- **BedRock:** QEMU/KVM microVM isolation, per-run identity, capability broker, guest-host channel, durable ledger/anchor, and lifecycle model.
-- **forSell:** the integration target, source provenance, research-domain interfaces, and eventual Rust API/control surface.
+A run has exactly one lifecycle owner: BedRock Monitor. aSelf TCB must not concurrently start, stop, or recover the same VM.
 
-The source audit, exact donor references, evidence limits, proposed subsystem ownership, and integration gates are recorded in [docs/INTEGRATION_BLUEPRINT.md](docs/INTEGRATION_BLUEPRINT.md).
+## Imported and validated components
 
-## Existing code in forSell
+- engine/artifact_store.py is byte-for-byte the same Git blob as aSelf's tested baseline (813db39718d66814ef7d93276a1e3464f00bcb3f).
+- BedRock runtime source and tests are imported under bedrock/, deploy/, spec/, and tests/bedrock/.
+- api/ contains the Rust HTTP API.
+- bedrock/control_daemon.py implements the private Unix-socket control boundary.
+- deploy/bedrock-control.service and deploy/forsell-api.service define separate service identities.
 
-- `engine/artifact_store.py`: FRONTIER-CANON-1 content-addressed artifact store inherited from aSelf.
-- `engine/domain.py`, `provenance.py`, `evidence.py`, `verifier.py`, `research.py`: Lane L domain and evidence prototype.
-- `engine/core.py`, `engine/cli.py`: JSON-driven orchestration prototype.
+## API v1
 
-**Important limitation:** the current demo job is synthetic. The current provider loads a supplied JSON draft; it does not autonomously search the web or perform model-based research. The recovered aSelf registry describes E1–E6 research, but the executable canonical synthesis/atom engine has not yet been located and pinned in the inspected repository trees. Do not treat the current prototype as its replacement.
+- GET /healthz
+- POST /v1/runs — start a fixed, configured guest with the ping capability.
+- GET /v1/runs/{run_id} — inspect run state.
+- DELETE /v1/runs/{run_id} — stop/finalize the VM.
 
-## Integration constraints
+The initial capability allowlist intentionally contains only ping. This is a real VM lifecycle/control slice, **not yet an arbitrary-code execution or autonomous agent API**. The guest kernel/initramfs are provisioned by the operator and are never supplied by an API caller. Remote exposure requires a trusted TLS/authentication proxy; the Rust server refuses non-loopback binds.
 
-1. Reuse donor implementations; do not recreate them from descriptions.
-2. Keep exact donor commit/blob provenance and original tests with every imported subsystem.
-3. Maintain one authoritative host lifecycle/TCB. Do not let aSelf and BedRock independently control the same run without a reviewed adapter contract.
-4. Keep fail-closed security and recovery behavior; never relax a gate just to obtain a green test.
-5. New public API surfaces must be implemented in **Rust**. Existing Python components may remain behind a narrow typed IPC/process boundary until a tested migration is justified.
-6. Treat CI results as scoped evidence, not blanket production-security acceptance.
+See [API deployment and contract](api/README.md), [BedRock integration](integrations/bedrock/README.md), and the [integration blueprint](docs/INTEGRATION_BLUEPRINT.md).
 
-## Current work state
+## Research Core status
 
-- Source audit and integration blueprint: recorded.
-- Bulk aSelf/BedRock source import: not started.
-- Canonical aSelf synthesis/atom source recovery: pending.
-- aSelf ↔ BedRock lifecycle adapter: not validated.
-- Rust API: not started.
+engine/core.py and the JSON CLI remain a Lane L orchestration prototype. The demo job is synthetic and does not perform autonomous retrieval or model-based research. The inspected aSelf branch trees and research registry did not expose the canonical mathematical synthesis/atom executable or source harness. E1–E6 are documented as bounded research; E2's earlier completeness claim was corrected, and E6 is partial success. Do not replace the missing engine with a fabricated reconstruction.
 
-## Local prototype test command
+## Verification
 
-```bash
-python -m unittest discover -s tests -v
-```
+- BedRock unit/contract suite: .github/workflows/bedrock-ci.yml
+- BedRock privileged QEMU/KVM runtime suite: same workflow's vm-tests job
+- BedRock TLA+ lifecycle model check: .github/workflows/bedrock-tlc.yml
+- Rust API formatting, tests and Clippy: .github/workflows/rust-api-ci.yml
+- Lane L prototype suite: .github/workflows/ci.yml
 
-See [docs/INTEGRATION_BLUEPRINT.md](docs/INTEGRATION_BLUEPRINT.md) before changing subsystem ownership or importing donor source.
+CI evidence is scoped to the tests actually run. It is not a blanket production-security certification. See manifest.json for exact source commits and status.

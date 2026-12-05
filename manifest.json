@@ -1,98 +1,127 @@
 {
-  "schema": "FRONTIER-FORSELL-INTEGRATION-MANIFEST-1",
-  "bundle": "FRONTIER forSell — aSelf + BedRock Integration",
+  "schema": "FRONTIER-FORSELL-INTEGRATION-MANIFEST-2",
+  "bundle": "FRONTIER forSell — aSelf + BedRock + Rust API",
   "lane": "L",
-  "status": "INTEGRATION_AUDIT_IN_PROGRESS",
-  "upstream": {
-    "repository": "karyaberkah2025/aSelf",
-    "ref": "main",
-    "commit": "db1d491ac5425f473a8c7aeb064d245f289e950a"
-  },
-  "integration_sources": {
+  "status": "BEDROCK_RUNTIME_IMPORTED_RUST_API_UNDER_CI",
+  "repositories": {
     "aSelf": {
       "repository": "karyaberkah2025/aSelf",
       "current_main": "db1d491ac5425f473a8c7aeb064d245f289e950a",
       "tested_baseline_commit": "b9ec88f27aa6a6fde8582061c8364137eac70af8",
+      "tested_baseline_tree": "79da273b7c20b9a8fa5288c15b10694629c79c4f",
       "tested_baseline_run": "46022014383",
-      "tested_baseline_result": "SUCCESS; 824 passed, 1 deselected; worker_execution NOT_EXERCISED; final_attestation_bundle null",
-      "green_baseline_branch": "integration/green-baseline-run257-2026-11-28",
-      "green_baseline_head": "833cc8fdd8e8eb407de46d17204e59bf3298d68c",
-      "true_line_candidate_branch": "integration/v27-run173-round14-identity-fixes-2026-11-26",
-      "true_line_candidate_head": "9a26cca25f2b78b69af042b114afd414f325990f",
-      "r17_review_donor": "b919b84cb413d66c9db76def1bf4ae2974fa4bfb",
-      "import_status": "not_started; exact-SHA file reconciliation required"
+      "tested_baseline_evidence": "SUCCESS; 824 passed, 1 deselected; worker_execution NOT_EXERCISED; final_attestation_bundle null",
+      "true_line_candidate": "9a26cca25f2b78b69af042b114afd414f325990f",
+      "true_line_run": "45998795715",
+      "true_line_result": "static security gates PASS; cleanup/runtime probe FAIL",
+      "imported_exact_files": {
+        "engine/artifact_store.py": "813db39718d66814ef7d93276a1e3464f00bcb3f"
+      },
+      "artifact_store_forSell_blob": "813db39718d66814ef7d93276a1e3464f00bcb3f",
+      "tcb_status": "HOLD; not active lifecycle owner",
+      "mathematical_engine_status": "NOT_RECOVERED; no executable synthesis/atom source or canonical E1-E6 harness found in inspected 12 branches and historical snapshots"
     },
     "BedRock": {
       "repository": "karyaberkah2025/BedRock",
-      "current_main": "13fb5487a3fc9bc86f9a6c92e85eb6578a962b3a",
-      "latest_inspected_full_ci_commit": "ddb24888f4a9cb54ec68809a9793a5ed5fafe4e5",
-      "latest_inspected_full_ci_run": "47485675209",
-      "latest_inspected_full_ci_result": "SUCCESS",
-      "import_status": "not_started; lifecycle ownership and adapter contract required"
-    },
-    "forSell": {
-      "repository": "karyaberkah2025/forSell",
-      "audited_head_before_blueprint": "14370c35133d62cde99eb4ec8404c73eb65e01b4",
-      "artifact_store_lineage": "existing engine/artifact_store.py inherited from aSelf",
-      "research_core_status": "prototype; current CLI uses inline JSON and does not perform autonomous retrieval",
-      "canonical_synthesis_atom_engine": "not_yet_recovered_or_pinned"
+      "donor_commit": "13fb5487a3fc9bc86f9a6c92e85eb6578a962b3a",
+      "donor_tree": "f7d3099500d7e645515b608c621d7f01aa847448",
+      "donor_ci_commit": "ddb24888f4a9cb54ec68809a9793a5ed5fafe4e5",
+      "donor_ci_run": "47485675209",
+      "imported_runtime": {
+        "bedrock/__init__.py": "e75bc4b5684464b38b5cd608ab7361904a8b8198",
+        "bedrock/anchor.py": "e18d8b6427378cec0e80f77e08a0e91f42948050",
+        "bedrock/broker.py": "a88fd2fa9c1ed8faaef2e1aa6e05fad4cc0017ff",
+        "bedrock/cert.py": "fb66c16459c3bafebb3709a4fb6319c7580ac3f5",
+        "bedrock/channel.py": "6e95405abea84c10b1542b1b0c3982c839587963",
+        "bedrock/drivers.py": "99749777015b92065a27daf83a230114185f02bc",
+        "bedrock/file_ledger.py": "c17da4d04a9347a4e71cc23b1e9a865af420283d",
+        "bedrock/ledger.py": "115a91737988937f7bd088cf8c8d072f0e11140a",
+        "bedrock/monitor.py": "6aacd29c01f202f07a3024db40c1a77bc615f389",
+        "bedrock/replay.py": "9660af0eed2c61afe9051a9c5b1f335157364a3e",
+        "bedrock/service.py": "0c1b381b5d68c1b1c0c4458d2c43c33764d0dc68",
+        "bedrock/supervisor.py": "b17948d2fab1b979d8a03d37e0478f80d86fda28",
+        "deploy/bedrock-launch": "81147928993309b4fad725678d6d82d7a2c780ee",
+        "deploy/install.sh": "68d5f8c337123db56ee516e320859081136a94be",
+        "deploy/sudoers-bedrock": "93a7148d436873506df76e9aab75f37f20b0791c",
+        "spec/RunLifecycle.tla": "ef2f65815a9d9a663dd16842843f34507ec9c5fe",
+        "spec/RunLifecycle.cfg": "5d6e229d0617931b439b2a3b54b5365d7f79f843"
+      },
+      "runtime_owner": "BedRock Monitor is sole active VM lifecycle authority",
+      "production_driver": "SystemdQemuVM",
+      "dev_only_driver": "QemuVM"
     }
+  },
+  "forSell": {
+    "previous_integration_checkpoint": "fc9394fb5818373db11b0660ec74a750e926acc1",
+    "rust_api_head": "21cfac162c4bb6d91ab56d817944bfb5027bf9d7",
+    "artifact_store": "exact aSelf blob reuse",
+    "lane_l_core": "prototype; synthetic JSON provider; not canonical synthesis engine"
   },
   "components": {
+    "bedrock_runtime": {
+      "status": "IMPORTED; QEMU/KVM runtime tests PASS",
+      "path": "bedrock/"
+    },
+    "bedrock_control_daemon": {
+      "status": "IMPLEMENTED; awaiting CI and target-host integration",
+      "path": "bedrock/control_daemon.py"
+    },
+    "rust_http_api": {
+      "status": "IMPLEMENTED; CI in progress",
+      "path": "api/",
+      "language": "Rust",
+      "routes": [
+        "GET /healthz",
+        "POST /v1/runs",
+        "GET /v1/runs/{run_id}",
+        "DELETE /v1/runs/{run_id}"
+      ],
+      "capabilities": [
+        "ping"
+      ]
+    },
     "artifact_store": {
+      "status": "EXACT_DONOR_BLOB",
       "path": "engine/artifact_store.py",
-      "status": "existing",
-      "contract": "FRONTIER-CANON-1"
+      "blob": "813db39718d66814ef7d93276a1e3464f00bcb3f"
     },
-    "lane_l_domain_prototype": {
-      "path": "engine/domain.py",
-      "status": "prototype"
+    "aself_tcb": {
+      "status": "HOLD_NOT_ACTIVE",
+      "reason": "baseline worker not exercised; later runtime cleanup/finalization probe failed"
     },
-    "provenance_prototype": {
-      "path": "engine/provenance.py",
-      "status": "prototype"
-    },
-    "evidence_graph_prototype": {
-      "path": "engine/evidence.py",
-      "status": "prototype"
-    },
-    "verifier_prototype": {
-      "path": "engine/verifier.py",
-      "status": "prototype"
-    },
-    "research_bundle_prototype": {
-      "path": "engine/research.py",
-      "status": "prototype"
-    },
-    "research_orchestration_prototype": {
-      "path": "engine/core.py",
-      "status": "prototype_not_canonical_research_engine"
-    },
-    "json_cli_prototype": {
-      "path": "engine/cli.py",
-      "status": "prototype"
+    "math_atom_engine": {
+      "status": "NOT_RECOVERED"
     }
   },
-  "architecture_constraints": {
-    "host_lifecycle_authority": "single_authority_required; aSelf TCB and BedRock Monitor must not independently control the same run",
-    "bedrock_vm": "candidate_microvm_backend_behind_explicit_adapter; not_integrated",
-    "public_api_language": "Rust",
-    "python_policy": "preserve_existing_donor_modules_behind_typed_boundary; no destructive rewrite",
-    "security_policy": "fail_closed; scoped_CI_evidence_is_not_blanket_production_acceptance"
+  "architecture": {
+    "vm_lifecycle_owner": "BedRock Monitor only",
+    "aself_tcb_role": "future independent verifier candidate; no concurrent VM control",
+    "api_language": "Rust",
+    "control_transport": "bounded JSON over Unix socket; SO_PEERCRED validates bedrock-api UID",
+    "api_exposure": "loopback only; bearer token required",
+    "production_guest_driver": "SystemdQemuVM via fixed launcher and narrow sudoers",
+    "capability_policy": "v1 ping only; unknown operations fail closed",
+    "crypto_limits": "BedRock HMAC certificate/local anchor are not remote public-key attestation or independent TPM anti-rollback"
+  },
+  "verification": {
+    "integrated_bedrock_runtime_commit": "fc9394fb5818373db11b0660ec74a750e926acc1",
+    "integrated_bedrock_runtime_run": "47493654535",
+    "qemu_vm_tests": "37 passed; actual guest boot, UID isolation, systemd limits, broker, attack/flood cleanup",
+    "qemu_hardening_tests": "11 passed",
+    "bedrock_tlc_run": "47493654566",
+    "lane_l_run": "47493654573",
+    "rust_api_latest_run": "47494330067 failed at rustfmt check only; formatted correction committed; rerun pending",
+    "control_daemon_target_host": "NOT_RUN",
+    "api_http_to_unix_e2e": "NOT_RUN",
+    "owner_supplied_guest_image": "NOT_PROVISIONED"
   },
   "documentation": [
     "README.md",
+    "api/README.md",
+    "integrations/bedrock/README.md",
     "docs/INTEGRATION_BLUEPRINT.md",
     "docs/ARCHITECTURE.md",
     "docs/CORE.md",
     "docs/VERIFICATION.md"
-  ],
-  "verification": {
-    "source_audit": "initial repository/ref/CI audit recorded in docs/INTEGRATION_BLUEPRINT.md",
-    "bulk_source_import": "NOT_STARTED",
-    "canonical_research_source_recovery": "NOT_RUN",
-    "lifecycle_adapter": "NOT_VALIDATED",
-    "rust_api": "NOT_STARTED",
-    "combined_linux_qemu_runtime": "NOT_RUN"
-  }
+  ]
 }
