@@ -1,0 +1,38 @@
+name: BedRock backend CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bedrock/**"
+      - "deploy/**"
+      - "spec/**"
+      - "tests/bedrock/**"
+      - ".github/workflows/bedrock-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "bedrock/**"
+      - "deploy/**"
+      - "spec/**"
+      - "tests/bedrock/**"
+      - ".github/workflows/bedrock-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  bedrock-unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install isolated BedRock test dependencies
+        run: python -m pip install -r requirements-bedrock-test.txt
+      - name: Compile BedRock source and tests
+        run: python -m compileall -q bedrock tests/bedrock
+      - name: Run imported BedRock unit and contract tests
+        run: python -m pytest -q tests/bedrock
