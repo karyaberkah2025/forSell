@@ -151,7 +151,39 @@ jobs:
         run: |
           set -e
           token=$(sudo cat /etc/forsell/api.token)
-          response=$(curl -fsS -X POST http://127.0.0.1:8080/v1/runs -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d '{"capabilities":["ping"]}')
+          start_response=$(python3 - "$token" <<'PY'
+          import json
+          import sys
+          import urllib.error
+          import urllib.request
+          token = sys.argv[1]
+          request = urllib.request.Request(
+              "http://127.0.0.1:8080/v1/runs",
+              data=json.dumps({"capabilities": ["ping"]}).encode(),
+              headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=30) as response:
+                  print(response.status)
+                  print(response.read().decode())
+          except urllib.error.HTTPError as error:
+              print(error.code)
+              print(error.read().decode())
+          except Exception as error:
+              print(0)
+              print(type(error).__name__)
+          PY
+          )
+          start_code=$(printf '%s' "$start_response" | head -n 1)
+          response=$(printf '%s' "$start_response" | tail -n +2)
+          echo "POST HTTP=$start_code body=$response"
+          if [ "$start_code" != "201" ]; then
+            sudo systemctl status bedrock-control.service --no-pager || true
+            sudo journalctl -u bedrock-control.service -n 100 --no-pager || true
+            sudo find /var/lib/bedrock/run -maxdepth 3 -type s -ls || true
+            exit 1
+          fi
           run_id=$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
           case "$run_id" in run-*) ;; *) echo "invalid run id: $run_id"; exit 1;; esac
           echo "Testing BedRock run $run_id"
