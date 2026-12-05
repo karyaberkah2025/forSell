@@ -175,13 +175,31 @@ jobs:
           sudo grep -q '"error":"DENIED"' "$log"
           status=$(curl -fsS http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token")
           printf '%s' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"] == "RUNNING" and d["active"] is True, d'
-          set +e
-          curl --disable -sS -o /tmp/bedrock-stop-body -w '%{http_code}' -X DELETE http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token" > /tmp/bedrock-stop-code
-          stop_curl_rc=$?
-          stop_code=$(cat /tmp/bedrock-stop-code)
-          stopped=$(cat /tmp/bedrock-stop-body)
-          set -e
-          echo "DELETE curl_rc=$stop_curl_rc HTTP=$stop_code body=$stopped"
+          stop_response=$(python3 - "$run_id" "$token" <<'PY'
+          import sys
+          import urllib.error
+          import urllib.request
+          run_id, token = sys.argv[1:]
+          request = urllib.request.Request(
+              f"http://127.0.0.1:8080/v1/runs/{run_id}",
+              headers={"Authorization": f"Bearer {token}"},
+              method="DELETE",
+          )
+          try:
+              with urllib.request.urlopen(request, timeout=15) as response:
+                  print(response.status)
+                  print(response.read().decode())
+          except urllib.error.HTTPError as error:
+              print(error.code)
+              print(error.read().decode())
+          except Exception as error:
+              print(0)
+              print(type(error).__name__)
+          PY
+          )
+          stop_code=$(printf '%s' "$stop_response" | head -n 1)
+          stopped=$(printf '%s' "$stop_response" | tail -n +2)
+          echo "DELETE HTTP=$stop_code body=$stopped"
           if [ "$stop_code" != "200" ]; then
             sudo systemctl status bedrock-control.service --no-pager || true
             sudo journalctl -u bedrock-control.service -n 100 --no-pager || true
