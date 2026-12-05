@@ -150,7 +150,7 @@ def secure_broker_socket(path, expected_uid):
         raise RuntimeError("broker socket bukan socket milik UID run")
     gid = grp.getgrnam("bedrock-ctl").gr_gid
     os.chown(path, 0, gid, follow_symlinks=False)
-    os.chmod(path, 0o660, follow_symlinks=False)
+    os.chmod(path, 0o660)
 
 
 def cmd_start(run, mem, kernel, initrd, extra):
