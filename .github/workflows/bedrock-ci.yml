@@ -119,6 +119,51 @@ jobs:
           sudo install -m 0644 -o root -g root /tmp/vmlinuz /var/lib/bedrock/img/vmlinuz
           sudo install -m 0644 -o root -g root /tmp/initramfs.gz /var/lib/bedrock/img/initramfs.gz
           sudo usermod -aG bedrock,bedrock-ctl runner
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and install Rust API
+        run: |
+          cargo build --release --manifest-path api/Cargo.toml
+          sudo install -o root -g root -m 0755 target/release/forsell-api /usr/local/bin/forsell-api
+          sudo ln -s "$GITHUB_WORKSPACE" /opt/forsell
+      - name: Provision test-only service credentials
+        run: |
+          set -e
+          sudo sh -c 'umask 077; openssl rand 32 > /etc/bedrock/master.key'
+          sudo chown bedrock-mon:bedrock-api /etc/bedrock/master.key
+          sudo chmod 0400 /etc/bedrock/master.key
+          digest=$(sha256sum deploy/sudoers-bedrock | cut -d ' ' -f 1)
+          sudo sh -c "printf 'BEDROCK_POLICY_DIGEST=%s\\nBEDROCK_KERNEL=/var/lib/bedrock/img/vmlinuz\\nBEDROCK_INITRD=/var/lib/bedrock/img/initramfs.gz\\nBEDROCK_RUN_TIMEOUT=840\\n' '$digest' > /etc/bedrock/control.env"
+          sudo chown root:root /etc/bedrock/control.env
+          sudo chmod 0644 /etc/bedrock/control.env
+          sudo sh -c 'umask 027; openssl rand -hex 32 > /etc/forsell/api.token'
+          sudo chown root:bedrock-api /etc/forsell/api.token
+          sudo chmod 0640 /etc/forsell/api.token
+      - name: Start Rust API and BedRock control daemon
+        run: |
+          sudo systemctl enable --now bedrock-control.service
+          sudo systemctl enable --now forsell-api.service
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8080/healthz
+      - name: Verify end-to-end Rust API to QEMU guest lifecycle
+        run: |
+          set -e
+          token=$(sudo cat /etc/forsell/api.token)
+          response=$(curl -fsS -X POST http://127.0.0.1:8080/v1/runs \\
+            -H "Authorization: Bearer $token" -H "Content-Type: application/json" \\
+            -d '{"capabilities":["ping"]}')
+          run_id=$(printf '%s' "$response" | python3 -c 'import json,sys; print(json.load(sys.stdin)["run_id"])')
+          case "$run_id" in run-*) ;; *) echo "invalid run id: $run_id"; exit 1;; esac
+          log="/var/lib/bedrock/run/$run_id/serial.log"
+          for i in $(seq 1 30); do
+            if sudo test -f "$log" && sudo grep -q 'BROKER_DONE' "$log"; then break; fi
+            sleep 1
+          done
+          sudo grep -q '"result":"pong"' "$log"
+          sudo grep -q '"error":"DENIED"' "$log"
+          status=$(curl -fsS http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token")
+          printf '%s' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"] == "RUNNING" and d["active"] is True, d'
+          stopped=$(curl -fsS -X DELETE http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token")
+          printf '%s' "$stopped" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"] == "DESTROYED" and d["active"] is False, d'
+          sudo systemctl stop forsell-api.service bedrock-control.service
       - name: Exercise isolated per-run UID, guest broker and cleanup
         run: |
           sudo -n setpriv --reuid=runner --regid=bedrock --init-groups \
