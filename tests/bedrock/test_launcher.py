@@ -188,7 +188,7 @@ def test_broker_socket_is_granted_only_to_control_group(monkeypatch):
 
     assert calls == [
         ("chown", ("/run/test/sock/b.sock", 0, 812), {"follow_symlinks": False}),
-        ("chmod", ("/run/test/sock/b.sock", 0o660), {"follow_symlinks": False}),
+        ("chmod", ("/run/test/sock/b.sock", 0o660), {}),
     ]
 
 
