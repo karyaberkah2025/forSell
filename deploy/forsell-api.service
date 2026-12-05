@@ -1,0 +1,34 @@
+[Unit]
+Description=forSell Rust API
+After=bedrock-control.service
+Requires=bedrock-control.service
+
+[Service]
+Type=simple
+User=bedrock-api
+Group=bedrock-api
+WorkingDirectory=/opt/forsell
+Environment=FORSELL_API_BIND=127.0.0.1:8080
+Environment=FORSELL_API_TOKEN_FILE=/etc/forsell/api.token
+Environment=FORSELL_CONTROL_SOCKET=/run/bedrock-control/control.sock
+ExecStart=/usr/local/bin/forsell-api
+Restart=on-failure
+RestartSec=2s
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET
+ReadOnlyPaths=/etc/forsell/api.token
+
+[Install]
+WantedBy=multi-user.target
