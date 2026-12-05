@@ -4,35 +4,34 @@
 **Donor ref:** `main`  
 **Donor commit:** `13fb5487a3fc9bc86f9a6c92e85eb6578a962b3a`
 
-## Imported executable components
+## Selected runtime and ownership
 
-The following source files are imported without changing their implementation:
+BedRock is the active owner of the VM lifecycle for untrusted workloads in the first integrated vertical slice. Its `Monitor` owns admission, start, destroy, boot recovery, epoch invalidation, and replay of its event ledger. `SystemdQemuVM` delegates privileged operations to the fixed launcher; each run receives a dedicated UID/GID, transient systemd unit, resource limits, private network/PID/IPC namespaces, restricted devices, and a bounded QEMU configuration. Guest I/O is mediated by a per-run capability broker over a Unix socket.
 
-- `bedrock/drivers.py` — QEMU process driver and production `SystemdQemuVM` backend.
-- `bedrock/broker.py` — bounded, default-deny capability broker.
-- `bedrock/channel.py` — Unix-domain guest/host framing and bounded response path.
-- `deploy/bedrock-launch` — privileged launcher; validates run IDs, owns per-run UID allocation, and constructs constrained transient systemd units.
-- `deploy/install.sh` and `deploy/sudoers-bedrock` — installation and narrow launcher command policy.
-- `spec/RunLifecycle.tla` and `.cfg` — donor lifecycle model/configuration.
-- `docs/BEDROCK_THREAT_MODEL.md` — donor threat model.
+Production code must use `SystemdQemuVM` through `build_monitor`; `QemuVM` is explicitly DEV/TEST ONLY. The fixed launcher is installed by `deploy/install.sh` and authorized only through the narrow `deploy/sudoers-bedrock` rule.
 
-Original donor blob SHAs are retained in `manifest.json`. The launcher is retained as executable mode.
+## Imported executable source
 
-## Deliberately not imported into the active runtime
+- `bedrock/anchor.py`, `cert.py`, `file_ledger.py`, `ledger.py`, `monitor.py`, `replay.py`, `service.py`, `supervisor.py`
+- `bedrock/broker.py`, `channel.py`, `drivers.py`
+- `deploy/bedrock-launch`, `deploy/install.sh`, `deploy/sudoers-bedrock`
+- `spec/RunLifecycle.tla`, `spec/RunLifecycle.cfg`
+- `docs/BEDROCK_THREAT_MODEL.md`
 
-The following donor components are not active in the integrated control path:
+The code is imported from the exact donor commit above. The only test changes are path relocation into `tests/bedrock/` and CI filename/path updates; behavior assertions remain donor assertions except the prior UID guard test, which now checks the launcher's 128-ID pool directly because aSelf owns no active lifecycle in this vertical slice.
 
-- `bedrock/monitor.py`, `service.py`, `supervisor.py`
-- `bedrock/ledger.py`, `file_ledger.py`, `anchor.py`, `replay.py`, `cert.py`
+## Why aSelf TCB is not the active lifecycle owner yet
 
-They form a second admission/lifecycle/recovery/ledger authority. aSelf TCB is selected as the single host execution authority. Running both controllers for the same run would create split-brain state and competing recovery decisions. Their donor implementations remain available in the BedRock repository and are not deleted or rewritten.
+aSelf's own `sandbox/README.md` states strict isolation and process-tree termination were not yet accepted end-to-end. Its successful baseline run #257 explicitly did not exercise worker execution or produce a final attestation bundle. Later TRUE LINE runtime attempts failed closed during TCB finalization/cleanup. Its TCB/worker implementation is retained as a donor candidate for independent attestation and future replacement only after exact-SHA runtime acceptance. It must not concurrently control a BedRock run.
 
-BedRock's `QemuVM` is explicitly DEV/TEST ONLY. Production integration must use `SystemdQemuVM` and the privileged launcher; the Rust control plane must never expose the development driver to untrusted jobs.
+## Ledger and attestation limitation
+
+BedRock's current `FileLedger` uses a hash chain and optional local HMAC anchor. This provides corruption detection and a constrained crash-recovery contract; a local anchor is not equivalent to an independent TPM/remote monotonic counter, and HMAC certificates are not public-key signatures. Do not describe these as protection against a privileged host administrator or as a production-grade remote attestation chain.
 
 ## Validation
 
-The imported broker, channel, launcher contract, and QEMU command-construction tests are run independently in `.github/workflows/bedrock-ci.yml`. These tests do not claim that QEMU/KVM guest execution or the aSelf TCB ↔ BedRock adapter is integrated. Those require a privileged Linux/KVM runner and dedicated end-to-end validation.
+- `tests/bedrock/` retains the donor unit, broker, ledger, launcher, and guest-isolation tests.
+- `.github/workflows/bedrock-ci.yml` runs the unit suite and a privileged QEMU/KVM job that provisions the guest kernel/initramfs and exercises the systemd launcher path.
+- `.github/workflows/bedrock-tlc.yml` runs the donor lifecycle model check.
 
-## Source identity
-
-See `manifest.json` under `integrations.bedrock` for the exact source commit and per-file source/destination blob hashes.
+A green unit suite alone does not prove the VM path. The VM job must complete on the exact candidate SHA before the backend is accepted.

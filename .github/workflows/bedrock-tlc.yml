@@ -1,0 +1,28 @@
+name: BedRock TLC model check
+on:
+  workflow_dispatch:
+  push:
+    paths: ['spec/**', '.github/workflows/bedrock-tlc.yml']
+  pull_request:
+    paths: ['spec/**', '.github/workflows/bedrock-tlc.yml']
+permissions:
+  contents: read
+
+jobs:
+  tlc:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download TLC
+        run: |
+          curl -sSL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/latest/download/tla2tools.jar
+          sha256sum tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c -
+      - name: Run TLC
+        working-directory: spec
+        run: java -cp ../tla2tools.jar tlc2.TLC -workers 1 -config RunLifecycle.cfg RunLifecycle.tla
