@@ -1,0 +1,48 @@
+{
+  "schema": "FRONTIER-RESEARCH-JOB-1",
+  "request": {
+    "question": "Does the supplied evidence support the stated operational claim?",
+    "scope": "Illustrative demonstration using only the supplied source text.",
+    "author": "demo-operator",
+    "created_at": "2026-12-05T00:00:00Z"
+  },
+  "draft": {
+    "title": "Evidence review of an illustrative operational claim",
+    "summary": "The supplied text states that the measured value increased from 12 to 18. This demonstrates traceable evidence handling, not external fact-checking.",
+    "sources": [
+      {
+        "uri": "urn:frontier:demo:measurement-record-001",
+        "media_type": "text/plain",
+        "captured_at": "2026-12-05T00:00:00Z",
+        "content": "Measurement record: baseline=12; follow_up=18; unit=points. This is synthetic demonstration data."
+      }
+    ],
+    "claims": [
+      {
+        "statement": "In the supplied synthetic record, the follow-up measurement is greater than the baseline measurement.",
+        "evidence": [
+          {
+            "source_index": 0,
+            "relation": "supports",
+            "locator": "entire measurement record",
+            "rationale": "The record gives baseline=12 and follow_up=18 in the same unit."
+          }
+        ]
+      }
+    ],
+    "experiments": [
+      {
+        "name": "Deterministic comparison",
+        "protocol": "Compare follow_up and baseline values from the captured record.",
+        "source_indices": [0],
+        "environment": "Manual deterministic arithmetic; no external execution.",
+        "started_at": "2026-12-05T00:00:00Z",
+        "completed_at": "2026-12-05T00:00:01Z"
+      }
+    ],
+    "limitations": [
+      "The source is synthetic demonstration data.",
+      "No external source acquisition or independent real-world fact-checking was performed."
+    ]
+  }
+}
