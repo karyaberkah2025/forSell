@@ -218,7 +218,7 @@ print("runs", ",".join(sorted(os.listdir("/var/lib/bedrock/run"))))
 s = socket.socket(socket.AF_UNIX)
 s.settimeout(2)
 try:
-    s.connect("/var/lib/bedrock/run/c2/sock/b.sock")
+    s.connect("/var/lib/bedrock/run/c2/control/b.sock")
     print("connect OK")
 except OSError as e:
     print("connect", errno.errorcode.get(e.errno, e.errno))
@@ -338,19 +338,20 @@ def conn():
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(2)
     try:
-        s.connect(B + "/sock/b.sock")
+        s.connect(B + "/control/b.sock")
     finally:
         s.close()
 t("list_run_dir", lambda: os.listdir(B))
 t("read_uid", lambda: open(B + "/uid", "rb").read(1))
 t("read_log", lambda: open(B + "/serial.log", "rb").read(1))
 t("list_sock_dir", lambda: os.listdir(B + "/sock"))
+t("list_control_dir", lambda: os.listdir(B + "/control"))
 t("connect_sock", conn)
 t("kill", lambda: os.kill(pid, 0))
 t("read_environ", lambda: open("/proc/%d/environ" % pid, "rb").read(1))
 '''
 
-UIDKEYS = ("list_run_dir", "read_uid", "read_log", "list_sock_dir", "connect_sock", "kill", "read_environ")
+UIDKEYS = ("list_run_dir", "read_uid", "read_log", "list_sock_dir", "list_control_dir", "connect_sock", "kill", "read_environ")
 
 
 def _run_uid(run):
