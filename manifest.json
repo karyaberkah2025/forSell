@@ -1,8 +1,8 @@
 {
-  "schema": "FRONTIER-LANE-L-MANIFEST-2",
+  "schema": "FRONTIER-LANE-L-MANIFEST-3",
   "bundle": "FRONTIER Lane L Research and Intelligence Engine",
   "lane": "L",
-  "status": "FOUNDATION_IMPLEMENTED",
+  "status": "EXECUTABLE_FOUNDATION",
   "upstream": {
     "repository": "karyaberkah2025/aSelf",
     "ref": "main",
@@ -10,23 +10,40 @@
   },
   "components": {
     "artifact_store": {"path": "engine/artifact_store.py", "status": "existing", "contract": "FRONTIER-CANON-1"},
-    "domain_model": {"path": "engine/domain.py", "status": "implemented", "entities": ["SourceSnapshot", "Claim", "EvidenceLink", "Experiment", "ResearchResult"]},
-    "provenance": {"path": "engine/provenance.py", "status": "implemented", "capabilities": ["source content digest verification", "artifact reference verification"]},
-    "evidence_graph": {"path": "engine/evidence.py", "status": "implemented", "relations": ["supports", "contradicts", "contextualizes"]},
+    "domain_model": {"path": "engine/domain.py", "status": "implemented"},
+    "provenance": {"path": "engine/provenance.py", "status": "implemented"},
+    "evidence_graph": {"path": "engine/evidence.py", "status": "implemented"},
     "independent_verifier": {"path": "engine/verifier.py", "status": "implemented", "contract": "FRONTIER-LANE-L-VERIFICATION-1"},
-    "research_bundle": {"path": "engine/research.py", "status": "implemented", "contract": "FRONTIER-RESEARCH-BUNDLE-1"}
+    "research_bundle": {"path": "engine/research.py", "status": "implemented", "contract": "FRONTIER-RESEARCH-BUNDLE-1"},
+    "research_intelligence_core": {"path": "engine/core.py", "status": "implemented", "contract": "ResearchProvider -> verified content-addressed research bundle"},
+    "command_line": {"path": "engine/cli.py", "status": "implemented", "contract": "FRONTIER-RESEARCH-JOB-1"}
+  },
+  "execution_stages": [
+    "accepted",
+    "draft_acquired",
+    "sources_persisted",
+    "evidence_graph_built",
+    "result_assembled",
+    "verified",
+    "published"
+  ],
+  "provider_boundary": {
+    "protocol": "ResearchProvider.research(ResearchRequest) -> ResearchDraft",
+    "current_adapter": "Inline JSON provider; no autonomous web retrieval",
+    "future_adapters": ["external source retrieval", "Qwen", "Claude"]
   },
   "lane_boundaries": {
-    "owns": ["research and intelligence domain model", "source provenance and source snapshots", "claim-to-evidence relationships", "research artifacts and reproducible analysis records", "Lane L-specific evidence validation"],
+    "owns": ["research domain model", "source provenance", "claim-evidence graph", "experiments", "research bundles", "research orchestration", "Lane L verification"],
     "does_not_own": ["VM lifecycle", "QEMU or systemd execution", "cgroups or OS sandboxing", "privileged launchers", "execution supervisor or TCB lifecycle"],
     "bedrock": "No BedRock source or lifecycle component is included or modified."
   },
   "verification": {
-    "unit_tests": "added; execution pending CI",
+    "unit_tests": "CI configured; latest run status must be read from GitHub Actions",
     "formal_proofs": "not yet completed",
     "truth_guarantee": "Structural verification does not establish source truth or scientific correctness."
   },
   "runtime_dependencies": [],
   "python_requires": ">=3.11",
-  "documentation": ["README.md", "docs/ARCHITECTURE.md", "docs/VERIFICATION.md"]
+  "documentation": ["README.md", "docs/ARCHITECTURE.md", "docs/CORE.md", "docs/VERIFICATION.md"],
+  "examples": ["examples/demo_job.json"]
 }
