@@ -123,7 +123,7 @@ jobs:
       - name: Build and install Rust API
         run: |
           cargo build --release --manifest-path api/Cargo.toml
-          sudo install -o root -g root -m 0755 target/release/forsell-api /usr/local/bin/forsell-api
+          sudo install -o root -g root -m 0755 api/target/release/forsell-api /usr/local/bin/forsell-api
           sudo install -d -o root -g root -m 0755 /opt/forsell
           sudo cp -a "$GITHUB_WORKSPACE"/. /opt/forsell/
           sudo chown -R root:root /opt/forsell
