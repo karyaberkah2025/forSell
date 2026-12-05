@@ -392,7 +392,8 @@ def test_each_run_gets_its_own_uid_and_uid_alone_blocks_cross_access():
         own = _uid_probe(ub, ["u2"], "u2", pb)   # kontrol positif: pemilik sendiri
         assert own.get("read_log") == "ALLOWED", own
         assert own.get("list_sock_dir") == "ALLOWED", own
-        assert own.get("connect_sock") == "ALLOWED", own
+        assert own.get("list_control_dir") == "DENIED", own
+        assert own.get("connect_sock") == "DENIED", own
         cross = _uid_probe(ua, ["u1", "u2"], "u2", pb)   # uid run A menyerang run B (namespace sengaja dilonggarkan)
         assert len(cross) == len(UIDKEYS), cross
         assert {k: v for k, v in cross.items() if v != "DENIED"} == {}, cross
