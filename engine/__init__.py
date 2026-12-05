@@ -1,4 +1,9 @@
-"""FRONTIER Lane L Research & Intelligence foundations."""
+"""FRONTIER Lane L Research Intelligence Core public API."""
+from engine.core import (
+    ClaimDraft, EvidenceDraft, ExperimentDraft, ResearchDraft,
+    ResearchExecution, ResearchExecutionError, ResearchIntelligenceCore,
+    ResearchRequest, ResearchStage, SourceMaterial,
+)
 from engine.domain import (
     Claim, EvidenceLink, EvidenceRelation, Experiment, ResearchResult,
     SourceSnapshot, stable_id,
@@ -8,7 +13,10 @@ from engine.research import ResearchBundle
 from engine.verifier import VerificationReport, verify_research_result
 
 __all__ = [
-    "Claim", "EvidenceLink", "EvidenceRelation", "EvidenceGraph", "Experiment",
-    "ResearchBundle", "ResearchResult", "SourceSnapshot", "VerificationReport",
-    "stable_id", "verify_research_result",
+    "Claim", "ClaimDraft", "EvidenceDraft", "EvidenceLink", "EvidenceRelation",
+    "EvidenceGraph", "Experiment", "ExperimentDraft", "ResearchBundle",
+    "ResearchDraft", "ResearchExecution", "ResearchExecutionError",
+    "ResearchIntelligenceCore", "ResearchRequest", "ResearchResult",
+    "ResearchStage", "SourceMaterial", "SourceSnapshot",
+    "VerificationReport", "stable_id", "verify_research_result",
 ]
