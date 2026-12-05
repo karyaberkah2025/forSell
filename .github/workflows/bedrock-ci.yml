@@ -175,7 +175,40 @@ jobs:
           sudo grep -q '"error":"DENIED"' "$log"
           status=$(curl -fsS http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token")
           printf '%s' "$status" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"] == "RUNNING" and d["active"] is True, d'
-          stopped=$(curl -fsS -X DELETE http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token")
+          stop_response=$(curl -sS -w '\n%{http_code}' -X DELETE http://127.0.0.1:8080/v1/runs/$run_id -H "Authorization: Bearer $token" || true)
+          stop_code=${stop_response##*          sudo systemctl stop forsell-api.service bedrock-control.service
+      - name: Exercise isolated per-run UID, guest broker and cleanup
+        run: |
+          sudo -n setpriv --reuid=runner --regid=bedrock --init-groups             env "PATH=$PATH" "HOME=$HOME"             BEDROCK_KERNEL=/var/lib/bedrock/img/vmlinuz             BEDROCK_INITRD=/var/lib/bedrock/img/initramfs.gz             BEDROCK_REQUIRE_VM=1 BEDROCK_DRIVER=systemd             python -m pytest -v -rs               tests/bedrock/test_isolation_vm.py               tests/bedrock/test_qemu_vm.py               tests/bedrock/test_qemu_broker.py               tests/bedrock/test_qemu_attacks.py               tests/bedrock/test_isolation_state.py               tests/bedrock/test_sudoers.py               tests/bedrock/test_isolation_secrets.py               tests/bedrock/test_isolation_memory.py
+      - name: Exercise QEMU hardening and guest attack tests
+        env:
+          BEDROCK_KERNEL: /tmp/vmlinuz
+          BEDROCK_INITRD: /tmp/initramfs.gz
+          BEDROCK_REQUIRE_VM: "1"
+        run: |
+          python -m pytest -v -rs             tests/bedrock/test_qemu_vm.py             tests/bedrock/test_qemu_broker.py             tests/bedrock/test_qemu_attacks.py             tests/bedrock/test_qemu_hardening.py
+\n'}
+          stopped=${stop_response%          sudo systemctl stop forsell-api.service bedrock-control.service
+      - name: Exercise isolated per-run UID, guest broker and cleanup
+        run: |
+          sudo -n setpriv --reuid=runner --regid=bedrock --init-groups             env "PATH=$PATH" "HOME=$HOME"             BEDROCK_KERNEL=/var/lib/bedrock/img/vmlinuz             BEDROCK_INITRD=/var/lib/bedrock/img/initramfs.gz             BEDROCK_REQUIRE_VM=1 BEDROCK_DRIVER=systemd             python -m pytest -v -rs               tests/bedrock/test_isolation_vm.py               tests/bedrock/test_qemu_vm.py               tests/bedrock/test_qemu_broker.py               tests/bedrock/test_qemu_attacks.py               tests/bedrock/test_isolation_state.py               tests/bedrock/test_sudoers.py               tests/bedrock/test_isolation_secrets.py               tests/bedrock/test_isolation_memory.py
+      - name: Exercise QEMU hardening and guest attack tests
+        env:
+          BEDROCK_KERNEL: /tmp/vmlinuz
+          BEDROCK_INITRD: /tmp/initramfs.gz
+          BEDROCK_REQUIRE_VM: "1"
+        run: |
+          python -m pytest -v -rs             tests/bedrock/test_qemu_vm.py             tests/bedrock/test_qemu_broker.py             tests/bedrock/test_qemu_attacks.py             tests/bedrock/test_qemu_hardening.py
+\n'*}
+          if [ "$stop_code" != "200" ]; then
+            echo "DELETE failed: HTTP $stop_code body=$stopped"
+            sudo systemctl status bedrock-control.service --no-pager || true
+            sudo journalctl -u bedrock-control.service -n 100 --no-pager || true
+            sudo systemctl status "bedrock-run-$run_id.service" --no-pager || true
+            sudo journalctl -u "bedrock-run-$run_id.service" -n 100 --no-pager || true
+            sudo find "/var/lib/bedrock/run/$run_id" -maxdepth 3 -ls || true
+            exit 1
+          fi
           printf '%s' "$stopped" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["state"] == "DESTROYED" and d["active"] is False, d'
           sudo systemctl stop forsell-api.service bedrock-control.service
       - name: Exercise isolated per-run UID, guest broker and cleanup
