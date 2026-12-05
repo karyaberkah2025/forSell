@@ -1,49 +1,98 @@
 {
-  "schema": "FRONTIER-LANE-L-MANIFEST-3",
-  "bundle": "FRONTIER Lane L Research and Intelligence Engine",
+  "schema": "FRONTIER-FORSELL-INTEGRATION-MANIFEST-1",
+  "bundle": "FRONTIER forSell — aSelf + BedRock Integration",
   "lane": "L",
-  "status": "EXECUTABLE_FOUNDATION",
+  "status": "INTEGRATION_AUDIT_IN_PROGRESS",
   "upstream": {
     "repository": "karyaberkah2025/aSelf",
     "ref": "main",
     "commit": "db1d491ac5425f473a8c7aeb064d245f289e950a"
   },
+  "integration_sources": {
+    "aSelf": {
+      "repository": "karyaberkah2025/aSelf",
+      "current_main": "db1d491ac5425f473a8c7aeb064d245f289e950a",
+      "tested_baseline_commit": "b9ec88f27aa6a6fde8582061c8364137eac70af8",
+      "tested_baseline_run": "46022014383",
+      "tested_baseline_result": "SUCCESS; 824 passed, 1 deselected; worker_execution NOT_EXERCISED; final_attestation_bundle null",
+      "green_baseline_branch": "integration/green-baseline-run257-2026-11-28",
+      "green_baseline_head": "833cc8fdd8e8eb407de46d17204e59bf3298d68c",
+      "true_line_candidate_branch": "integration/v27-run173-round14-identity-fixes-2026-11-26",
+      "true_line_candidate_head": "9a26cca25f2b78b69af042b114afd414f325990f",
+      "r17_review_donor": "b919b84cb413d66c9db76def1bf4ae2974fa4bfb",
+      "import_status": "not_started; exact-SHA file reconciliation required"
+    },
+    "BedRock": {
+      "repository": "karyaberkah2025/BedRock",
+      "current_main": "13fb5487a3fc9bc86f9a6c92e85eb6578a962b3a",
+      "latest_inspected_full_ci_commit": "ddb24888f4a9cb54ec68809a9793a5ed5fafe4e5",
+      "latest_inspected_full_ci_run": "47485675209",
+      "latest_inspected_full_ci_result": "SUCCESS",
+      "import_status": "not_started; lifecycle ownership and adapter contract required"
+    },
+    "forSell": {
+      "repository": "karyaberkah2025/forSell",
+      "audited_head_before_blueprint": "14370c35133d62cde99eb4ec8404c73eb65e01b4",
+      "artifact_store_lineage": "existing engine/artifact_store.py inherited from aSelf",
+      "research_core_status": "prototype; current CLI uses inline JSON and does not perform autonomous retrieval",
+      "canonical_synthesis_atom_engine": "not_yet_recovered_or_pinned"
+    }
+  },
   "components": {
-    "artifact_store": {"path": "engine/artifact_store.py", "status": "existing", "contract": "FRONTIER-CANON-1"},
-    "domain_model": {"path": "engine/domain.py", "status": "implemented"},
-    "provenance": {"path": "engine/provenance.py", "status": "implemented"},
-    "evidence_graph": {"path": "engine/evidence.py", "status": "implemented"},
-    "independent_verifier": {"path": "engine/verifier.py", "status": "implemented", "contract": "FRONTIER-LANE-L-VERIFICATION-1"},
-    "research_bundle": {"path": "engine/research.py", "status": "implemented", "contract": "FRONTIER-RESEARCH-BUNDLE-1"},
-    "research_intelligence_core": {"path": "engine/core.py", "status": "implemented", "contract": "ResearchProvider -> verified content-addressed research bundle"},
-    "command_line": {"path": "engine/cli.py", "status": "implemented", "contract": "FRONTIER-RESEARCH-JOB-1"}
+    "artifact_store": {
+      "path": "engine/artifact_store.py",
+      "status": "existing",
+      "contract": "FRONTIER-CANON-1"
+    },
+    "lane_l_domain_prototype": {
+      "path": "engine/domain.py",
+      "status": "prototype"
+    },
+    "provenance_prototype": {
+      "path": "engine/provenance.py",
+      "status": "prototype"
+    },
+    "evidence_graph_prototype": {
+      "path": "engine/evidence.py",
+      "status": "prototype"
+    },
+    "verifier_prototype": {
+      "path": "engine/verifier.py",
+      "status": "prototype"
+    },
+    "research_bundle_prototype": {
+      "path": "engine/research.py",
+      "status": "prototype"
+    },
+    "research_orchestration_prototype": {
+      "path": "engine/core.py",
+      "status": "prototype_not_canonical_research_engine"
+    },
+    "json_cli_prototype": {
+      "path": "engine/cli.py",
+      "status": "prototype"
+    }
   },
-  "execution_stages": [
-    "accepted",
-    "draft_acquired",
-    "sources_persisted",
-    "evidence_graph_built",
-    "result_assembled",
-    "verified",
-    "published"
+  "architecture_constraints": {
+    "host_lifecycle_authority": "single_authority_required; aSelf TCB and BedRock Monitor must not independently control the same run",
+    "bedrock_vm": "candidate_microvm_backend_behind_explicit_adapter; not_integrated",
+    "public_api_language": "Rust",
+    "python_policy": "preserve_existing_donor_modules_behind_typed_boundary; no destructive rewrite",
+    "security_policy": "fail_closed; scoped_CI_evidence_is_not_blanket_production_acceptance"
+  },
+  "documentation": [
+    "README.md",
+    "docs/INTEGRATION_BLUEPRINT.md",
+    "docs/ARCHITECTURE.md",
+    "docs/CORE.md",
+    "docs/VERIFICATION.md"
   ],
-  "provider_boundary": {
-    "protocol": "ResearchProvider.research(ResearchRequest) -> ResearchDraft",
-    "current_adapter": "Inline JSON provider; no autonomous web retrieval",
-    "future_adapters": ["external source retrieval", "Qwen", "Claude"]
-  },
-  "lane_boundaries": {
-    "owns": ["research domain model", "source provenance", "claim-evidence graph", "experiments", "research bundles", "research orchestration", "Lane L verification"],
-    "does_not_own": ["VM lifecycle", "QEMU or systemd execution", "cgroups or OS sandboxing", "privileged launchers", "execution supervisor or TCB lifecycle"],
-    "bedrock": "No BedRock source or lifecycle component is included or modified."
-  },
   "verification": {
-    "unit_tests": "CI configured; latest run status must be read from GitHub Actions",
-    "formal_proofs": "not yet completed",
-    "truth_guarantee": "Structural verification does not establish source truth or scientific correctness."
-  },
-  "runtime_dependencies": [],
-  "python_requires": ">=3.11",
-  "documentation": ["README.md", "docs/ARCHITECTURE.md", "docs/CORE.md", "docs/VERIFICATION.md"],
-  "examples": ["examples/demo_job.json"]
+    "source_audit": "initial repository/ref/CI audit recorded in docs/INTEGRATION_BLUEPRINT.md",
+    "bulk_source_import": "NOT_STARTED",
+    "canonical_research_source_recovery": "NOT_RUN",
+    "lifecycle_adapter": "NOT_VALIDATED",
+    "rust_api": "NOT_STARTED",
+    "combined_linux_qemu_runtime": "NOT_RUN"
+  }
 }
