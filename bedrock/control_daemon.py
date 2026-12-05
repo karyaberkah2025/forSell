@@ -150,6 +150,7 @@ class BedRockControl:
                 try:
                     self.monitor.finish(run_id)
                 except Exception:
+                    LOG.exception("run finalization failed run_id=%s", run_id)
                     raise ControlError("FINALIZATION_FAILED", "VM finalization failed closed") from None
             return self.status(run_id)
 
