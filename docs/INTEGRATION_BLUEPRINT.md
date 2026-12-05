@@ -116,3 +116,18 @@ The aSelf audit covered all 12 visible branches and inspected the initial reposi
 - Rust API bearer token and BedRock master key must be provisioned out of band; neither is committed.
 - Target-host provisioning and a full API→Unix IPC→systemd launcher→guest round-trip using owner-supplied guest images remain NOT RUN.
 - aSelf TCB remains HOLD and must not concurrently own BedRock VM lifecycle.
+
+## 10. aSelf Lane L source seed recovered and integrated
+
+A source package prepared from aSelf main at `db1d491ac5425f473a8c7aeb064d245f289e950a` was found in the project Library: `FRONTIER_Lane_L_aSelf_seed.zip`. Its own source manifest explicitly limits the Lane L import to two independent components and excludes Lane P TCB/execution modules.
+
+Imported:
+- `engine/artifact_store.py` — exact aSelf Git blob `813db39718d66814ef7d93276a1e3464f00bcb3f`; already present in forSell.
+- `verification/independent_report_verifier.py` — exact aSelf Git blob `bc32dceb90fdf94331aae840b6d5f9219c911441`; added to forSell.
+- Added eight deterministic tests in `tests/test_independent_report_verifier.py`.
+
+The verifier independently canonicalizes and validates FRONTIER supervisor report v2, binds stdout/stderr hashes to caller-supplied raw bytes, checks reported containment invariants, and deliberately rejects claims of attested isolation or program correctness. A successful result is explicitly `STRUCTURAL_PASS` with `trust_status=UNAUTHENTICATED`. It is not an OS sandbox verifier or a cryptographic attestation verifier.
+
+The seed manifest excludes `verification/tcb_ed25519_verifier.py`, `sandbox/run_envelope.py`, `sandbox/tcb_ed25519.py`, `sandbox/supervisor_ipc.py`, and `sandbox/execution_backend.py` because they belong to Lane P and/or are bound to the aSelf TCB lifecycle. This separation is retained.
+
+The Library engineering evidence corpus v0.1.2 is a design/specification corpus, not a production dataset: it states 37 acceptance-test specifications, zero executed tests, no production telemetry, and no complete line-by-line original architecture audit. It does not contain the mathematical synthesis/atom executable. The exact mathematical engine remains NOT RECOVERED; no language or implementation is inferred from prose.

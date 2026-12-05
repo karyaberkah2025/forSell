@@ -1,0 +1,39 @@
+{
+  "bundle": "FRONTIER Lane L seed source",
+  "upstream_repository": "karyaberkah2025/aSelf",
+  "upstream_ref": "main",
+  "upstream_commit": "db1d491ac5425f473a8c7aeb064d245f289e950a",
+  "included_source": {
+    "engine/artifact_store.py": {
+      "sha256": "b3b93b603166ca48e301cb8375f6252132d2390581af5d0d3030b06075c6d79b",
+      "git_blob": "813db39718d66814ef7d93276a1e3464f00bcb3f",
+      "status": "imported_exact"
+    },
+    "verification/independent_report_verifier.py": {
+      "sha256": "75001cd99797b913c44f8b9a668bb975a395ee67efbfe68a4c7245e866f3af21",
+      "git_blob": "bc32dceb90fdf94331aae840b6d5f9219c911441",
+      "status": "imported_exact"
+    }
+  },
+  "scaffolding": {
+    "verification/__init__.py": "created minimal package initializer"
+  },
+  "excluded": {
+    "verification/tcb_ed25519_verifier.py": "Bound to aSelf TCB RunEnvelope identity/observation and execution attestation; not imported into Lane L runtime.",
+    "sandbox/run_envelope.py": "Lane P execution lifecycle coupling.",
+    "sandbox/tcb_ed25519.py": "Lane P TCB signing/attestation implementation.",
+    "sandbox/supervisor_ipc.py": "Execution supervisor report producer.",
+    "sandbox/execution_backend.py": "aSelf execution backend; strict isolation not yet accepted end-to-end."
+  },
+  "dependencies": {
+    "engine/artifact_store.py": "Python standard library only",
+    "verification/independent_report_verifier.py": "Python standard library only"
+  },
+  "tests": {
+    "donor_packaging": "No tests were run during packaging.",
+    "forSell_added_tests": 8,
+    "forSell_test_path": "tests/test_independent_report_verifier.py",
+    "scope": "canonical JSON, duplicate-key rejection, stream hash binding, containment invariants, and explicit non-attestation limits"
+  },
+  "licensing": "The upstream seed manifest recorded that no LICENSE file was found at the repository root. Internal reuse is tracked; clarify licensing before external redistribution."
+}
