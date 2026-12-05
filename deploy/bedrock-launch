@@ -15,6 +15,8 @@ import time
 BASE = "/var/lib/bedrock/run"
 IMG = "/var/lib/bedrock/img"
 VM_GROUP = "bedrock"
+CONTROL_GROUP = "bedrock-ctl"
+SOCK_DIR_MODE = 0o2710
 UID_BASE, UID_COUNT = 61000, 128
 PREFIX = "bedrock-run-"
 RUN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}")
@@ -134,9 +136,7 @@ def cmd_prep(run):
         os.mkdir(d, 0o751)
         os.chown(d, 0, gid)
         sock = os.path.join(d, "sock")
-        os.mkdir(sock, 0o770)
-        os.chown(sock, uid, gid)
-        os.chmod(sock, 0o2770)
+        prepare_socket_dir(sock, uid)
         for name, mode, owner in (("serial.log", 0o640, uid), ("uid", 0o640, 0), ("created", 0o640, 0)):
             fd = os.open(os.path.join(d, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
             os.fchown(fd, owner, gid)
@@ -144,30 +144,23 @@ def cmd_prep(run):
                 os.write(fd, str(uid).encode())
             os.close(fd)
 
-def secure_broker_socket(path, expected_uid):
-    gid = grp.getgrnam("bedrock-ctl").gr_gid
+def prepare_socket_dir(path, uid):
+    gid = grp.getgrnam(CONTROL_GROUP).gr_gid
+    os.mkdir(path, 0o710)
+    os.chown(path, uid, gid)
+    os.chmod(path, SOCK_DIR_MODE)
 
-    def describe(st):
-        return (f"type={stat.S_IFMT(st.st_mode):#o} uid={st.st_uid} "
-                f"gid={st.st_gid} mode={stat.S_IMODE(st.st_mode):04o}")
 
+def verify_broker_socket(path, expected_uid):
     st = os.lstat(path)
-    if not stat.S_ISSOCK(st.st_mode) or st.st_uid != expected_uid:
-        raise RuntimeError(
-            f"broker socket precheck failed ({describe(st)}; expected uid={expected_uid})")
-    # The path lives in a directory writable by the run UID. Never follow a
-    # swapped symlink when changing ownership or mode.
-    os.chown(path, -1, gid, follow_symlinks=False)
-    st = os.lstat(path)
-    if not stat.S_ISSOCK(st.st_mode) or st.st_uid != expected_uid or st.st_gid != gid:
-        raise RuntimeError(
-            f"broker socket changed during ownership update ({describe(st)}; expected gid={gid})")
-    os.chmod(path, 0o660, follow_symlinks=False)
-    st = os.lstat(path)
+    gid = grp.getgrnam(CONTROL_GROUP).gr_gid
+    mode = stat.S_IMODE(st.st_mode)
     if (not stat.S_ISSOCK(st.st_mode) or st.st_uid != expected_uid
-            or st.st_gid != gid or stat.S_IMODE(st.st_mode) != 0o660):
+            or st.st_gid != gid or mode & 0o060 != 0o060 or mode & 0o007):
         raise RuntimeError(
-            f"broker socket postcheck failed ({describe(st)}; expected uid={expected_uid} gid={gid} mode=0660)")
+            f"broker socket invalid: type={stat.S_IFMT(st.st_mode):#o} "
+            f"uid={st.st_uid} gid={st.st_gid} mode={mode:04o}; "
+            f"expected uid={expected_uid} gid={gid} mode=group-rw/no-other")
 
 
 def cmd_start(run, mem, kernel, initrd, extra):
@@ -191,8 +184,8 @@ def cmd_start(run, mem, kernel, initrd, extra):
     if result.returncode != 0:
         sys.exit(result.returncode)
 
-    # QEMU creates the socket as the per-run UID. Grant only the control
-    # group access, with no-follow ownership and mode updates.
+    # QEMU creates the socket inside a per-run directory. Its setgid group
+    # is bedrock-ctl; the control daemon can traverse but not list that directory.
     sock = os.path.join(d, "sock", "b.sock")
     deadline = time.monotonic() + 5
     while True:
@@ -208,11 +201,11 @@ def cmd_start(run, mem, kernel, initrd, extra):
             time.sleep(0.05)
             continue
         try:
-            secure_broker_socket(sock, uid)
+            verify_broker_socket(sock, uid)
         except (OSError, RuntimeError) as exc:
             subprocess.run([SYSTEMCTL, "kill", "--kill-whom=all", "-s", "KILL",
                             f"{PREFIX}{run}.service"], capture_output=True)
-            die(5, f"gagal mengamankan broker socket: {exc}")
+            die(5, f"broker socket verification failed: {exc}")
         break
 
 def cmd_destroy(run):
