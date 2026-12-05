@@ -144,13 +144,16 @@ def cmd_prep(run):
                 os.write(fd, str(uid).encode())
             os.close(fd)
 
-def secure_broker_socket(path, expected_uid):
+def verify_broker_socket(path, expected_uid):
+    # The setgid socket directory assigns the bedrock group to QEMU's socket.
+    # The control daemon is already a member of that group. Verify only:
+    # this path is writable by the untrusted VM UID, so never chmod/chown it.
     st = os.lstat(path)
-    if not stat.S_ISSOCK(st.st_mode) or st.st_uid != expected_uid:
-        raise RuntimeError("broker socket bukan socket milik UID run")
-    gid = grp.getgrnam("bedrock-ctl").gr_gid
-    os.chown(path, -1, gid, follow_symlinks=False)
-    os.chmod(path, 0o660)
+    gid = grp.getgrnam(VM_GROUP).gr_gid
+    mode = stat.S_IMODE(st.st_mode)
+    if (not stat.S_ISSOCK(st.st_mode) or st.st_uid != expected_uid
+            or st.st_gid != gid or mode & 0o060 != 0o060 or mode & 0o007):
+        raise RuntimeError("broker socket ownership or permissions invalid")
 
 
 def cmd_start(run, mem, kernel, initrd, extra):
@@ -174,8 +177,9 @@ def cmd_start(run, mem, kernel, initrd, extra):
     if result.returncode != 0:
         sys.exit(result.returncode)
 
-    # QEMU creates the broker socket as the per-run UID. Grant only the
-    # control daemon group access to this single socket, never the run dir.
+    # QEMU creates the socket as the per-run UID. The setgid socket
+    # directory gives it group bedrock; the daemon has that supplementary
+    # group. Verify access without privileged pathname mutations.
     sock = os.path.join(d, "sock", "b.sock")
     deadline = time.monotonic() + 5
     while True:
@@ -191,7 +195,7 @@ def cmd_start(run, mem, kernel, initrd, extra):
             time.sleep(0.05)
             continue
         try:
-            secure_broker_socket(sock, uid)
+            verify_broker_socket(sock, uid)
         except (OSError, RuntimeError):
             subprocess.run([SYSTEMCTL, "kill", "--kill-whom=all", "-s", "KILL",
                             f"{PREFIX}{run}.service"], capture_output=True)
