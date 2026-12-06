@@ -691,6 +691,8 @@ EXACT_INPUT_METHODS = frozenset({
     "math.rational_rank.v1",
     "math.polynomial.derivative.v1",
     "math.polynomial.antiderivative.v1",
+    "math.decimal_matrix_multiply.v1",
+    "math.decimal_solve_linear_system.v1",
 })
 
 
@@ -699,11 +701,13 @@ def _default_method_registry() -> dict[str, ExperimentMethod]:
     from engine.dimensional_analysis import registered_dimensional_methods
     from engine.chemistry_methods import registered_chemistry_methods
     from engine.bioinformatics_methods import registered_bioinformatics_methods
+    from engine.decimal_linear_algebra import registered_decimal_linear_algebra_methods
 
     return {
         **registered_dimensional_methods(),
         **registered_chemistry_methods(),
         **registered_bioinformatics_methods(),
+        **registered_decimal_linear_algebra_methods(),
         "statistics.descriptive.v1": _describe,
         "statistics.linear_regression_ols.v1": _linear_regression,
         "statistics.permutation_mean_difference.v1": _permutation_test,
