@@ -806,8 +806,9 @@ class LiteratureKnowledgeAcquirer:
                         ))
                     if "quranic_studies" in active_domains:
                         import os as _os
-                        resource_ids = []
-                        for value in _os.environ.get("QF_TAFSIR_RESOURCE_IDS", "").split(","):
+                        configured_ids = _os.environ.get("QF_TAFSIR_RESOURCE_IDS")
+                        resource_ids = [169, 168] if configured_ids is None else []
+                        for value in (configured_ids or "").split(","):
                             value = value.strip()
                             if value.isdigit() and int(value) > 0:
                                 resource_ids.append(int(value))
