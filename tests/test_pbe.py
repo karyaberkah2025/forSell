@@ -57,6 +57,15 @@ class ProgramByExampleTests(unittest.TestCase):
         self.assertFalse(result.verified)
         self.assertIn("held-out", result.reason)
 
+    def test_candidate_budget_counts_invalid_generated_terms(self):
+        result = synthesize(
+            (Example({"x": 2}, 100),),
+            (Example({"x": 3}, 100),),
+            SynthesisConfig(max_cost=5, max_candidates=1),
+        )
+        self.assertEqual(result.explored_candidates, 1)
+        self.assertIn("budget exhausted", result.reason)
+
     def test_interpreter_does_not_execute_input_strings(self):
         expression = Expr("field", value=("payload",))
         payload = "__import__('os').system('touch /tmp/pbe-should-not-exist')"
