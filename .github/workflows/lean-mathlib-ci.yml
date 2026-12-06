@@ -8,6 +8,7 @@ on:
       - "lakefile.toml"
       - "lean-toolchain"
       - "engine/exact_math.py"
+      - "engine/experiment_runner.py"
       - "tests/test_exact_math.py"
       - ".github/workflows/lean-mathlib-ci.yml"
   pull_request:
@@ -17,6 +18,7 @@ on:
       - "lakefile.toml"
       - "lean-toolchain"
       - "engine/exact_math.py"
+      - "engine/experiment_runner.py"
       - "tests/test_exact_math.py"
       - ".github/workflows/lean-mathlib-ci.yml"
 
