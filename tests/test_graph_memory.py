@@ -402,5 +402,60 @@ class GraphMemoryTests(unittest.TestCase):
                          "knowledge_validation")
 
 
+    def test_research_core_marks_recalled_claims_with_validation_state(self):
+        from engine.core import (
+            ClaimDraft, EvidenceDraft, ResearchDraft, ResearchIntelligenceCore,
+            ResearchRequest, SourceMaterial,
+        )
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.domain import EvidenceRelation
+
+        self.memory.append_node("validation-source", "source", {
+            "uri": "https://example.org/validation",
+            "captured_at": "2026-12-06T00:00:00Z",
+            "content_digest": "a" * 64,
+            "content_artifact_id": "b" * 64,
+        })
+        self.memory.append_node("validation-claim", "claim", {
+            "statement": "Graph Memory evidence validation separates recorded support from truth."
+        })
+        self.memory.append_edge(
+            "validation-evidence", "validation-claim", "validation-source",
+            "SUPPORTS", {"locator": "p. 5", "rationale": "The source explicitly describes this distinction."},
+        )
+        captured = {}
+
+        class Provider:
+            def research(self, request):
+                captured["context"] = request.knowledge_context
+                return ResearchDraft(
+                    title="Validation context check",
+                    summary="Provider received audited claim metadata.",
+                    sources=(SourceMaterial(
+                        "urn:validation:fresh", "text/plain",
+                        "2026-12-06T00:00:00Z", "Fresh independent source.",
+                    ),),
+                    claims=(ClaimDraft("A fresh claim.", (
+                        EvidenceDraft(0, EvidenceRelation.SUPPORTS, "line 1",
+                                      "The source explicitly supports the fresh claim."),
+                    )),),
+                )
+
+        with ContentAddressedArtifactStore(Path(self.temp.name) / "validation-artifacts") as store:
+            ResearchIntelligenceCore(store, self.memory).run(
+                ResearchRequest(
+                    "How does Graph Memory evidence validation separate recorded support from truth?",
+                    "Validation-state retrieval", "test", "2026-12-06T00:00:00Z",
+                ),
+                Provider(),
+            )
+
+        recalled = next(item for item in captured["context"]
+                        if item["node_id"] == "validation-claim")
+        self.assertEqual(recalled["validation"]["status"], "supported_by_recorded_evidence")
+        self.assertEqual(recalled["validation"]["truth_assessment"], "not_determined")
+        self.assertIn("not an established fact", recalled["instruction"])
+
+
 if __name__ == "__main__":
     unittest.main()
