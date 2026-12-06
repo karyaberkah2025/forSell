@@ -1,3 +1,5 @@
+> **Scope clarification:** This document concerns the separate Lane L research-core workstream described in repository handover notes. It is **not** the definition, specification, or acceptance contract for FRONTIER M1-M5 or Gates 2L-2R. For the original FRONTIER mathematical/security foundations, see [FRONTIER Mathematical Foundations](FRONTIER_MATHEMATICAL_FOUNDATIONS.md). Do not use this document to reinterpret M1 or the Gate 2L-2R work.
+
 # Lane L Evidence Acceptance Contract
 
 Status: `CONTRACT_DEFINED / IMPLEMENTATION_INCOMPLETE`
