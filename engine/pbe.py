@@ -63,7 +63,7 @@ def _canonical(value: Any) -> str:
     try:
         return json.dumps(value, ensure_ascii=False, sort_keys=True,
                           separators=(",", ":"), allow_nan=False)
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         raise SynthesisError("examples must contain JSON-compatible finite values") from exc
 
 
@@ -105,9 +105,9 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
     if type(op) is not str:
         raise SynthesisError("DSL operation must be a string")
     unary = {"abs", "neg", "not", "len", "sum", "min", "max",
-             "sorted", "reverse", "unique", "lower", "upper", "strip"}
+             "sorted", "reverse", "unique", "lower", "upper", "strip", "mean", "median", "variance", "stdev"}
     binary = {"add", "sub", "mul", "floordiv", "mod", "eq", "lt", "gt",
-              "and", "or", "concat", "contains", "starts_with"}
+              "and", "or", "concat", "contains", "starts_with", "div", "quantile"}
     if op == "field":
         if expr.args or type(expr.value) is not tuple or not expr.value or any(
                 type(part) is not str or not part for part in expr.value):
@@ -138,15 +138,32 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
     if op == "add":
         if type(values[0]) not in (int, float) or type(values[1]) not in (int, float):
             raise TypeError("add requires numbers")
-        return values[0] + values[1]
+        result = values[0] + values[1]
+        if type(result) is float and not math.isfinite(result):
+            raise ArithmeticError("numeric result is not finite")
+        return result
     if op == "sub":
         if type(values[0]) not in (int, float) or type(values[1]) not in (int, float):
             raise TypeError("sub requires numbers")
-        return values[0] - values[1]
+        result = values[0] - values[1]
+        if type(result) is float and not math.isfinite(result):
+            raise ArithmeticError("numeric result is not finite")
+        return result
     if op == "mul":
         if type(values[0]) not in (int, float) or type(values[1]) not in (int, float):
             raise TypeError("mul requires numbers")
-        return values[0] * values[1]
+        result = values[0] * values[1]
+        if type(result) is float and not math.isfinite(result):
+            raise ArithmeticError("numeric result is not finite")
+        return result
+    if op == "div":
+        if (type(values[0]) not in (int, float) or type(values[1]) not in (int, float)
+                or values[1] == 0):
+            raise TypeError("div requires numbers and a nonzero divisor")
+        result = values[0] / values[1]
+        if not math.isfinite(result):
+            raise ArithmeticError("numeric result is not finite")
+        return result
     if op == "floordiv":
         if type(values[0]) is not int or type(values[1]) is not int or values[1] == 0:
             raise TypeError("floordiv requires integers and nonzero divisor")
@@ -161,6 +178,20 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
         if type(values[0]) is not type(values[1]) or type(values[0]) not in (int, float, str):
             raise TypeError("ordered comparison requires matching numeric or string types")
         return values[0] < values[1] if op == "lt" else values[0] > values[1]
+    if op == "quantile":
+        data, probability = values
+        if (type(data) is not list or not data
+                or any(type(item) not in (int, float) or not math.isfinite(float(item)) for item in data)
+                or type(probability) not in (int, float)
+                or not math.isfinite(float(probability)) or not 0 <= probability <= 1):
+            raise TypeError("quantile requires a finite numeric list and probability in [0, 1]")
+        ordered = sorted(float(item) for item in data)
+        position = (len(ordered) - 1) * float(probability)
+        lower, upper = math.floor(position), math.ceil(position)
+        if lower == upper:
+            return ordered[lower]
+        fraction = position - lower
+        return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
     if op in ("and", "or"):
         if type(values[0]) is not bool or type(values[1]) is not bool:
             raise TypeError("boolean operator requires booleans")
@@ -188,7 +219,27 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
     if op == "sum":
         if type(values[0]) is not list or any(type(x) not in (int, float) for x in values[0]):
             raise TypeError("sum requires a numeric list")
-        return sum(values[0])
+        result = sum(values[0])
+        if type(result) is float and not math.isfinite(result):
+            raise ArithmeticError("numeric result is not finite")
+        return result
+    if op in ("mean", "median", "variance", "stdev"):
+        data = values[0]
+        if (type(data) is not list or not data
+                or any(type(item) not in (int, float) or not math.isfinite(float(item)) for item in data)):
+            raise TypeError(op + " requires a non-empty finite numeric list")
+        numbers = [float(item) for item in data]
+        average = math.fsum(numbers) / len(numbers)
+        if op == "mean":
+            return average
+        if op == "median":
+            ordered = sorted(numbers)
+            middle = len(ordered) // 2
+            return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+        if len(numbers) < 2:
+            raise TypeError(op + " requires at least two values")
+        variance = math.fsum((item - average) ** 2 for item in numbers) / (len(numbers) - 1)
+        return variance if op == "variance" else math.sqrt(variance)
     if op in ("min", "max"):
         if type(values[0]) not in (list, str) or not values[0]:
             raise TypeError(op + " requires a non-empty list or string")
@@ -236,9 +287,9 @@ def render(expr: Expr) -> str:
     if type(expr) is not Expr or type(expr.op) is not str:
         raise SynthesisError("expected a valid DSL expression")
     unary = {"abs", "neg", "not", "len", "sum", "min", "max",
-             "sorted", "reverse", "unique", "lower", "upper", "strip"}
+             "sorted", "reverse", "unique", "lower", "upper", "strip", "mean", "median", "variance", "stdev"}
     binary = {"add", "sub", "mul", "floordiv", "mod", "eq", "lt", "gt",
-              "and", "or", "concat", "contains", "starts_with"}
+              "and", "or", "concat", "contains", "starts_with", "div", "quantile"}
     if expr.op == "field":
         if expr.args or type(expr.value) is not tuple or not expr.value or any(
                 type(part) is not str or not part for part in expr.value):
@@ -277,9 +328,9 @@ def _apply_examples(expr: Expr, examples: tuple[Example, ...]) -> tuple[str, ...
 
 def _candidate_expressions(cost: int, by_cost: dict[int, list[Expr]]) -> Iterable[Expr]:
     unary = ("abs", "neg", "not", "len", "sum", "min", "max",
-             "sorted", "reverse", "unique", "lower", "upper", "strip")
+             "sorted", "reverse", "unique", "lower", "upper", "strip", "mean", "median", "variance", "stdev")
     binary = ("add", "sub", "mul", "floordiv", "mod", "eq", "lt", "gt",
-              "and", "or", "concat", "contains", "starts_with")
+              "and", "or", "concat", "contains", "starts_with", "div", "quantile")
     for child_cost in range(1, cost):
         if child_cost + 1 == cost:
             for child in by_cost.get(child_cost, ()):

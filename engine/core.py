@@ -184,13 +184,22 @@ class ResearchIntelligenceCore:
     """Run one bounded research job and publish only a verified bundle."""
 
     def __init__(self, artifact_store: ContentAddressedArtifactStore, graph_memory=None,
-                 obsidian_vault=None):
+                 obsidian_vault=None, experiment_runner=None):
         self._store = artifact_store
         self._graph_memory = graph_memory
         self._obsidian_vault = obsidian_vault
+        self._experiment_runner = experiment_runner
         if (graph_memory is not None and obsidian_vault is not None and
                 getattr(obsidian_vault, "memory", None) is not graph_memory):
             raise ValueError("GraphMemory and ObsidianVault must share the same memory instance")
+
+    def run_experiment(self, request):
+        """Execute a registered computational method and persist its run provenance."""
+        if self._experiment_runner is None:
+            from engine.experiment_runner import ExperimentRunner
+            memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
+            self._experiment_runner = ExperimentRunner(self._store, memory)
+        return self._experiment_runner.run(request)
 
     def retrieve_knowledge(self, query: str, limit: int = 10,
                           max_depth: int = 1) -> tuple[Any, ...]:

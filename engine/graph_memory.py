@@ -885,7 +885,13 @@ class GraphMemory:
                 if edge["relation"] != "USES_INPUT" or edge["source_id"] not in experiment_by_id:
                     continue
                 input_node = node_by_id.get(edge["target_id"])
-                digest = input_node.content.get("text_digest") if input_node else None
+                digest = None
+                if input_node:
+                    digest = (
+                        input_node.content.get("text_digest")
+                        or input_node.content.get("content_digest")
+                        or input_node.content.get("artifact_id")
+                    )
                 if type(digest) is str and re.fullmatch(r"[0-9a-f]{64}", digest):
                     experiment_input_digests.setdefault(edge["source_id"], set()).add(digest)
             experiment_reports = []
@@ -924,8 +930,14 @@ class GraphMemory:
                         issues.append("input_content_provenance_missing")
                     elif current_inputs & original_inputs:
                         issues.append("independent_inputs_not_established")
-                    if data.get("environment") == original_data.get("environment"):
-                        issues.append("distinct_environment_not_established")
+                    environment_comparison = (
+                        "same_recorded_execution_environment"
+                        if data.get("environment") == original_data.get("environment")
+                        else "different_recorded_execution_environment"
+                    )
+                    # Independent replication requires independent input data and a
+                    # separately recorded run, not an artificially different machine.
+                    # Environment is retained as context rather than a pass/fail gate.
                     current_claim_ids = data.get("claim_ids", [])
                     original_claim_ids = original_data.get("claim_ids", [])
                     valid_current_claims = (
@@ -1033,9 +1045,40 @@ class GraphMemory:
                         "status": "not_assessed",
                         "reason": "both_runs_require_standard_error_and_sample_size_at_least_30",
                     }
+                receipt_status = "not_checked"
+                current_receipt = data.get("execution_receipt_artifact_id")
+                original_receipt = (
+                    original.content.get("execution_receipt_artifact_id") if original else None
+                )
+                # Once either side claims a runner receipt, both sides of the replication
+                # must be backed by successful, linked execution nodes.
+                if current_receipt is not None or original_receipt is not None:
+                    receipt_records = ((data, current_receipt),)
+                    if original is not None:
+                        receipt_records += ((original.content, original_receipt),)
+                    receipt_links_valid = True
+                    for receipt_data, expected_artifact_id in receipt_records:
+                        receipt_node = node_by_id.get(
+                            "experiment-execution:" + str(receipt_data.get("execution_id"))
+                        )
+                        if (
+                            expected_artifact_id is None
+                            or receipt_node is None
+                            or receipt_node.node_type != "experiment_execution"
+                            or receipt_node.content.get("execution_receipt_artifact_id") != expected_artifact_id
+                            or receipt_node.content.get("status") != "succeeded"
+                        ):
+                            receipt_links_valid = False
+                    if not receipt_links_valid:
+                        issues.append("execution_receipt_link_invalid")
+                        receipt_status = "invalid_or_missing"
+                    else:
+                        receipt_status = "graph_receipt_link_consistent"
                 experiment_reports.append({
                     "experiment_id": experiment.node_id,
                     "replication_of": target_id,
+                    "environment_comparison": environment_comparison if original else "not_comparable",
+                    "execution_receipt_status": receipt_status,
                     "status": "incomplete_replication_record" if issues else "replication_record_complete",
                     "issues": issues,
                     "outcome_comparison": outcome_comparison,
@@ -1074,12 +1117,13 @@ class GraphMemory:
                 "projection_error_count": len(projection_errors),
             }
             report = {
-                "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-3",
+                "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-4",
                 "validation_scope": [
                     "event_chain_integrity", "node_edge_projection_consistency",
                     "evidence_edge_provenance",
                     "source_metadata_shape", "publication_recency",
                     "duplicate_source_fingerprints", "recorded_support_contradiction_conflicts",
+                    "experiment_execution_receipt_links",
                 ],
                 "source_independence_note": (
                     "Different records are not proof of independent research. "
@@ -1109,9 +1153,13 @@ class GraphMemory:
                 "claims": claim_reports,
                 "experiments": experiment_reports,
                 "experiment_note": (
-                    "A complete record means protocol, distinct input content, environment, "
-                    "target claim, completion and numeric outcome are recorded; it does not prove "
-                    "that a runner actually executed the protocol. When both runs provide standard "
+                    "A replication record is complete only when protocol digests match, input "
+                    "artifact digests are distinct, target-claim provenance and completion are "
+                    "recorded, and any linked execution receipt is consistent in Graph Memory. "
+                    "The graph audit does not re-open artifact-store bytes or provide OS/hardware "
+                    "attestation. A receipt emitted by ExperimentRunner records execution by a "
+                    "registered computational method; it does not attest to external lab or clinical "
+                    "work. When both runs provide standard "
                     "errors and sample sizes >=30, a two-sided Wald z approximation is reported "
                     "under independent-estimate and approximate-normality assumptions. This is "
                     "descriptive only; it is not an equivalence test and does not prove replication."
@@ -1128,7 +1176,7 @@ class GraphMemory:
                     "max_source_age_days": max_source_age_days,
                 }
                 audit_id = hashlib.sha256(
-                    b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-3\\0" +
+                    b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-4\\0" +
                     canonicalize_to_bytes(audit_identity)
                 ).hexdigest()
                 self.append_node("knowledge-validation:" + audit_id,

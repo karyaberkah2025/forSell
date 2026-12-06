@@ -1,0 +1,719 @@
+"""Deterministic computational experiment execution for Research Core.
+
+Only explicitly registered, trusted methods are executable. Experiment specifications
+are data, never Python source, shell commands, import paths, or arbitrary callbacks.
+The default registry contains bounded statistical, numerical-linear-algebra, and PBE
+methods. This is a computational execution engine; it does not operate lab hardware
+or validate biological/clinical claims.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import math
+import platform
+import random
+import re
+import time
+from typing import Any, Callable
+
+from engine.artifact_store import (
+    ContentAddressedArtifactStore,
+    canonicalize_to_bytes,
+    validate_artifact_id,
+    validate_artifact_kind,
+)
+from engine.domain import Experiment
+
+_DIGEST_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
+_METHOD_RE = re.compile(r"[a-z][a-z0-9_.-]{0,127}", re.ASCII)
+MAX_INPUTS = 16
+MAX_NUMERIC_ROWS = 100_000
+MAX_MATRIX_DIMENSION = 256
+MAX_MATRIX_MULTIPLICATIONS = 2_000_000
+MAX_EXPERIMENT_PROTOCOL_BYTES = 16_384
+
+
+class ExperimentRequestError(ValueError):
+    """An experiment specification violates the execution contract."""
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactReference:
+    artifact_kind: str
+    artifact_id: str
+
+    def __post_init__(self) -> None:
+        validate_artifact_kind(self.artifact_kind)
+        validate_artifact_id(self.artifact_id)
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentRequest:
+    name: str
+    method: str
+    inputs: tuple[ArtifactReference, ...]
+    parameters: dict[str, Any]
+    seed: int | None = None
+    claim_ids: tuple[str, ...] = ()
+    replication_of: str | None = None
+
+    def __post_init__(self) -> None:
+        if type(self.name) is not str or not self.name.strip() or len(self.name) > 512:
+            raise ExperimentRequestError("name must be a non-empty string of at most 512 characters")
+        if type(self.method) is not str or _METHOD_RE.fullmatch(self.method) is None:
+            raise ExperimentRequestError("method must be a lowercase registered method identifier")
+        if type(self.inputs) is not tuple or not 1 <= len(self.inputs) <= MAX_INPUTS:
+            raise ExperimentRequestError(f"inputs must contain 1 to {MAX_INPUTS} artifact references")
+        if any(type(item) is not ArtifactReference for item in self.inputs):
+            raise ExperimentRequestError("inputs must contain ArtifactReference instances")
+        if type(self.parameters) is not dict:
+            raise ExperimentRequestError("parameters must be an object")
+        try:
+            parameters_size = len(canonicalize_to_bytes(self.parameters))
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise ExperimentRequestError("parameters must be finite JSON-compatible data") from exc
+        if parameters_size > 32_768:
+            raise ExperimentRequestError("parameters exceed 32768 canonical bytes")
+        if self.seed is not None and (type(self.seed) is not int or not 0 <= self.seed < 2**63):
+            raise ExperimentRequestError("seed must be an integer in [0, 2^63) or None")
+        if type(self.claim_ids) is not tuple or any(
+            type(item) is not str or _DIGEST_RE.fullmatch(item) is None for item in self.claim_ids
+        ):
+            raise ExperimentRequestError("claim_ids must be a tuple of SHA-256 identifiers")
+        if self.replication_of is not None and (
+            type(self.replication_of) is not str or _DIGEST_RE.fullmatch(self.replication_of) is None
+        ):
+            raise ExperimentRequestError("replication_of must be a SHA-256 experiment identifier")
+
+    def protocol(self) -> dict[str, Any]:
+        # A replication repeats the same method/parameters on independent input
+        # artifacts. Data digests, per-run random seeds, labels and replication links
+        # therefore belong to the execution record, not the shared protocol identity.
+        return {
+            "schema": "FORESELL-COMPUTATIONAL-EXPERIMENT-PROTOCOL-1",
+            "method": self.method,
+            "parameters": self.parameters,
+            "input_kinds": [item.artifact_kind for item in self.inputs],
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ExperimentExecution:
+    status: str
+    execution_id: str
+    protocol_digest: str
+    execution_artifact_id: str
+    result_artifact_id: str | None
+    result: Any
+    error: dict[str, str] | None
+    started_at: str
+    completed_at: str
+    graph_persisted: bool = False
+    graph_error: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": "FORESELL-COMPUTATIONAL-EXPERIMENT-EXECUTION-1",
+            "status": self.status,
+            "execution_id": self.execution_id,
+            "protocol_digest": self.protocol_digest,
+            "execution_artifact_id": self.execution_artifact_id,
+            "result_artifact_id": self.result_artifact_id,
+            "error": self.error,
+            "started_at": self.started_at,
+            "completed_at": self.completed_at,
+            "graph_persisted": self.graph_persisted,
+            "graph_error": self.graph_error,
+        }
+
+
+ExperimentMethod = Callable[[tuple[Any, ...], dict[str, Any], int | None], Any]
+
+
+def _single_input(inputs: tuple[Any, ...]) -> Any:
+    if len(inputs) != 1:
+        raise ExperimentRequestError("this registered method requires exactly one input artifact")
+    return inputs[0]
+
+
+def _numbers(value: Any, label: str, *, minimum: int = 1,
+             maximum: int = MAX_NUMERIC_ROWS) -> list[float]:
+    if type(value) is not list or not minimum <= len(value) <= maximum:
+        raise ExperimentRequestError(
+            f"{label} must be a numeric list with {minimum} to {maximum} values"
+        )
+    result: list[float] = []
+    for index, item in enumerate(value):
+        if type(item) not in (int, float):
+            raise ExperimentRequestError(f"{label}[{index}] must be a number (booleans are not accepted)")
+        number = float(item)
+        if not math.isfinite(number):
+            raise ExperimentRequestError(f"{label}[{index}] must be finite")
+        result.append(number)
+    return result
+
+
+def _quantile(values: list[float], probability: float) -> float:
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * probability
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered[lower]
+    fraction = position - lower
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+
+
+def _describe(inputs: tuple[Any, ...], parameters: dict[str, Any], seed: int | None) -> Any:
+    del parameters, seed
+    payload = _single_input(inputs)
+    values = payload.get("values") if type(payload) is dict else payload
+    data = _numbers(values, "values")
+    mean = math.fsum(data) / len(data)
+    squared = math.fsum((item - mean) ** 2 for item in data)
+    population_variance = squared / len(data)
+    sample_variance = squared / (len(data) - 1) if len(data) > 1 else None
+    return {
+        "method": "statistics.descriptive.v1",
+        "n": len(data),
+        "mean": mean,
+        "median": _quantile(data, 0.5),
+        "minimum": min(data),
+        "maximum": max(data),
+        "q1": _quantile(data, 0.25),
+        "q3": _quantile(data, 0.75),
+        "variance_population": population_variance,
+        "standard_deviation_population": math.sqrt(population_variance),
+        "variance_sample": sample_variance,
+        "standard_deviation_sample": math.sqrt(sample_variance) if sample_variance is not None else None,
+        "analysis_scope": "descriptive statistics only; no population or causal inference",
+    }
+
+
+def _linear_regression(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                       seed: int | None) -> Any:
+    del parameters, seed
+    payload = _single_input(inputs)
+    if type(payload) is not dict:
+        raise ExperimentRequestError("linear regression input must be an object with x and y arrays")
+    x = _numbers(payload.get("x"), "x", minimum=2)
+    y = _numbers(payload.get("y"), "y", minimum=2)
+    if len(x) != len(y):
+        raise ExperimentRequestError("x and y must have equal lengths")
+    n = len(x)
+    x_mean = math.fsum(x) / n
+    y_mean = math.fsum(y) / n
+    sxx = math.fsum((item - x_mean) ** 2 for item in x)
+    syy = math.fsum((item - y_mean) ** 2 for item in y)
+    sxy = math.fsum((left - x_mean) * (right - y_mean) for left, right in zip(x, y))
+    if sxx <= 0:
+        raise ExperimentRequestError("linear regression requires non-constant x values")
+    slope = sxy / sxx
+    intercept = y_mean - slope * x_mean
+    residuals = [observed - (intercept + slope * predictor)
+                 for predictor, observed in zip(x, y)]
+    sse = math.fsum(item * item for item in residuals)
+    r_squared = 1.0 - sse / syy if syy > 0 else None
+    degrees_of_freedom = n - 2
+    residual_se = math.sqrt(sse / degrees_of_freedom) if degrees_of_freedom > 0 else None
+    slope_se = math.sqrt((sse / degrees_of_freedom) / sxx) if degrees_of_freedom > 0 else None
+    correlation = sxy / math.sqrt(sxx * syy) if syy > 0 else None
+    return {
+        "method": "statistics.linear_regression_ols.v1",
+        "n": n,
+        "intercept": intercept,
+        "slope": slope,
+        "r_squared": r_squared,
+        "pearson_correlation": correlation,
+        "residual_sum_squares": sse,
+        "degrees_of_freedom": degrees_of_freedom,
+        "residual_standard_error": residual_se,
+        "slope_standard_error": slope_se,
+        "analysis_scope": (
+            "ordinary least squares computation; standard errors are descriptive outputs, "
+            "not evidence of causality or model validity"
+        ),
+    }
+
+
+def _permutation_test(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                      seed: int | None) -> Any:
+    payload = _single_input(inputs)
+    if type(payload) is not dict:
+        raise ExperimentRequestError("permutation test input must contain group_a and group_b arrays")
+    group_a = _numbers(payload.get("group_a"), "group_a", minimum=2, maximum=2_000)
+    group_b = _numbers(payload.get("group_b"), "group_b", minimum=2, maximum=2_000)
+    if len(group_a) + len(group_b) > 2_000:
+        raise ExperimentRequestError("combined permutation sample size exceeds 2000")
+    if seed is None:
+        raise ExperimentRequestError("permutation testing requires an explicit reproducibility seed")
+    iterations = parameters.get("iterations", 9_999)
+    if type(iterations) is not int or not 99 <= iterations <= 25_000:
+        raise ExperimentRequestError("iterations must be an integer in [99, 25000]")
+    difference = math.fsum(group_a) / len(group_a) - math.fsum(group_b) / len(group_b)
+    pooled = group_a + group_b
+    rng = random.Random(seed)
+    extreme = 0
+    for _ in range(iterations):
+        shuffled = pooled.copy()
+        rng.shuffle(shuffled)
+        permuted = (
+            math.fsum(shuffled[:len(group_a)]) / len(group_a)
+            - math.fsum(shuffled[len(group_a):]) / len(group_b)
+        )
+        if abs(permuted) >= abs(difference):
+            extreme += 1
+    p_value = (extreme + 1) / (iterations + 1)
+    return {
+        "method": "statistics.permutation_mean_difference.v1",
+        "observed_mean_difference": difference,
+        "two_sided_p_value_monte_carlo": p_value,
+        "extreme_permutations": extreme,
+        "iterations": iterations,
+        "seed": seed,
+        "monte_carlo_standard_error": math.sqrt(p_value * (1.0 - p_value) / (iterations + 1)),
+        "analysis_scope": (
+            "randomization test under exchangeability; Monte Carlo estimate, "
+            "not a causal conclusion or a substitute for study-design review"
+        ),
+    }
+
+
+def _matrix(payload: Any, key: str) -> list[list[float]]:
+    raw = payload.get(key) if type(payload) is dict else None
+    if type(raw) is not list or not raw or len(raw) > MAX_MATRIX_DIMENSION:
+        raise ExperimentRequestError(f"{key} must be a non-empty matrix of at most {MAX_MATRIX_DIMENSION} rows")
+    width: int | None = None
+    result: list[list[float]] = []
+    for row_index, row in enumerate(raw):
+        if type(row) is not list or not row or len(row) > MAX_MATRIX_DIMENSION:
+            raise ExperimentRequestError(f"{key}[{row_index}] must be a non-empty numeric row")
+        if width is None:
+            width = len(row)
+        if len(row) != width:
+            raise ExperimentRequestError(f"{key} must be rectangular")
+        result.append(_numbers(row, f"{key}[{row_index}]", maximum=MAX_MATRIX_DIMENSION))
+    return result
+
+
+def _matrix_multiply(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                     seed: int | None) -> Any:
+    del parameters, seed
+    payload = _single_input(inputs)
+    left = _matrix(payload, "left")
+    right = _matrix(payload, "right")
+    shared = len(left[0])
+    if len(right) != shared:
+        raise ExperimentRequestError("matrix dimensions are not conformable")
+    columns = len(right[0])
+    operations = len(left) * shared * columns
+    if operations > MAX_MATRIX_MULTIPLICATIONS:
+        raise ExperimentRequestError("matrix multiplication exceeds the operation budget")
+    transposed = list(zip(*right))
+    product = [
+        [math.fsum(a * b for a, b in zip(row, column)) for column in transposed]
+        for row in left
+    ]
+    return {
+        "method": "math.matrix_multiply.v1",
+        "rows": len(product),
+        "columns": columns,
+        "matrix": product,
+        "scalar_multiplications": operations,
+    }
+
+
+def _solve_linear_system(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                         seed: int | None) -> Any:
+    del seed
+    payload = _single_input(inputs)
+    matrix = _matrix(payload, "matrix")
+    vector_raw = payload.get("vector") if type(payload) is dict else None
+    vector = _numbers(vector_raw, "vector", maximum=MAX_MATRIX_DIMENSION)
+    n = len(matrix)
+    if n > MAX_MATRIX_DIMENSION or any(len(row) != n for row in matrix) or len(vector) != n:
+        raise ExperimentRequestError("linear system requires a square matrix and matching vector")
+    tolerance = parameters.get("singularity_tolerance", 1e-12)
+    if type(tolerance) not in (int, float) or not math.isfinite(float(tolerance)) or not 0 < tolerance < 1:
+        raise ExperimentRequestError("singularity_tolerance must be finite and in (0, 1)")
+    a = [row[:] for row in matrix]
+    b = vector[:]
+    scales = [max(abs(value) for value in row) for row in a]
+    if any(scale == 0 for scale in scales):
+        raise ExperimentRequestError("linear system is singular")
+    for column in range(n):
+        pivot = max(range(column, n),
+                    key=lambda row_index: abs(a[row_index][column]) / scales[row_index])
+        pivot_ratio = abs(a[pivot][column]) / scales[pivot]
+        if pivot_ratio <= float(tolerance):
+            raise ExperimentRequestError("linear system is singular within the configured tolerance")
+        if pivot != column:
+            a[column], a[pivot] = a[pivot], a[column]
+            b[column], b[pivot] = b[pivot], b[column]
+            scales[column], scales[pivot] = scales[pivot], scales[column]
+        pivot_value = a[column][column]
+        for row_index in range(column + 1, n):
+            factor = a[row_index][column] / pivot_value
+            a[row_index][column] = 0.0
+            for j in range(column + 1, n):
+                a[row_index][j] -= factor * a[column][j]
+            b[row_index] -= factor * b[column]
+    solution = [0.0] * n
+    for row_index in range(n - 1, -1, -1):
+        remainder = b[row_index] - math.fsum(
+            a[row_index][j] * solution[j] for j in range(row_index + 1, n)
+        )
+        solution[row_index] = remainder / a[row_index][row_index]
+        if not math.isfinite(solution[row_index]):
+            raise ExperimentRequestError("linear system produced a non-finite solution")
+    residuals = [
+        math.fsum(matrix[i][j] * solution[j] for j in range(n)) - vector[i]
+        for i in range(n)
+    ]
+    residual_norm = math.sqrt(math.fsum(value * value for value in residuals))
+    return {
+        "method": "math.solve_linear_system.v1",
+        "solution": solution,
+        "residual_l2_norm": residual_norm,
+        "singularity_tolerance": float(tolerance),
+        "solver": "Gaussian elimination with scaled partial pivoting",
+    }
+
+
+def _parse_expression(raw: Any, *, depth: int = 0, counter: list[int] | None = None):
+    from engine.pbe import Expr
+
+    if counter is None:
+        counter = [0]
+    counter[0] += 1
+    if depth > 64 or counter[0] > 512:
+        raise ExperimentRequestError("PBE expression exceeds the depth or node budget")
+    if type(raw) is not dict or set(raw) - {"op", "value", "args"}:
+        raise ExperimentRequestError("PBE expression nodes must be objects with op, value, and args")
+    op = raw.get("op")
+    args = raw.get("args", [])
+    if type(op) is not str or type(args) is not list:
+        raise ExperimentRequestError("PBE expression requires a string op and list args")
+    parsed_args = tuple(_parse_expression(item, depth=depth + 1, counter=counter) for item in args)
+    value = raw.get("value")
+    if op == "field":
+        if type(value) is not list or not value or any(type(item) is not str or not item for item in value):
+            raise ExperimentRequestError("PBE field value must be a non-empty list of field names")
+        value = tuple(value)
+    return Expr(op=op, args=parsed_args, value=value)
+
+
+def _pbe_apply(inputs: tuple[Any, ...], parameters: dict[str, Any],
+               seed: int | None) -> Any:
+    del seed
+    from engine.pbe import evaluate, render
+
+    if "program" not in parameters:
+        raise ExperimentRequestError("pbe.apply.v1 requires parameters.program")
+    expression = _parse_expression(parameters["program"])
+    payload = _single_input(inputs)
+    records = payload.get("records") if type(payload) is dict else payload
+    if type(records) is not list or len(records) > MAX_NUMERIC_ROWS:
+        raise ExperimentRequestError("PBE input must be a list of at most 100000 record objects")
+    if any(type(item) is not dict for item in records):
+        raise ExperimentRequestError("every PBE input record must be an object")
+    outputs = [evaluate(expression, item) for item in records]
+    return {
+        "method": "pbe.apply.v1",
+        "rendered_program": render(expression),
+        "record_count": len(records),
+        "outputs": outputs,
+        "correctness_note": (
+            "The expression was executed by the bounded DSL interpreter. "
+            "Execution alone does not establish semantic correctness."
+        ),
+    }
+
+
+def _pbe_synthesize(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                    seed: int | None) -> Any:
+    del seed
+    from engine.pbe import Example, SynthesisConfig, render, synthesize, verify_program
+
+    payload = _single_input(inputs)
+    if type(payload) is not dict:
+        raise ExperimentRequestError("pbe.synthesize.v1 input must contain training and validation arrays")
+    def examples(key: str) -> tuple[Example, ...]:
+        raw = payload.get(key)
+        if type(raw) is not list or len(raw) > 2_000:
+            raise ExperimentRequestError(f"{key} must be a list of at most 2000 examples")
+        result = []
+        for index, item in enumerate(raw):
+            if type(item) is not dict or type(item.get("input")) is not dict or "output" not in item:
+                raise ExperimentRequestError(f"{key}[{index}] must contain object input and output")
+            result.append(Example(item["input"], item["output"]))
+        return tuple(result)
+    training = examples("training")
+    validation = examples("validation")
+    config_data = parameters.get("config", {})
+    if type(config_data) is not dict:
+        raise ExperimentRequestError("parameters.config must be an object")
+    config = SynthesisConfig(**config_data)
+    result = synthesize(training, validation, config)
+    failures = verify_program(result.program, training + validation) if result.program is not None else ()
+    verified = bool(result.program is not None and result.held_out_passed and not failures)
+    return {
+        "method": "pbe.synthesize.v1",
+        "verified": verified,
+        "held_out_passed": result.held_out_passed,
+        "independent_reference_failures": list(failures),
+        "program": (
+            {"op": result.program.op,
+             "value": list(result.program.value) if result.program.op == "field" else result.program.value,
+             "args": _expression_to_dict_args(result.program.args)}
+            if result.program is not None else None
+        ),
+        "rendered_program": render(result.program) if result.program is not None else None,
+        "cost": result.cost,
+        "explored_candidates": result.explored_candidates,
+        "training_examples": result.training_examples,
+        "validation_examples": result.validation_examples,
+        "counterexamples": list(result.counterexamples),
+        "reason": result.reason,
+        "verification_scope": (
+            "independent reference interpreter over the supplied training and held-out examples; "
+            "not a proof of correctness outside those examples or the bounded DSL"
+        ),
+    }
+
+
+def _expression_to_dict_args(args: tuple[Any, ...]) -> list[dict[str, Any]]:
+    result = []
+    for expression in args:
+        value = list(expression.value) if expression.op == "field" else expression.value
+        result.append({
+            "op": expression.op,
+            "value": value,
+            "args": _expression_to_dict_args(expression.args),
+        })
+    return result
+
+
+class ExperimentRunner:
+    """Run bounded computations over immutable content-addressed input artifacts."""
+
+    def __init__(self, artifact_store: ContentAddressedArtifactStore, graph_memory: Any = None):
+        if not isinstance(artifact_store, ContentAddressedArtifactStore):
+            raise TypeError("artifact_store must be a ContentAddressedArtifactStore")
+        self._store = artifact_store
+        self._memory = graph_memory
+        self._methods: dict[str, ExperimentMethod] = {
+            "statistics.descriptive.v1": _describe,
+            "statistics.linear_regression_ols.v1": _linear_regression,
+            "statistics.permutation_mean_difference.v1": _permutation_test,
+            "math.matrix_multiply.v1": _matrix_multiply,
+            "math.solve_linear_system.v1": _solve_linear_system,
+            "pbe.apply.v1": _pbe_apply,
+            "pbe.synthesize.v1": _pbe_synthesize,
+        }
+
+    def methods(self) -> tuple[str, ...]:
+        return tuple(sorted(self._methods))
+
+    def register_method(self, name: str, method: ExperimentMethod) -> None:
+        """Register trusted application code; never expose this as a user-spec import hook."""
+        if type(name) is not str or _METHOD_RE.fullmatch(name) is None:
+            raise ValueError("method name must be a valid lowercase identifier")
+        if name in self._methods:
+            raise ValueError("method is already registered")
+        if not callable(method):
+            raise TypeError("method must be callable trusted application code")
+        self._methods[name] = method
+
+    def run(self, request: ExperimentRequest) -> ExperimentExecution:
+        if type(request) is not ExperimentRequest:
+            raise TypeError("request must be an ExperimentRequest")
+        protocol = request.protocol()
+        protocol_bytes = canonicalize_to_bytes(protocol)
+        # Execute the exact immutable snapshot whose digest is recorded in the receipt.
+        from engine.artifact_store import parse_json_strict
+        protocol_snapshot = parse_json_strict(protocol_bytes)
+        if len(protocol_bytes) > MAX_EXPERIMENT_PROTOCOL_BYTES:
+            raise ExperimentRequestError("canonical experiment protocol exceeds 16 KiB")
+        protocol_digest = hashlib.sha256(protocol_bytes).hexdigest()
+        started_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        clock_started = time.monotonic()
+        execution_nonce = f"{time.time_ns()}:{id(request)}"
+        execution_id = hashlib.sha256(
+            b"FORESELL-EXPERIMENT-EXECUTION-1\0"
+            + protocol_digest.encode("ascii") + b"\0" + execution_nonce.encode("ascii")
+        ).hexdigest()
+        result_artifact_id: str | None = None
+        result: Any = None
+        error: dict[str, str] | None = None
+        status = "succeeded"
+        try:
+            method = self._methods.get(request.method)
+            if method is None:
+                raise ExperimentRequestError("method is not registered; arbitrary imports and source execution are disabled")
+            if self._memory is not None:
+                self._validate_graph_references(request)
+            inputs = tuple(
+                self._store.get(reference.artifact_kind, reference.artifact_id)
+                for reference in request.inputs
+            )
+            result = method(inputs, protocol_snapshot["parameters"], request.seed)
+            # Serialize before publishing; NaN, infinity, unsupported objects and oversized
+            # outputs are rejected by the content-addressed artifact store.
+            result_artifact_id = self._store.put("experiment.result", canonicalize_to_bytes(result))
+        except Exception as exc:
+            status = "failed"
+            error = {
+                "type": type(exc).__name__,
+                "message": str(exc)[:2_000],
+            }
+            result = None
+        completed_at = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        environment = (
+            f"{platform.python_implementation()} {platform.python_version()}; "
+            f"{platform.system()} {platform.release()}; {platform.machine()}"
+        )
+        elapsed_ms = max(0.0, (time.monotonic() - clock_started) * 1000.0)
+        protocol_text = protocol_bytes.decode("utf-8")
+        numeric_outcome = self._primary_outcome(request.method, result) if status == "succeeded" else None
+        experiment = Experiment.create(
+            name=request.name,
+            protocol=protocol_text,
+            inputs=tuple(item.artifact_id for item in request.inputs),
+            environment=environment,
+            started_at=started_at,
+            completed_at=completed_at if status == "succeeded" else None,
+            claim_ids=request.claim_ids,
+            replication_of=request.replication_of,
+            outcome=numeric_outcome,
+        )
+        record = {
+            "schema": "FORESELL-COMPUTATIONAL-EXPERIMENT-EXECUTION-1",
+            "execution_id": execution_id,
+            "experiment_id": experiment.experiment_id,
+            "status": status,
+            "name": request.name,
+            "method": request.method,
+            "method_version": request.method.rsplit(".", 1)[-1],
+            "protocol": protocol,
+            "protocol_digest": protocol_digest,
+            "seed": request.seed,
+            "claim_ids": list(request.claim_ids),
+            "replication_of": request.replication_of,
+            "input_artifacts": [
+                {"artifact_kind": item.artifact_kind, "artifact_id": item.artifact_id}
+                for item in request.inputs
+            ],
+            "result_artifact_id": result_artifact_id,
+            "error": error,
+            "started_at": started_at,
+            "completed_at": completed_at,
+            "elapsed_ms": elapsed_ms,
+            "environment": environment,
+            "execution_policy": "registered_trusted_methods_only_no_user_source_execution",
+            "scientific_status": (
+                "computational_result_requires_domain_review"
+                if status == "succeeded" else "execution_failed"
+            ),
+        }
+        execution_artifact_id = self._store.put("experiment.execution", canonicalize_to_bytes(record))
+        graph_persisted = False
+        graph_error = None
+        if self._memory is not None:
+            try:
+                self._persist_graph(experiment, record, execution_artifact_id, result_artifact_id)
+                graph_persisted = True
+            except Exception as exc:
+                graph_error = f"{type(exc).__name__}: {str(exc)[:1000]}"
+        return ExperimentExecution(
+            status=status,
+            execution_id=execution_id,
+            protocol_digest=protocol_digest,
+            execution_artifact_id=execution_artifact_id,
+            result_artifact_id=result_artifact_id,
+            result=result,
+            error=error,
+            started_at=started_at,
+            completed_at=completed_at,
+            graph_persisted=graph_persisted,
+            graph_error=graph_error,
+        )
+
+    @staticmethod
+    def _primary_outcome(method: str, result: Any) -> dict[str, Any] | None:
+        if type(result) is not dict:
+            return None
+        if method == "statistics.descriptive.v1" and type(result.get("mean")) in (int, float):
+            return {"metric": "mean", "value": result["mean"], "unit": "unspecified"}
+        if method == "statistics.linear_regression_ols.v1" and type(result.get("slope")) in (int, float):
+            return {"metric": "slope", "value": result["slope"], "unit": "response_per_predictor"}
+        if method == "statistics.permutation_mean_difference.v1":
+            return {
+                "metric": "mean_difference",
+                "value": result["observed_mean_difference"],
+                "unit": "unspecified",
+            }
+        return None
+
+    def _validate_graph_references(self, request: ExperimentRequest) -> None:
+        if request.replication_of is not None:
+            original = self._memory.get_node(request.replication_of)
+            if original.node_type != "experiment":
+                raise ExperimentRequestError("replication_of must reference an existing experiment node")
+        for claim_id in request.claim_ids:
+            claim = self._memory.get_node(claim_id)
+            if claim.node_type != "claim":
+                raise ExperimentRequestError("claim_ids must reference existing claim nodes")
+
+    def _persist_graph(self, experiment: Experiment, record: dict[str, Any],
+                       execution_artifact_id: str, result_artifact_id: str | None) -> None:
+        memory = self._memory
+        with memory.transaction():
+            memory.append_node(experiment.experiment_id, "experiment", {
+                **experiment.to_dict(),
+                "execution_status": record["status"],
+                "execution_id": record["execution_id"],
+                "execution_receipt_artifact_id": execution_artifact_id,
+                "runner_method": record["method"],
+                "runner_environment": record["environment"],
+            })
+            execution_node_id = "experiment-execution:" + record["execution_id"]
+            memory.append_node(execution_node_id, "experiment_execution", {
+                **record,
+                "execution_receipt_artifact_id": execution_artifact_id,
+            })
+            edge_payloads = [
+                (execution_node_id, experiment.experiment_id, "EXECUTES_EXPERIMENT", {}),
+            ]
+            if experiment.replication_of is not None:
+                edge_payloads.append((
+                    experiment.experiment_id, experiment.replication_of, "REPLICATES", {}
+                ))
+            for claim_id in experiment.claim_ids:
+                edge_payloads.append((
+                    experiment.experiment_id, claim_id, "TESTS_CLAIM", {}
+                ))
+            for reference in record["input_artifacts"]:
+                artifact_node_id = (
+                    "experiment-artifact:" + reference["artifact_kind"] + ":" + reference["artifact_id"]
+                )
+                memory.append_node(artifact_node_id, "experiment_artifact", {
+                    "artifact_kind": reference["artifact_kind"],
+                    "artifact_id": reference["artifact_id"],
+                })
+                edge_payloads.append((experiment.experiment_id, artifact_node_id, "USES_INPUT", {}))
+            if result_artifact_id is not None:
+                output_node_id = "experiment-artifact:experiment.result:" + result_artifact_id
+                memory.append_node(output_node_id, "experiment_artifact", {
+                    "artifact_kind": "experiment.result",
+                    "artifact_id": result_artifact_id,
+                })
+                edge_payloads.append((experiment.experiment_id, output_node_id, "PRODUCES_OUTPUT", {}))
+            for source_id, target_id, relation, properties in edge_payloads:
+                edge_id = hashlib.sha256(
+                    b"FORESELL-EXPERIMENT-GRAPH-EDGE-1\0"
+                    + canonicalize_to_bytes([source_id, target_id, relation, properties])
+                ).hexdigest()
+                memory.append_edge(edge_id, source_id, target_id, relation, properties)

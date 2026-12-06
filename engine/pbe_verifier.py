@@ -6,6 +6,7 @@ separate execution path used to check synthesized expressions on held-out data.
 from __future__ import annotations
 
 import json
+import math
 from typing import Any, Iterable
 
 from engine.pbe import Example, Expr
@@ -33,11 +34,11 @@ def reference_evaluate(expression: Expr, record: dict[str, Any]) -> Any:
         raise TypeError("expected Expr and dict input")
     unary = {
         "abs", "neg", "not", "len", "sum", "min", "max", "sorted",
-        "reverse", "unique", "lower", "upper", "strip",
+        "reverse", "unique", "lower", "upper", "strip", "mean", "median", "variance", "stdev",
     }
     binary = {
         "add", "sub", "mul", "floordiv", "mod", "eq", "lt", "gt",
-        "and", "or", "concat", "contains", "starts_with",
+        "and", "or", "concat", "contains", "starts_with", "div", "quantile",
     }
     if expression.op == "field":
         if expression.args or type(expression.value) is not tuple:
@@ -67,14 +68,22 @@ def reference_evaluate(expression: Expr, record: dict[str, Any]) -> Any:
 
     values = [reference_evaluate(child, record) for child in expression.args]
     op = expression.op
-    if op in ("add", "sub", "mul"):
+    if op in ("add", "sub", "mul", "div"):
         if any(type(value) not in (int, float) for value in values):
             raise TypeError(op + " requires numbers")
+        if op == "div" and values[1] == 0:
+            raise TypeError("div requires a nonzero divisor")
         if op == "add":
-            return values[0] + values[1]
-        if op == "sub":
-            return values[0] - values[1]
-        return values[0] * values[1]
+            result = values[0] + values[1]
+        elif op == "sub":
+            result = values[0] - values[1]
+        elif op == "mul":
+            result = values[0] * values[1]
+        else:
+            result = values[0] / values[1]
+        if type(result) is float and not math.isfinite(result):
+            raise ArithmeticError("numeric result is not finite")
+        return result
     if op in ("floordiv", "mod"):
         if any(type(value) is not int for value in values) or values[1] == 0:
             raise TypeError(op + " requires integers and a nonzero divisor")
@@ -86,6 +95,20 @@ def reference_evaluate(expression: Expr, record: dict[str, Any]) -> Any:
                 type(values[0]) not in (int, float, str)):
             raise TypeError("ordered comparison requires matching number or string types")
         return values[0] < values[1] if op == "lt" else values[0] > values[1]
+    if op == "quantile":
+        data, probability = values
+        if (type(data) is not list or not data
+                or any(type(item) not in (int, float) or not math.isfinite(float(item)) for item in data)
+                or type(probability) not in (int, float)
+                or not math.isfinite(float(probability)) or not 0 <= probability <= 1):
+            raise TypeError("quantile requires a finite numeric list and probability in [0, 1]")
+        ordered = sorted(float(item) for item in data)
+        position = (len(ordered) - 1) * float(probability)
+        lower, upper = math.floor(position), math.ceil(position)
+        if lower == upper:
+            return ordered[lower]
+        fraction = position - lower
+        return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
     if op in ("and", "or"):
         if any(type(value) is not bool for value in values):
             raise TypeError("boolean operator requires booleans")
@@ -114,7 +137,26 @@ def reference_evaluate(expression: Expr, record: dict[str, Any]) -> Any:
     if op == "sum":
         if type(value) is not list or any(type(item) not in (int, float) for item in value):
             raise TypeError("sum requires a numeric list")
-        return sum(value)
+        result = sum(value)
+        if type(result) is float and not math.isfinite(result):
+            raise ArithmeticError("numeric result is not finite")
+        return result
+    if op in ("mean", "median", "variance", "stdev"):
+        if (type(value) is not list or not value
+                or any(type(item) not in (int, float) or not math.isfinite(float(item)) for item in value)):
+            raise TypeError(op + " requires a non-empty finite numeric list")
+        numbers = [float(item) for item in value]
+        average = math.fsum(numbers) / len(numbers)
+        if op == "mean":
+            return average
+        if op == "median":
+            ordered = sorted(numbers)
+            middle = len(ordered) // 2
+            return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+        if len(numbers) < 2:
+            raise TypeError(op + " requires at least two values")
+        variance = math.fsum((item - average) ** 2 for item in numbers) / (len(numbers) - 1)
+        return variance if op == "variance" else math.sqrt(variance)
     if op in ("min", "max"):
         if type(value) not in (list, str) or not value:
             raise TypeError(op + " requires a non-empty list or string")
