@@ -355,7 +355,7 @@ class ObsidianVault:
                         prior.content.get("resolution_digest") != resolution_digest):
                     changed += 1
                 self.memory.append_node(pointer_id, "obsidian_note", pointer_content)
-                new_version = self.memory.append_node(version_id, "obsidian_note_version", {
+                self.memory.append_node(version_id, "obsidian_note_version", {
                     "path": note.path, "title": note.title, "digest": note.digest,
                     "resolution_digest": resolution_digest,
                     "frontmatter": note.frontmatter, "frontmatter_raw": note.frontmatter_raw,
