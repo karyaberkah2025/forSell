@@ -353,9 +353,7 @@ def _safe_eval(expr: Expr, record: dict[str, Any]) -> str | None:
 
 
 def verify_program(program: Expr, examples: Iterable[Example]) -> tuple[int, ...]:
-    """Independent execution check; returns indices of examples not satisfied."""
-    failures = []
-    for index, example in enumerate(tuple(examples)):
-        if _safe_eval(program, example.input) != _canonical(example.output):
-            failures.append(index)
-    return tuple(failures)
+    """Check examples with the independent reference interpreter."""
+    from engine.pbe_verifier import verify_program as reference_verify
+
+    return reference_verify(program, examples)
