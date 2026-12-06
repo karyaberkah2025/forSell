@@ -470,12 +470,15 @@ class HypothesisResearchEngine:
 
             active = self._provider_hypotheses(hypotheses)
             try:
+                observation_index = {
+                    item["observation_id"]: item for item in observations
+                }
                 final_assessments = self._validate_assessments(
                     provider.evaluate_results(
                         request, active, tuple(observations), iteration,
                     ),
                     set(hypotheses),
-                    {item["observation_id"] for item in observations},
+                    observation_index,
                 )
                 final_critiques = self._validate_critiques(
                     provider.adversarial_critique(
@@ -601,6 +604,9 @@ class HypothesisResearchEngine:
                 for item_id, record in sorted(hypotheses.items())
             ],
             "observations": observations,
+            "observation_count": len(observations),
+            "assessment_count": len(final_assessments),
+            "critique_count": len(final_critiques),
             "assessments": [self._assessment_dict(item) for item in final_assessments],
             "critiques": [self._critique_dict(item) for item in final_critiques],
             "iteration_count": iteration_count,
@@ -669,7 +675,8 @@ class HypothesisResearchEngine:
 
     @staticmethod
     def _validate_assessments(
-        value: Any, hypothesis_ids: set[str], observation_ids: set[str]
+        value: Any, hypothesis_ids: set[str],
+        observations: dict[str, dict[str, Any]],
     ) -> tuple[HypothesisAssessment, ...]:
         if type(value) is not tuple or len(value) != len(hypothesis_ids):
             raise HypothesisResearchError("provider must assess every active hypothesis exactly once")
@@ -679,8 +686,24 @@ class HypothesisResearchEngine:
                 raise HypothesisResearchError("provider returned an untyped hypothesis assessment")
             if item.hypothesis_id not in hypothesis_ids or item.hypothesis_id in seen:
                 raise HypothesisResearchError("assessment contains an unknown or duplicate hypothesis")
-            if not set(item.observation_ids) <= observation_ids:
+            if not set(item.observation_ids) <= set(observations):
                 raise HypothesisResearchError("assessment references an unknown observation")
+            if item.status in {
+                "supported_by_computation", "contradicted_by_computation",
+            }:
+                if not item.observation_ids:
+                    raise HypothesisResearchError(
+                        "computational support/contradiction requires at least one observation"
+                    )
+                unsuccessful = sorted(
+                    observation_id for observation_id in item.observation_ids
+                    if observations[observation_id].get("status") != "succeeded"
+                )
+                if unsuccessful:
+                    raise HypothesisResearchError(
+                        "failed experiment observations cannot support or contradict a hypothesis: "
+                        + repr(unsuccessful)
+                    )
             seen.add(item.hypothesis_id)
         if seen != hypothesis_ids:
             raise HypothesisResearchError("assessment omitted one or more hypotheses")
