@@ -648,6 +648,7 @@ class LiteratureKnowledgeAcquirer:
         europe_pmc_search=None,
         arxiv_search=None,
         clinical_trials_search=None,
+        openalex_search=None,
     ):
         if type(max_results_per_provider) is not int or not 1 <= max_results_per_provider <= 100:
             raise ValueError("max_results_per_provider must be in [1, 100]")
@@ -658,6 +659,7 @@ class LiteratureKnowledgeAcquirer:
         self._europe_pmc_search = europe_pmc_search or search_europe_pmc
         self._arxiv_search = arxiv_search or search_arxiv
         self._clinical_trials_search = clinical_trials_search or search_clinical_trials
+        self._openalex_search = openalex_search or search_openalex
 
     @staticmethod
     def _edge_id(source_id: str, target_id: str, relation: str) -> str:
@@ -678,7 +680,7 @@ class LiteratureKnowledgeAcquirer:
         searches = [
             (
                 "OpenAlex",
-                search_openalex,
+                self._openalex_search,
                 {"max_results": self.max_results_per_provider,
                  "timeout_seconds": self.timeout_seconds},
             ),
