@@ -331,6 +331,67 @@ class ResearchIntelligenceCore:
             self._experiment_runner = ExperimentRunner(self._store, memory)
         return self._experiment_runner.run(request)
 
+    def add_scholar_opinion(
+        self, *, scholar: str, work: str, position_summary: str,
+        source_uri: str, edition: str, locator: str,
+        school_or_method: str | None = None,
+        disagreement_note: str | None = None,
+    ) -> dict[str, Any]:
+        """Persist an attributed Islamic scholarly position with explicit verification status."""
+        from engine.islamic_scholarship import register_scholar_opinion
+
+        record = register_scholar_opinion(
+            scholar=scholar,
+            work=work,
+            position_summary=position_summary,
+            source_uri=source_uri,
+            edition=edition,
+            locator=locator,
+            school_or_method=school_or_method,
+            disagreement_note=disagreement_note,
+        )
+        artifact_id = self._store.put(
+            "research.islamic_scholar_opinion",
+            canonicalize_to_bytes(record),
+        )
+        node_digest = hashlib.sha256(
+            canonicalize_to_bytes({
+                "scholar": scholar, "work": work, "source_uri": source_uri,
+                "edition": edition, "locator": locator,
+            })
+        ).hexdigest()
+        node_id = "islamic-scholar-opinion-" + node_digest
+        node_content = {
+            **record,
+            "source_artifact_id": artifact_id,
+            "graph_node_id": node_id,
+        }
+        self._graph_memory.append_node(
+            node_id, "islamic_scholarly_interpretation", node_content,
+        )
+        artifact_node_id = "artifact-" + artifact_id
+        self._graph_memory.append_node(
+            artifact_node_id,
+            "research_artifact",
+            {
+                "artifact_id": artifact_id,
+                "artifact_kind": "research.islamic_scholar_opinion",
+                "digest": artifact_id,
+            },
+        )
+        self._graph_memory.append_edge(
+            "scholar-opinion-artifact-" + node_digest,
+            node_id,
+            artifact_node_id,
+            "HAS_SOURCE_ARTIFACT",
+        )
+        return {
+            **record,
+            "source_artifact_id": artifact_id,
+            "graph_node_id": node_id,
+            "graph_persisted": True,
+        }
+
     def retrieve_knowledge(self, query: str, limit: int = 10,
                           max_depth: int = 1) -> tuple[Any, ...]:
         """Retrieve persisted knowledge and provenance neighbors for a Research Core task."""
