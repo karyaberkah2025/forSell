@@ -82,6 +82,93 @@ class QuranFoundationSearchTests(unittest.TestCase):
         client.search("justice")
         self.assertEqual(len(opener.requests), 3)
 
+    def test_content_api_hadith_retrieval_preserves_each_grader(self):
+        opener = _Opener()
+        opener.responses = [
+            {"access_token": "content-token", "expires_in": 3600},
+            {
+                "hadiths": [{
+                    "urn": 201,
+                    "collection": "bukhari",
+                    "bookNumber": "1",
+                    "chapterId": "1",
+                    "hadithNumber": "1",
+                    "name": "Sahih al-Bukhari",
+                    "hadith": [{
+                        "lang": "en",
+                        "chapterNumber": "1",
+                        "chapterTitle": "Revelation",
+                        "body": "Narrated Umar...",
+                        "urn": 31,
+                        "grades": [{
+                            "graded_by": "Scholar A",
+                            "grade": "Sahih",
+                        }, {
+                            "graded_by": "Scholar B",
+                            "grade": "Hasan",
+                        }],
+                    }],
+                }],
+                "page": 1, "limit": 5, "has_more": False,
+                "language": "en", "direction": "ltr",
+            },
+        ]
+        client = QuranFoundationSearch(
+            client_id="client-id", client_secret="client-secret", opener=opener,
+        )
+        result = client.hadiths_by_ayah("16:69", language="en", limit=5)
+        record = result.records[0]
+        self.assertEqual(record.source_type, "hadith_primary_text")
+        self.assertEqual(record.source_metadata["collection"], "bukhari")
+        self.assertEqual(len(record.source_metadata["grades"]), 2)
+        self.assertEqual(
+            record.source_metadata["grade_scope"],
+            "transcribed source-provided gradings; not independently adjudicated",
+        )
+        self.assertIn("/content/api/v4/hadith_references/by_ayah/16%3A69/hadiths",
+                      opener.requests[1].full_url)
+        self.assertEqual(
+            parse_qs(opener.requests[0].data.decode("ascii"))["scope"],
+            ["content.hadith.read"],
+        )
+
+    def test_content_api_tafsir_retrieval_preserves_named_commentary(self):
+        opener = _Opener()
+        opener.responses = [
+            {"access_token": "tafsir-token", "expires_in": 3600},
+            {"tafsir": {
+                "resource_id": 169,
+                "resource_name": "Tafsir Ibn Kathir",
+                "language_id": 38,
+                "slug": "tafsir-ibn-kathir",
+                "translated_name": {
+                    "name": "Tafsir Ibn Kathir",
+                    "language_name": "english",
+                },
+                "text": "<p>Commentary text</p>",
+                "verses": {"16:69": {"id": 123}},
+            }},
+        ]
+        client = QuranFoundationSearch(
+            client_id="client-id", client_secret="client-secret", opener=opener,
+        )
+        result = client.tafsir_by_ayah("16:69", 169)
+        record = result.records[0]
+        self.assertEqual(record.source_type, "tafsir_secondary_interpretation")
+        self.assertEqual(record.source_metadata["resource_name"], "Tafsir Ibn Kathir")
+        self.assertEqual(record.source_metadata["language"], "english")
+        self.assertEqual(
+            parse_qs(opener.requests[0].data.decode("ascii"))["scope"],
+            ["content.tafsirs.read"],
+        )
+
+    def test_content_api_rejects_invalid_ayah_and_tafsir_id(self):
+        client = QuranFoundationSearch(client_id="id", client_secret="secret")
+        with self.assertRaises(ValueError):
+            client.hadiths_by_ayah("16-69")
+        with self.assertRaises(ValueError):
+            client.tafsir_by_ayah("16:69", 0)
+
     def test_environment_and_input_contracts_are_strict(self):
         with self.assertRaises(ValueError):
             QuranFoundationSearch(
