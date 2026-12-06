@@ -850,6 +850,46 @@ class LiteratureKnowledgeAcquirer:
                     ),
                     {"timeout_seconds": self.timeout_seconds},
                 ))
+        if "hadith_studies" in active_domains:
+            import re as _re
+            collection_aliases = {
+                "bukhari": "bukhari", "muslim": "muslim",
+                "abudawud": "abudawud", "abu dawud": "abudawud",
+                "tirmidhi": "tirmidhi", "at-tirmidhi": "tirmidhi",
+                "nasai": "nasai", "nasa'i": "nasai",
+                "ibnmajah": "ibnmajah", "ibn majah": "ibnmajah",
+                "malik": "malik", "ahmad": "ahmad", "darimi": "darimi",
+            }
+            reference_pattern = _re.compile(
+                r"\\b(bukhari|muslim|abudawud|abu\\s+dawud|tirmidhi|at-tirmidhi|"
+                r"nasai|nasa'i|ibn\\s*majah|ibnmajah|malik|ahmad|darimi)"
+                r"\\s*(?:hadith|hadis|no\\.?|number)?\\s*[:#-]?\\s*([0-9]+[a-z]?)",
+                _re.IGNORECASE,
+            )
+            references = tuple(dict.fromkeys(
+                collection_aliases[match.group(1).casefold().replace("'", "")]
+                + ":" + match.group(2)
+                for match in reference_pattern.finditer(normalized_query)
+                if match.group(1).casefold().replace("'", "") in collection_aliases
+            ))[:20]
+            if references:
+                try:
+                    from engine.hadith_sources import sunnah_com_from_environment
+                    sunnah_client = sunnah_com_from_environment(
+                        timeout_seconds=self.timeout_seconds,
+                    )
+                    searches.append((
+                        "Sunnah.com",
+                        lambda _query, _refs=references, **options:
+                            sunnah_client.lookup_references(_refs),
+                        {},
+                    ))
+                except Exception as exc:
+                    errors.append({
+                        "provider": "Sunnah.com",
+                        "error_type": type(exc).__name__,
+                        "message": str(exc)[:1_000],
+                    })
         for provider_name, search_function, options in searches:
             try:
                 search_query = normalized_query
