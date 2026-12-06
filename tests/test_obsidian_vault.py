@@ -24,7 +24,7 @@ class ObsidianVaultTests(unittest.TestCase):
         )
         (self.root / "B.md").write_text("# Beta\n\nA destination note.\n", encoding="utf-8")
         (self.root / "C.md").write_text("# Gamma\n\n## Methods\n\nEvidence.\n", encoding="utf-8")
-        (self.vault := ObsidianVault(self.root, self.memory))
+        self.vault = ObsidianVault(self.root, self.memory)
 
     def tearDown(self):
         self.memory.close()
