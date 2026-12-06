@@ -44,7 +44,7 @@ jobs:
             --property=TasksMax=infinity \
             --property=KillMode=control-group \
             --uid="$runner_uid" --gid="$runner_gid" \
-            /bin/bash -c 'set -eu; mkdir init; printf "%s\\n" "$" > init/cgroup.procs; printf "+cpu +memory +pids\\n" > cgroup.subtree_control; exec sleep infinity'
+            /bin/bash -c 'set -eu; mkdir init; printf "%s\n" "$" > init/cgroup.procs; printf "+cpu +memory +pids\n" > cgroup.subtree_control; exec sleep infinity'
           for attempt in $(seq 1 20); do
             relative="$(systemctl show --property=ControlGroup --value "$unit")"
             if [ -n "$relative" ] && [ -d "/sys/fs/cgroup$relative" ]; then break; fi
@@ -57,8 +57,8 @@ jobs:
           for controller in cpu memory pids; do
             grep -qw "$controller" "$parent/cgroup.subtree_control"
           done
-          printf 'FRONTIER_CGROUP_PARENT=%s\\n' "$parent" >> "$GITHUB_ENV"
-          printf 'DELEGATED_CGROUP_PARENT=%s\\n' "$parent"
+          printf 'FRONTIER_CGROUP_PARENT=%s\n' "$parent" >> "$GITHUB_ENV"
+          printf 'DELEGATED_CGROUP_PARENT=%s\n' "$parent"
           cat "$parent/cgroup.controllers"
           cat "$parent/cgroup.subtree_control"
       - name: Install digest-pinned root-owned worker bootstrap fixture
@@ -105,3 +105,8 @@ jobs:
             tests/test_sandbox_cleanup.py \
             tests/test_systemd_tcb_startup_recovery.py \
             tests/test_tcb_runtime_probe_cleanup.py
+      - name: Stop delegated cgroup v2 test service
+        if: always()
+        run: |
+          sudo systemctl stop frontier-ci-cgroup-delegation.service || true
+          sudo systemctl reset-failed frontier-ci-cgroup-delegation.service || true
