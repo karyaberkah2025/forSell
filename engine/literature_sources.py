@@ -775,6 +775,7 @@ class LiteratureKnowledgeAcquirer:
             ),
         ]
         from engine.research_domains import identify_research_domains
+        active_domains = set(identify_research_domains(normalized_query))
         if {"quranic_studies", "hadith_studies", "islamic_scholarship"} & active_domains:
             from engine.islamic_scholarship import catalog_search
             searches.append((
@@ -823,8 +824,6 @@ class LiteratureKnowledgeAcquirer:
                     "error_type": type(exc).__name__,
                     "message": str(exc)[:1_000],
                 })
-        from engine.research_domains import identify_research_domains
-        active_domains = set(identify_research_domains(normalized_query))
         if "pharmacy" in active_domains:
             import re as _re
             compound_match = _re.search(
