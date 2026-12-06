@@ -816,7 +816,7 @@ class GraphMemory:
                 "event_chain_error_count": len(chain_errors),
             }
             report = {
-                "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-1",
+                "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-2",
                 "validation_scope": [
                     "event_chain_integrity", "evidence_edge_provenance",
                     "source_metadata_shape", "publication_recency",
@@ -864,7 +864,7 @@ class GraphMemory:
                     "max_source_age_days": max_source_age_days,
                 }
                 audit_id = hashlib.sha256(
-                    b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-1\\0" +
+                    b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-2\\0" +
                     canonicalize_to_bytes(audit_identity)
                 ).hexdigest()
                 self.append_node("knowledge-validation:" + audit_id,
