@@ -65,6 +65,7 @@ class LiteratureRecord:
     completion_date: str | None = None
     lead_sponsor: str | None = None
     results_available: bool | None = None
+    source_metadata: dict[str, Any] | None = None
 
     def to_source_material(self, *, captured_at: str | None = None):
         """Convert provider metadata to the immutable Research Core source contract."""
@@ -94,6 +95,7 @@ class LiteratureRecord:
             "completion_date": self.completion_date,
             "lead_sponsor": self.lead_sponsor,
             "results_available": self.results_available,
+            "source_metadata": self.source_metadata,
             "content_scope": (
                 "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
                 "registry metadata only; no full-text or independent trial result audit"
@@ -582,7 +584,7 @@ class LiteratureKnowledgeAcquirer:
         total_hits = 0
         errors: list[dict[str, str]] = []
 
-        searches = (
+        searches = [
             (
                 "Europe PMC",
                 self._europe_pmc_search,
@@ -601,7 +603,23 @@ class LiteratureKnowledgeAcquirer:
                 {"max_results": self.max_results_per_provider,
                  "timeout_seconds": self.timeout_seconds},
             ),
-        )
+        ]
+        from engine.research_domains import identify_research_domains
+        if "quranic_studies" in identify_research_domains(normalized_query):
+            try:
+                from engine.quran_sources import quran_search_from_environment
+                quran_client = quran_search_from_environment()
+                searches.append((
+                    "Quran Foundation",
+                    quran_client.search,
+                    {"max_results": self.max_results_per_provider},
+                ))
+            except Exception as exc:
+                errors.append({
+                    "provider": "Quran Foundation",
+                    "error_type": type(exc).__name__,
+                    "message": str(exc)[:1_000],
+                })
         for provider_name, search_function, options in searches:
             try:
                 search_query = normalized_query
@@ -666,6 +684,7 @@ class LiteratureKnowledgeAcquirer:
                     "completion_date": record.completion_date,
                     "lead_sponsor": record.lead_sponsor,
                     "results_available": record.results_available,
+                    "source_metadata": record.source_metadata,
                     "captured_at": result.captured_at,
                     "query": normalized_query,
                     "content_scope": (
