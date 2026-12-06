@@ -43,7 +43,7 @@ class ObsidianVaultTests(unittest.TestCase):
     def test_inline_quoted_frontmatter_list_preserves_commas_and_spaces(self):
         note = parse_note(
             "metadata.md",
-            '---\\ntags: ["deep topic", "one,two", plain]\\n---\\nBody\\n',
+            '---\ntags: ["deep topic", "one,two", plain]\n---\nBody\n',
         )
         self.assertEqual(note.tags, ("deep topic", "one,two", "plain"))
 
