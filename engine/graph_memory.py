@@ -204,7 +204,14 @@ class GraphMemory:
                     (node_id, version, node_type, encoded, created_at, sequence),
                 )
                 if self._fts_available:
-                    self._db.execute("DELETE FROM graph_node_fts WHERE node_id=?", (node_id,))
+                    fts_row = self._db.execute(
+                        "SELECT rowid FROM graph_node_fts WHERE node_id=? LIMIT 1",
+                        (node_id,),
+                    ).fetchone()
+                    if fts_row is not None:
+                        self._db.execute(
+                            "DELETE FROM graph_node_fts WHERE rowid=?", (fts_row["rowid"],)
+                        )
                     self._db.execute(
                         "INSERT INTO graph_node_fts(node_id,version,node_type,content) "
                         "VALUES(?,?,?,?)",
