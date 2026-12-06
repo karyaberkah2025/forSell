@@ -94,6 +94,13 @@ class ResearchCoreTests(unittest.TestCase):
         node = second.graph_memory.get_node("hadith-knowledge-1")
         self.assertEqual(node.content["title"], "Sahih al-Bukhari 5688")
         self.assertEqual(second.graph_memory.verify_event_chain(), ())
+        health = second.graph_memory.integrity_check()
+        self.assertTrue(health["healthy"], health)
+        self.assertEqual(health["counts"]["node_versions"], 1)
+        self.assertEqual(
+            Path(health["database_path"]),
+            workspace / "graph-memory.sqlite3",
+        )
         second.close()
 
     def test_environment_factory_requires_explicit_durable_workspace(self):
