@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
+from engine.artifact_store import ContentAddressedArtifactStore
+from engine.graph_memory import GraphMemory
 from engine.literature_sources import (
+    LiteratureKnowledgeAcquirer,
+    LiteratureRecord,
+    LiteratureSearchResult,
     LiteratureSourceError,
     search_arxiv,
     search_europe_pmc,
@@ -113,6 +120,70 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
             search_arxiv("all:physics", max_results=2_001)
         with self.assertRaises(ValueError):
             search_arxiv("all:physics", min_interval_seconds=100)
+
+
+    def test_literature_acquirer_persists_source_artifacts_and_graph_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with ContentAddressedArtifactStore(root / "artifacts") as store:
+                with GraphMemory(root / "graph.sqlite3") as memory:
+                    record = LiteratureRecord(
+                        provider="Europe PMC",
+                        record_id="MED:98765",
+                        title="A verified test source",
+                        abstract="A short abstract for provenance integration.",
+                        authors=("Researcher A",),
+                        journal="Journal of Reproducible Tests",
+                        published_at="2025-06-01",
+                        doi="10.1234/test",
+                        uri="https://europepmc.org/article/MED/98765",
+                        source_type="Journal Article",
+                        peer_reviewed=None,
+                    )
+
+                    def epmc(query, **options):
+                        self.assertEqual(query, "water microbiology")
+                        self.assertTrue(options["sort_by_date"])
+                        return LiteratureSearchResult(
+                            provider="Europe PMC",
+                            query=query,
+                            total_hits=14,
+                            records=(record,),
+                            captured_at="2026-12-06T00:00:00Z",
+                        )
+
+                    def arxiv_failure(query, **options):
+                        raise TimeoutError("arXiv unavailable")
+
+                    report = LiteratureKnowledgeAcquirer(
+                        max_results_per_provider=5,
+                        europe_pmc_search=epmc,
+                        arxiv_search=arxiv_failure,
+                    ).acquire(
+                        "water microbiology",
+                        artifact_store=store,
+                        graph_memory=memory,
+                    )
+                    self.assertEqual(report.total_hits, 14)
+                    self.assertEqual(len(report.source_node_ids), 1)
+                    self.assertEqual(len(report.search_node_ids), 1)
+                    self.assertEqual(report.errors[0]["provider"], "arXiv")
+                    source_node = memory.get_node(report.source_node_ids[0])
+                    self.assertEqual(source_node.node_type, "literature_source")
+                    self.assertEqual(source_node.content["doi"], "10.1234/test")
+                    self.assertEqual(source_node.content["peer_reviewed"], None)
+                    self.assertEqual(
+                        store.get(
+                            "research.literature_record",
+                            source_node.content["source_artifact_id"],
+                        )["record_id"],
+                        "MED:98765",
+                    )
+                    edges = memory.neighbors(report.search_node_ids[0], "RETURNS_SOURCE")
+                    self.assertEqual(len(edges), 1)
+                    self.assertEqual(edges[0].target_id, report.source_node_ids[0])
+                    self.assertEqual(memory.verify_event_chain(), ())
+                    self.assertEqual(memory.verify_projection(), ())
 
 
 if __name__ == "__main__":
