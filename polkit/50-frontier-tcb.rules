@@ -1,0 +1,31 @@
+/*****
+ * FRONTIER TCB may only start/stop/reference preinstalled run-template instances
+ * whose names encode a strict run ID. Unit.Ref is explicitly scoped to this
+ * principal; Unref is sender-owned by systemd and is not separately authorized.
+ * Do not grant manage-unit-files or use
+ * StartTransientUnit, which omits unit/verb details from polkit checks on
+ * supported systemd versions.
+ * If this systemd/polkit version does not expose unit/verb details, the rule
+ * intentionally does not authorize the operation.
+ *****/
+polkit.addRule(function(action, subject) {
+    if (action.id !== "org.freedesktop.systemd1.manage-units") {
+        return;
+    }
+    if (subject.user !== "frontier-tcb") {
+        return;
+    }
+
+    var unit = action.lookup("unit");
+    var verb = action.lookup("verb");
+    if (typeof unit !== "string" || typeof verb !== "string") {
+        return;
+    }
+
+    if (
+        /^frontier-run@run-[0-9a-f]{24}\.service$/.test(unit) &&
+        (verb === "start" || verb === "stop" || verb === "ref")
+    ) {
+        return polkit.Result.YES;
+    }
+});

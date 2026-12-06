@@ -49,7 +49,7 @@ sudo install -o root -g root -m 0755 target/release/forsell-api /usr/local/bin/f
 Install BedRock accounts, launcher and systemd units:
 
 ```bash
-sudo sh deploy/install.sh
+sudo sh integrations/forsell/deploy/install.sh
 ```
 
 Provision the guest kernel/initramfs under /var/lib/bedrock/img/ as root-owned, non-group/world-writable regular files. The guest image must implement the BedRock Unix-socket broker protocol.

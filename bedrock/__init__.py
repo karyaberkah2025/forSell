@@ -1,1 +1,1 @@
-"""BedRock microVM runtime and capability-mediated guest I/O."""
+"""BEDROCK Monitor (Fase 1). DRAFT, belum dieksekusi."""

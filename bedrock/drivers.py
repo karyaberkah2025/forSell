@@ -161,7 +161,12 @@ class SystemdQemuVM:
         return os.path.join(self.base, run, "serial.log")
 
     def sock_path(self, run):
-        return os.path.join(self.base, run, "control", "b.sock")
+        return os.path.join(self.base, run, "sock", "b.sock")
+
+    def run_uid(self, run):
+        self._check(run)
+        with open(os.path.join(self.base, run, "uid")) as f:
+            return int(f.read().strip())
 
     def log_exceeded(self, run):
         try:

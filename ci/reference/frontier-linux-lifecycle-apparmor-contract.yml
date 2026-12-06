@@ -1,0 +1,10 @@
+# Non-executable reference excerpt only.
+# Source: endoweers-dotcom/aSELF- .github/workflows/frontier-linux-lifecycle.yml
+# Commit: 46d70f2ecd70ca17333926235b58449089773fdc
+# This is deliberately outside .github/workflows; it cannot trigger GitHub Actions.
+# It preserves the exact policy/stack contract anchors used by static regression tests.
+workflow_contract:
+  policy_source: "policy/frontier-ci-userns.apparmor"
+  policy_hash_match: "policy_hash_match=true"
+  apparmor_parser_dry_run: "sudo apparmor_parser -Q -W"
+  apparmor_stack_feature: "/sys/kernel/security/apparmor/features/domain/stack"

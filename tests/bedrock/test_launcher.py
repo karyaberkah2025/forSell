@@ -1,8 +1,6 @@
 import importlib.machinery
 import importlib.util
 import os
-import stat
-from types import SimpleNamespace
 
 import pytest
 
@@ -169,97 +167,6 @@ def test_alloc_uid_refuses_when_pool_accounts_missing(tmp_path, monkeypatch):
         L.alloc_uid()
 
 
-def test_uid_pool_is_exactly_128_dedicated_ids():
-    # The BedRock Monitor is deliberately not imported: aSelf TCB owns host
-    # lifecycle. Keep the launcher's per-run UID pool explicit and bounded.
-    assert L.UID_BASE == 61000
-    assert L.UID_COUNT == 128
-
-
-def test_prepare_socket_dirs_separates_vm_and_control_access(monkeypatch):
-    calls = []
-    monkeypatch.setattr(L.grp, "getgrnam", lambda name: SimpleNamespace(gr_gid=812))
-    monkeypatch.setattr(L.os, "mkdir", lambda *args: calls.append(("mkdir", args)))
-    monkeypatch.setattr(L.os, "chown", lambda *args: calls.append(("chown", args)))
-    monkeypatch.setattr(L.os, "chmod", lambda *args: calls.append(("chmod", args)))
-
-    L.prepare_socket_dirs("/run/test", 61000, 900)
-
-    assert calls == [
-        ("mkdir", ("/run/test/sock", 0o700)),
-        ("chown", ("/run/test/sock", 61000, 900)),
-        ("chmod", ("/run/test/sock", 0o700)),
-        ("mkdir", ("/run/test/control", 0o710)),
-        ("chown", ("/run/test/control", 0, 812)),
-        ("chmod", ("/run/test/control", 0o710)),
-    ]
-
-
-def test_promote_broker_socket_moves_into_protected_dir_before_chown(monkeypatch):
-    calls = []
-    destination = "/run/test/control/b.sock"
-    dest_states = [
-        SimpleNamespace(st_mode=stat.S_IFSOCK | 0o770, st_uid=61000, st_gid=900),
-        SimpleNamespace(st_mode=stat.S_IFSOCK | 0o660, st_uid=61000, st_gid=812),
-    ]
-    missing = {"value": True}
-
-    def fake_lstat(path):
-        if path == "/run/test/control":
-            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o710, st_uid=0, st_gid=812)
-        if path == "/run/test/sock/b.sock":
-            return SimpleNamespace(st_mode=stat.S_IFSOCK | 0o770, st_uid=61000, st_gid=900)
-        if path == destination and missing["value"]:
-            missing["value"] = False
-            raise FileNotFoundError(path)
-        if path == destination:
-            return dest_states.pop(0)
-        raise AssertionError(path)
-
-    monkeypatch.setattr(L.os, "lstat", fake_lstat)
-    monkeypatch.setattr(L.grp, "getgrnam", lambda name: SimpleNamespace(gr_gid=812))
-    monkeypatch.setattr(L.os, "rename", lambda *args: calls.append(("rename", args)))
-    monkeypatch.setattr(L.os, "chown", lambda *args, **kwargs: calls.append(("chown", args, kwargs)))
-    monkeypatch.setattr(L.os, "chmod", lambda *args, **kwargs: calls.append(("chmod", args, kwargs)))
-
-    L.promote_broker_socket("/run/test/sock/b.sock", destination, 61000)
-
-    assert calls == [
-        ("rename", ("/run/test/sock/b.sock", destination)),
-        ("chown", (destination, -1, 812), {"follow_symlinks": False}),
-        ("chmod", (destination, 0o660), {}),
-    ]
-
-
-def test_promote_broker_socket_rejects_symlink_before_privileged_mutation(monkeypatch):
-    calls = []
-
-    def fake_lstat(path):
-        if path == "/run/test/control":
-            return SimpleNamespace(st_mode=stat.S_IFDIR | 0o710, st_uid=0, st_gid=812)
-        if path == "/run/test/sock/b.sock":
-            return SimpleNamespace(st_mode=stat.S_IFLNK | 0o777, st_uid=61000, st_gid=900)
-        raise AssertionError(path)
-
-    monkeypatch.setattr(L.os, "lstat", fake_lstat)
-    monkeypatch.setattr(L.grp, "getgrnam", lambda name: SimpleNamespace(gr_gid=812))
-    monkeypatch.setattr(L.os, "rename", lambda *args: calls.append("rename"))
-    monkeypatch.setattr(L.os, "chown", lambda *args, **kwargs: calls.append("chown"))
-    monkeypatch.setattr(L.os, "chmod", lambda *args, **kwargs: calls.append("chmod"))
-
-    with pytest.raises(RuntimeError):
-        L.promote_broker_socket("/run/test/sock/b.sock", "/run/test/control/b.sock", 61000)
-
-    assert calls == []
-
-
-def test_promote_broker_socket_rejects_writable_destination_directory(monkeypatch):
-    calls = []
-    monkeypatch.setattr(L.grp, "getgrnam", lambda name: SimpleNamespace(gr_gid=812))
-    monkeypatch.setattr(L.os, "lstat", lambda path: SimpleNamespace(
-        st_mode=stat.S_IFDIR | 0o730, st_uid=0, st_gid=812))
-    monkeypatch.setattr(L.os, "rename", lambda *args: calls.append("rename"))
-    with pytest.raises(RuntimeError):
-        L.promote_broker_socket("/run/test/sock/b.sock", "/run/test/control/b.sock", 61000)
-    assert calls == []
-
+def test_uid_range_matches_service_guard():
+    from bedrock import service
+    assert (service.VM_UID_MIN, service.VM_UID_MAX) == (L.UID_BASE, L.UID_BASE + L.UID_COUNT)

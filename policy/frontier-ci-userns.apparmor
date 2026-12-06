@@ -1,0 +1,178 @@
+abi <abi/4.0>,
+include <tunables/global>
+
+# Bubblewrap's setup process receives disconnected procfs paths such as
+# "proc/<pid>/uid_map". Reattach them beneath /proc, never at the root.
+# Matching rules below are limited to the three namespace map files.
+profile frontier-ci-bwrap /usr/bin/bwrap flags=(attach_disconnected.path=/proc,mediate_deleted) {
+    userns,
+    # Bubblewrap reads only proc metadata for peers in this same profile;
+    # do not grant ptrace trace/tracedby permissions.
+    ptrace (read, readby) peer=frontier-ci-bwrap,
+    signal (receive, send) set=("exists", "kill") peer=frontier-ci-bwrap,
+    capability sys_admin,
+    capability setuid,
+    capability setgid,
+    capability mknod,
+    capability chown,
+    # Bubblewrap's setup path inspects its own child procfs entries and
+    # drops capabilities inside the newly-created user namespace.
+    capability sys_ptrace,
+    capability setpcap,
+    capability dac_override,
+    capability net_admin,
+    # Bubblewrap configures loopback inside its private network namespace.
+    network unix dgram,
+    network inet dgram,
+    network inet6 dgram,
+    network netlink raw,
+    mount,
+    umount,
+    pivot_root,
+    /usr/bin/bwrap ix,
+    # Python exec uses the explicit stack transition; permissions remain unchanged.
+    /usr/bin/python3 ix,
+    /usr/bin/python3.12 ix,
+    change_profile /usr/bin/python3 -> &frontier-ci-bwrap-worker,
+    change_profile /usr/bin/python3.12 -> &frontier-ci-bwrap-worker,
+    /usr/bin/id ix,
+    /usr/bin/cat ix,
+    /usr/ r,
+    /usr/** mr,
+    /lib/ r,
+    /lib/** mr,
+    /lib64/ r,
+    /lib64/** mr,
+    /etc/ rw,
+    /etc/ld.so.cache r,
+    /run/ r,
+    /run/frontier/ r,
+    /run/frontier/worker-seccomp.bpf r,
+    /run/frontier/worker_bootstrap.py r,
+    /workspace/ r,
+    /workspace/** r,
+    / r,
+    # Bubblewrap --ro-bind-data creates a transient host-side /bindfile* before
+    # pivoting into the rootfs. Allow that exact file-name family only here;
+    # the stacked worker profile has no matching rule, so payloads cannot use it.
+    /bindfile* rw,
+    /proc/ rw,
+    /proc/filesystems r,
+    /proc/self/** r,
+    /proc/thread-self/** r,
+    owner /proc/[0-9]*/mounts r,
+    owner /proc/[0-9]*/mountinfo r,
+    owner /proc/[0-9]*/status r,
+    owner /proc/[0-9]*/attr/current r,
+    owner /proc/[0-9]*/fd/ r,
+    owner /proc/[0-9]*/uid_map rw,
+    owner /proc/[0-9]*/gid_map rw,
+    owner /proc/[0-9]*/setgroups rw,
+    # AppArmor reattaches the disconnected procfs dentry at /proc,
+    # yielding /proc/proc/<pid>/*. Permit only the namespace map files.
+    owner /proc/proc/[0-9]*/uid_map rw,
+    owner /proc/proc/[0-9]*/gid_map rw,
+    owner /proc/proc/[0-9]*/setgroups rw,
+    owner /proc/proc/[0-9]*/mounts r,
+    owner /proc/proc/[0-9]*/mountinfo r,
+    owner /proc/proc/[0-9]*/status r,
+    owner /proc/proc/[0-9]*/attr/current r,
+    owner /proc/proc/[0-9]*/fd/ r,
+    /proc/sys/kernel/overflowuid r,
+    /proc/sys/kernel/overflowgid r,
+    /proc/sys/user/max_user_namespaces rw,
+    /proc/self/uid_map w,
+    /proc/self/gid_map w,
+    /proc/self/setgroups w,
+    /dev/ rw,
+    /dev/** rwk,
+    /tmp/ rw,
+    /tmp/** rwk,
+    # Bubblewrap builds the rootfs under /newroot and reads only the
+    # explicitly bound host trees through /oldroot during setup.
+    /newroot/ rw,
+    /newroot/** rwk,
+    /oldroot/ r,
+    /oldroot/usr/ r,
+    /oldroot/usr/** r,
+    /oldroot/lib/ r,
+    /oldroot/lib/** r,
+    /oldroot/lib64/ r,
+    /oldroot/lib64/** r,
+    /oldroot/etc/ r,
+    /oldroot/etc/** r,
+    /oldroot/proc/ r,
+    /oldroot/proc/** r,
+    /oldroot/dev/ r,
+    /oldroot/dev/** r,
+}
+
+# Payload profile: the setup profile may create namespaces and mounts,
+# but the payload profile cannot. Use pix with a relative stack target: when
+# Python has no attached profile, inherit setup and add the worker layer.
+# This is the same transition form used by Ubuntu's unprivileged_userns policy.
+# The fallback is only for the missing executable attachment; the worker
+# profile is separately required to be loaded before AEDA runs.
+# This worker profile needs a narrowly scoped disconnected /dev
+# resolver because Bubblewrap's Python child performs an fstat on
+# /dev/null after the mount namespace switch. The path allowlist below
+# remains exact; no disconnected procfs or arbitrary-root attachment.
+profile frontier-ci-bwrap-worker flags=(attach_disconnected.path=/dev,mediate_deleted) {
+    signal (receive, send) set=("exists"),
+    deny mount,
+    deny pivot_root,
+    deny userns,
+    deny ptrace,
+    deny network,
+    deny capability net_admin,
+    /usr/bin/python3 ix,
+    /usr/bin/python3.12 ix,
+    /usr/ r,
+    /usr/** mr,
+    /usr/lib/python3.12/** r,
+    /usr/lib/python3.12/** mr,
+    /lib/ r,
+    /lib/** mr,
+    /lib64/ r,
+    /lib64/** mr,
+    /etc/ld.so.cache r,
+    /run/ r,
+    /run/frontier/ r,
+    /run/frontier/worker-seccomp.bpf r,
+    /run/frontier/worker_bootstrap.py r,
+    /dev/null rw,
+    /dev/dev/null rw,
+    /workspace/ r,
+    # Payload source/input are delivered only after external admission and
+    # materialized under the private /tmp tmpfs. Workspace reads are limited
+    # to fixed lifecycle-only canary dependencies.
+    /workspace/lifecycle_bootstrap.py r,
+    /workspace/lifecycle_harness.py r,
+    /workspace/seccomp_policy.py r,
+    /proc/self/** r,
+    /proc/thread-self/** r,
+    owner /proc/[0-9]*/attr/current r,
+    owner /proc/[0-9]*/status r,
+    owner /proc/[0-9]*/cgroup r,
+    owner /proc/[0-9]*/mountinfo r,
+    # Bubblewrap's PID-namespace UID/GID mapping evidence is exposed through
+    # procfs disconnected dentries on some kernels. Permit reads only for the
+    # process-owned mapping files; retain no write permission in the worker.
+    owner /proc/[0-9]*/uid_map r,
+    owner /proc/[0-9]*/gid_map r,
+    owner /proc/[0-9]*/setgroups r,
+    owner /proc/proc/[0-9]*/uid_map r,
+    owner /proc/proc/[0-9]*/gid_map r,
+    owner /proc/proc/[0-9]*/setgroups r,
+    /proc/self/uid_map r,
+    /proc/self/gid_map r,
+    /proc/self/setgroups r,
+    # The trusted bootstrap enumerates its own proc fd directory to close
+    # inherited descriptors before entering payload code.
+    owner /proc/[0-9]*/fd/ r,
+    /tmp/ rw,
+    /tmp/** rwk,
+    set rlimit nproc <= 64,
+    set rlimit nofile <= 128,
+    set rlimit core <= 0,
+}

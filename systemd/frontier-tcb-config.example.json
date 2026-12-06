@@ -1,0 +1,22 @@
+{
+  "tcb_uid": 990,
+  "tcb_gid": 990,
+  "backend_uid": 1001,
+  "backend_gid": 1001,
+  "worker_uid": 65534,
+  "worker_gid": 65534,
+  "allowed_client_uids": [
+    1001
+  ],
+  "socket_path": "/run/frontier-tcb/control.sock",
+  "private_key_path": "/var/lib/frontier-tcb/ed25519-private.pem",
+  "key_id": "frontier-tcb-ed25519-2026-01",
+  "expected_public_key_fingerprint": "REPLACE_WITH_64_HEX_SHA256_FINGERPRINT",
+  "state_dir": "/var/lib/frontier-tcb",
+  "launcher_path": "/usr/libexec/frontier/frontier-clone3-launcher",
+  "launcher_sha256": "REPLACE_WITH_64_HEX_SHA256_LAUNCHER_DIGEST",
+  "cgroup_root": "/sys/fs/cgroup",
+  "systemd_run": "/usr/bin/systemd-run",
+  "systemctl": "/usr/bin/systemctl",
+  "wal_anchor_socket": "/run/frontier-wal-anchor/anchor.sock"
+}

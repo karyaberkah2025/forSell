@@ -1,0 +1,45 @@
+[Unit]
+Description=FRONTIER isolated run envelope %i
+After=systemd-user-sessions.service
+Documentation=man:systemd.service(5)
+
+[Service]
+Type=exec
+Slice=system.slice
+User=frontier-backend
+Group=frontier-backend
+# ExecStart is a cgroup-owning placeholder, not the enrolled worker.
+# MainPID must never be treated as worker identity. The TCB's worker identity
+# comes from the native clone3 enrollment and the signed run record.
+# Unit inactivity is administrative state only; finalization still requires
+# the pinned run-envelope subtree to be empty and its identity to match.
+ExecStart=/usr/bin/sleep infinity
+Restart=no
+
+# TCB owns the start/stop decision. This root-installed template fixes the
+# resource and cgroup contract; unprivileged TCB may only start/stop exact
+# instance names through a narrow polkit rule.
+Delegate=yes
+DelegateSubgroup=init
+KillMode=control-group
+TimeoutStopSec=5s
+TasksMax=16
+MemoryMax=268435456
+CPUQuota=100%
+CPUQuotaPeriodSec=100ms
+RuntimeMaxSec=120s
+OOMPolicy=kill
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+LockPersonality=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native

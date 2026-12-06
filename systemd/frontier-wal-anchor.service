@@ -1,0 +1,42 @@
+[Unit]
+Description=FRONTIER root-owned monotonic WAL anchor broker
+Before=frontier-tcb.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/frontier
+Environment=FRONTIER_WAL_ANCHOR_CONFIG=/etc/frontier-wal-anchor/config.json
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -m sandbox.tcb_anchor_broker
+Restart=on-failure
+RestartSec=2s
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_CHOWN
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+StateDirectory=frontier-wal-anchor
+StateDirectoryMode=0700
+RuntimeDirectory=frontier-wal-anchor
+RuntimeDirectoryMode=0710
+ReadWritePaths=/var/lib/frontier-wal-anchor /run/frontier-wal-anchor
+
+[Install]
+WantedBy=multi-user.target

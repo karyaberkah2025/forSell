@@ -1,0 +1,8 @@
+{
+  "tcb_uid": 990,
+  "tcb_gid": 990,
+  "socket_path": "/run/frontier-wal-anchor/anchor.sock",
+  "state_dir": "/var/lib/frontier-wal-anchor",
+  "request_timeout_seconds": 2,
+  "tcb_cgroup": "/system.slice/frontier-tcb.service"
+}

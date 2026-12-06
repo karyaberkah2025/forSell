@@ -28,6 +28,7 @@ struct AppState {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CreateRunRequest {
     #[serde(default = "default_capabilities")]
     capabilities: Vec<String>,

@@ -218,7 +218,7 @@ print("runs", ",".join(sorted(os.listdir("/var/lib/bedrock/run"))))
 s = socket.socket(socket.AF_UNIX)
 s.settimeout(2)
 try:
-    s.connect("/var/lib/bedrock/run/c2/control/b.sock")
+    s.connect("/var/lib/bedrock/run/c2/sock/b.sock")
     print("connect OK")
 except OSError as e:
     print("connect", errno.errorcode.get(e.errno, e.errno))
@@ -338,20 +338,19 @@ def conn():
     s = socket.socket(socket.AF_UNIX)
     s.settimeout(2)
     try:
-        s.connect(B + "/control/b.sock")
+        s.connect(B + "/sock/b.sock")
     finally:
         s.close()
 t("list_run_dir", lambda: os.listdir(B))
 t("read_uid", lambda: open(B + "/uid", "rb").read(1))
 t("read_log", lambda: open(B + "/serial.log", "rb").read(1))
 t("list_sock_dir", lambda: os.listdir(B + "/sock"))
-t("list_control_dir", lambda: os.listdir(B + "/control"))
 t("connect_sock", conn)
 t("kill", lambda: os.kill(pid, 0))
 t("read_environ", lambda: open("/proc/%d/environ" % pid, "rb").read(1))
 '''
 
-UIDKEYS = ("list_run_dir", "read_uid", "read_log", "list_sock_dir", "list_control_dir", "connect_sock", "kill", "read_environ")
+UIDKEYS = ("list_run_dir", "read_uid", "read_log", "list_sock_dir", "connect_sock", "kill", "read_environ")
 
 
 def _run_uid(run):
@@ -392,10 +391,24 @@ def test_each_run_gets_its_own_uid_and_uid_alone_blocks_cross_access():
         own = _uid_probe(ub, ["u2"], "u2", pb)   # kontrol positif: pemilik sendiri
         assert own.get("read_log") == "ALLOWED", own
         assert own.get("list_sock_dir") == "ALLOWED", own
-        assert own.get("list_control_dir") == "DENIED", own
-        assert own.get("connect_sock") == "DENIED", own
+        assert own.get("connect_sock") == "ALLOWED", own
         cross = _uid_probe(ua, ["u1", "u2"], "u2", pb)   # uid run A menyerang run B (namespace sengaja dilonggarkan)
         assert len(cross) == len(UIDKEYS), cross
         assert {k: v for k, v in cross.items() if v != "DENIED"} == {}, cross
+    finally:
+        cleanup(vm)
+
+def test_serve_refuses_socket_not_owned_by_the_run_uid():
+    from bedrock.broker import Broker
+    from bedrock.channel import serve
+    vm = SystemdQemuVM(KERNEL, INITRD, extra_cmdline="bedrock.scn=silent")
+    try:
+        _start(vm, "p1")
+        assert wait_for(lambda: os.path.exists(vm.sock_path("p1")))
+        uid = vm.run_uid("p1")
+        t0 = time.monotonic()
+        assert serve(vm.sock_path("p1"), Broker(["ping"]), 10, None, uid + 1) == "DESTROY"
+        assert time.monotonic() - t0 < 5
+        assert serve(vm.sock_path("p1"), Broker(["ping"]), 4, None, uid) == "TIMEOUT"
     finally:
         cleanup(vm)

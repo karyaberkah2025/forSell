@@ -6,6 +6,8 @@ on:
     paths:
       - "api/**"
       - "bedrock/**"
+      - "forsell_control/**"
+      - "integrations/forsell/deploy/**"
       - "deploy/**"
       - "spec/**"
       - "tests/bedrock/**"
@@ -37,7 +39,7 @@ jobs:
       - name: Install BedRock test dependencies
         run: python -m pip install -r requirements-bedrock-test.txt
       - name: Compile BedRock source and tests
-        run: python -m compileall -q bedrock tests/bedrock
+        run: python -m compileall -q bedrock forsell_control tests/bedrock
       - name: Run BedRock unit and contract suite
         run: python -m pytest -v -rs tests/bedrock
 
@@ -117,7 +119,7 @@ jobs:
       - name: Install privileged launcher
         run: |
           set -e
-          sudo sh deploy/install.sh
+          sudo sh integrations/forsell/deploy/install.sh
           sudo install -m 0644 -o root -g root /tmp/vmlinuz /var/lib/bedrock/img/vmlinuz
           sudo install -m 0644 -o root -g root /tmp/initramfs.gz /var/lib/bedrock/img/initramfs.gz
           sudo usermod -aG bedrock,bedrock-ctl runner
