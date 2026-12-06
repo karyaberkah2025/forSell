@@ -588,6 +588,25 @@ class ObsidianVault:
             for item in bundle.experiments
         ]
         limitation_lines = [f"- {item}" for item in result.limitations]
+        prior_knowledge_lines = []
+        seen_prior_paths: set[str] = set()
+        request = getattr(execution, "request", None)
+        for item in getattr(request, "knowledge_context", ()):
+            metadata = item.get("content", {}) if isinstance(item, dict) else {}
+            prior_path = metadata.get("path") if isinstance(metadata, dict) else None
+            if (type(prior_path) is not str or not prior_path.lower().endswith(".md") or
+                    prior_path in seen_prior_paths):
+                continue
+            try:
+                prior_file = self._safe_path(prior_path)
+            except VaultError:
+                continue
+            if prior_file.is_file():
+                seen_prior_paths.add(prior_path)
+                target = Path(prior_path).with_suffix("").as_posix()
+                prior_knowledge_lines.append(
+                    f"- [[{target}]] — memory version {item.get('version')}"
+                )
         content = (
             "---\n"
             f"title: {self._yaml_string(result.title)}\n"
@@ -599,6 +618,9 @@ class ObsidianVault:
             "## Claims\n\n" + ("\n".join(claim_links) if claim_links else "No claims.") + "\n\n"
             "## Sources\n\n" + ("\n".join(source_links) if source_links else "No sources.") + "\n\n"
             "## Experiments\n\n" + ("\n".join(experiment_lines) if experiment_lines else "No experiment records.") + "\n\n"
+            "## Prior knowledge consulted\n\n" +
+            ("\n".join(prior_knowledge_lines) if prior_knowledge_lines else "No prior notes retrieved.") +
+            "\n\n"
             "## Limitations\n\n" + ("\n".join(limitation_lines) if limitation_lines else "None recorded.") + "\n"
         )
         self._write_note(result_path, content)
