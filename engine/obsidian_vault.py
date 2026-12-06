@@ -377,9 +377,6 @@ class ObsidianVault:
                             old_version.node_type == "obsidian_note_version" and
                             not old_version.content.get("superseded")):
                         self.memory.append_node(old_version_id, "obsidian_note_version", {
-                            "path": note.path,
-                            "title": old_version.content.get("title", ""),
-                            "digest": old_version.content.get("digest", ""),
                             "superseded": True,
                             "superseded_by": version_id,
                         })
@@ -419,9 +416,6 @@ class ObsidianVault:
                                 old_version.node_type == "obsidian_note_version" and
                                 not old_version.content.get("superseded")):
                             self.memory.append_node(old_version_id, "obsidian_note_version", {
-                                "path": path,
-                                "title": old_version.content.get("title", ""),
-                                "digest": old_version.content.get("digest", ""),
                                 "superseded": True,
                                 "deleted": True,
                             })
