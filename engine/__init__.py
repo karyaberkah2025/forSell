@@ -10,12 +10,15 @@ from engine.domain import (
 )
 from engine.evidence import EvidenceGraph
 from engine.graph_memory import GraphEdge, GraphMemory, GraphNode
+from engine.pbe import Example as PBEExample, Expr as PBEExpr, SynthesisConfig, SynthesisResult, synthesize as synthesize_pbe, verify_program as verify_pbe_program
 from engine.research import ResearchBundle
 from engine.verifier import VerificationReport, verify_research_result
 
 __all__ = [
     "Claim", "ClaimDraft", "EvidenceDraft", "EvidenceLink", "EvidenceRelation",
     "EvidenceGraph", "GraphEdge", "GraphMemory", "GraphNode", "Experiment",
+    "PBEExample", "PBEExpr", "SynthesisConfig", "SynthesisResult",
+    "synthesize_pbe", "verify_pbe_program",
     "ExperimentDraft", "ResearchBundle", "ResearchDraft", "ResearchExecution",
     "ResearchExecutionError", "ResearchIntelligenceCore", "ResearchRequest",
     "ResearchResult", "ResearchStage", "SourceMaterial", "SourceSnapshot",
