@@ -174,7 +174,6 @@ class GraphMemoryTests(unittest.TestCase):
 
     def test_retrieval_expands_search_hits_to_persisted_provenance_context_after_restart(self):
         database = Path(self.temp.name) / "knowledge-reopen.sqlite3"
-        self.memory.close()
         with GraphMemory(database) as memory:
             memory.append_node("paper-1", "source", {
                 "title": "Graph retrieval in scientific memory",
