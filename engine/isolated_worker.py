@@ -8,7 +8,6 @@ all host data is confidential from trusted application code.
 from __future__ import annotations
 
 import ctypes
-import ctypes.util
 import errno
 import os
 from pathlib import Path
@@ -144,63 +143,43 @@ def _install_landlock(write_directory: str) -> dict[str, Any]:
 
 
 def _install_seccomp() -> dict[str, Any]:
-    """Deny networking and high-risk kernel interfaces after trusted imports load."""
-    library_name = ctypes.util.find_library("seccomp")
-    if not library_name:
-        raise IsolatedWorkerError("libseccomp is not installed; isolated execution fails closed")
-    library = ctypes.CDLL(library_name, use_errno=True)
-    library.seccomp_init.argtypes = [ctypes.c_uint32]
-    library.seccomp_init.restype = ctypes.c_void_p
-    library.seccomp_syscall_resolve_name.argtypes = [ctypes.c_char_p]
-    library.seccomp_syscall_resolve_name.restype = ctypes.c_int
-    library.seccomp_rule_add.argtypes = [
-        ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint,
-    ]
-    library.seccomp_rule_add.restype = ctypes.c_int
-    library.seccomp_load.argtypes = [ctypes.c_void_p]
-    library.seccomp_load.restype = ctypes.c_int
-    library.seccomp_release.argtypes = [ctypes.c_void_p]
-    library.seccomp_release.restype = None
-
-    action_allow = 0x7FFF0000
-    action_errno = 0x00050000 | errno.EPERM
-    context = library.seccomp_init(action_allow)
-    if not context:
-        raise IsolatedWorkerError("libseccomp could not allocate a filter context")
-
-    denied = (
-        "socket", "socketpair", "connect", "accept", "accept4", "bind", "listen",
-        "sendto", "recvfrom", "sendmsg", "recvmsg", "socketcall",
-        "ptrace", "mount", "umount2", "pivot_root", "setns", "unshare",
-        "bpf", "perf_event_open", "keyctl", "add_key", "request_key",
-        "init_module", "finit_module", "delete_module", "reboot", "kexec_load",
-        "open_by_handle_at", "iopl", "ioperm",
-    )
-    installed = []
+    """Install the repo's reviewed default-deny W^X worker syscall allowlist."""
     try:
-        for name in denied:
-            number = library.seccomp_syscall_resolve_name(name.encode("ascii"))
-            if number < 0:
-                continue
-            result = library.seccomp_rule_add(context, action_errno, number, 0)
-            if result != 0:
-                raise IsolatedWorkerError("could not deny syscall " + name)
-            installed.append(name)
-        if "socket" not in installed or "connect" not in installed:
-            raise IsolatedWorkerError("seccomp could not resolve mandatory network syscalls")
-        if library.seccomp_load(context) != 0:
-            code = ctypes.get_errno()
-            raise IsolatedWorkerError(
-                "seccomp filter load failed: " + (os.strerror(code) if code else "unknown error")
-            )
-    finally:
-        library.seccomp_release(context)
+        from sandbox.seccomp_policy import (
+            REQUIRED_WORKER_ALLOW_SYSCALLS,
+            REQUIRED_WORKER_DENY_SYSCALLS,
+            install_worker_lockdown,
+        )
+        installed = install_worker_lockdown()
+    except Exception as exc:
+        raise IsolatedWorkerError(
+            "repository worker seccomp policy failed closed: "
+            + type(exc).__name__ + ": " + str(exc)[:1000]
+        ) from exc
 
+    installed_set = set(installed)
+    missing = sorted(REQUIRED_WORKER_ALLOW_SYSCALLS - installed_set)
+    forbidden = sorted(REQUIRED_WORKER_DENY_SYSCALLS & installed_set)
+    if missing or forbidden:
+        raise IsolatedWorkerError(
+            "worker syscall policy verification failed; "
+            + "missing_allow_rules=" + repr(missing)
+            + "; forbidden_allow_rules=" + repr(forbidden)
+        )
+    network_names = {
+        "socket", "socketpair", "connect", "accept", "accept4",
+        "bind", "listen", "sendto", "recvfrom", "sendmsg", "recvmsg",
+    }
+    if network_names & installed_set:
+        raise IsolatedWorkerError("network syscall appeared in the worker allowlist")
     return {
         "enabled": True,
-        "denied_syscalls": installed,
+        "profile": "repository_reviewed_default_deny_worker_allowlist",
+        "default_action": "EPERM",
+        "allowed_syscalls": list(installed),
         "network_syscalls_denied": True,
         "privilege_and_kernel_interfaces_denied": True,
+        "executable_memory_denied": True,
     }
 
 
@@ -214,7 +193,6 @@ def _worker_main() -> int:
     import engine.experiment_runner as experiment_runner
     import engine.exact_math  # noqa: F401
     import engine.pbe  # noqa: F401
-    import engine.pbe_verifier  # noqa: F401
     from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
 
     temporary_directory = os.environ.get("FORESELL_WORKER_TEMP")
