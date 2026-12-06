@@ -104,6 +104,8 @@ class ProgramByExampleTests(unittest.TestCase):
             with self.subTest(expression=expression):
                 with self.assertRaises((ValueError, TypeError)):
                     evaluate(expression, {})
+                with self.assertRaises((ValueError, TypeError)):
+                    render(expression)
 
     def test_cli_requires_independent_reference_verification(self):
         import contextlib
