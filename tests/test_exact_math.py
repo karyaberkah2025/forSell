@@ -10,6 +10,7 @@ from pathlib import Path
 
 from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes
 from engine.exact_math import (
+    MAX_DECIMAL_PRECISION,
     ExactMathError,
     Lean4MathlibBackend,
     calculate_decimal,
@@ -122,6 +123,14 @@ class ArbitraryPrecisionDecimalTests(unittest.TestCase):
             calculate_decimal("pi", precision=10_001)
         with self.assertRaises(ExactMathError):
             calculate_decimal("add", [0.1, "0.2"], precision=50)
+
+    def test_decimal_precision_ceiling_matches_rational_bit_budget_number(self):
+        self.assertEqual(MAX_DECIMAL_PRECISION, 13_000)
+        result = calculate_decimal("pi", precision=MAX_DECIMAL_PRECISION)
+        significant_digits = len(result.as_tuple().digits)
+        self.assertEqual(significant_digits, 13_000)
+        with self.assertRaises(ExactMathError):
+            calculate_decimal("pi", precision=13_001)
 
     def test_chudnovsky_pi_and_decimal_results_are_not_float_values(self):
         from engine.experiment_runner import encode_experiment_result
