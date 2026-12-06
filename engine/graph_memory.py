@@ -515,6 +515,94 @@ class GraphMemory:
             previous_hash = row["event_hash"]
         return tuple(errors)
 
+    def verify_projection(self) -> tuple[str, ...]:
+        """Compare materialized node/edge tables with their authoritative append-only events."""
+        errors: list[str] = []
+        expected_nodes: dict[tuple[str, int], tuple[str, bytes, str, int]] = {}
+        expected_edges: dict[str, tuple[str, str, str, bytes, str, int]] = {}
+        rows = self._db.execute(
+            "SELECT sequence,event_type,entity_id,payload,created_at "
+            "FROM graph_events ORDER BY sequence"
+        ).fetchall()
+        for row in rows:
+            try:
+                payload = parse_json_strict(bytes(row["payload"]))
+                if type(payload) is not dict:
+                    raise ValueError("event payload must be an object")
+                if row["event_type"] == "NODE_VERSION_APPENDED":
+                    node_id = payload["node_id"]
+                    node_type = payload["node_type"]
+                    version = payload["version"]
+                    content = payload["content"]
+                    if (node_id != row["entity_id"] or type(node_id) is not str
+                            or type(node_type) is not str or type(version) is not int
+                            or version < 1 or type(content) is not dict):
+                        raise ValueError("invalid node event envelope")
+                    key = (node_id, version)
+                    if key in expected_nodes:
+                        errors.append(f"duplicate node event for {node_id} version {version}")
+                    expected_nodes[key] = (
+                        node_type, canonicalize_to_bytes(content), row["created_at"],
+                        row["sequence"],
+                    )
+                elif row["event_type"] == "EDGE_APPENDED":
+                    edge_id = payload["edge_id"]
+                    source_id = payload["source_id"]
+                    target_id = payload["target_id"]
+                    relation = payload["relation"]
+                    properties = payload["properties"]
+                    if (edge_id != row["entity_id"] or
+                            any(type(value) is not str or not value.strip()
+                                for value in (edge_id, source_id, target_id, relation)) or
+                            type(properties) is not dict):
+                        raise ValueError("invalid edge event envelope")
+                    if edge_id in expected_edges:
+                        errors.append(f"duplicate edge event for {edge_id}")
+                    expected_edges[edge_id] = (
+                        source_id, target_id, relation, canonicalize_to_bytes(properties),
+                        row["created_at"], row["sequence"],
+                    )
+                else:
+                    errors.append(f"unknown projection event type at sequence {row['sequence']}")
+            except (KeyError, TypeError, ValueError) as exc:
+                errors.append(f"invalid projection event at sequence {row['sequence']}: {exc}")
+
+        actual_nodes = {
+            (row["node_id"], row["version"]): (
+                row["node_type"], bytes(row["content_json"]), row["created_at"],
+                row["event_sequence"],
+            )
+            for row in self._db.execute(
+                "SELECT node_id,version,node_type,content_json,created_at,event_sequence "
+                "FROM graph_node_versions"
+            ).fetchall()
+        }
+        actual_edges = {
+            row["edge_id"]: (
+                row["source_id"], row["target_id"], row["relation"],
+                bytes(row["properties_json"]), row["created_at"], row["event_sequence"],
+            )
+            for row in self._db.execute(
+                "SELECT edge_id,source_id,target_id,relation,properties_json,created_at,event_sequence "
+                "FROM graph_edges"
+            ).fetchall()
+        }
+        for key in sorted(set(expected_nodes) - set(actual_nodes)):
+            errors.append(f"missing node projection {key[0]} version {key[1]}")
+        for key in sorted(set(actual_nodes) - set(expected_nodes)):
+            errors.append(f"orphan node projection {key[0]} version {key[1]}")
+        for key in sorted(set(expected_nodes) & set(actual_nodes)):
+            if expected_nodes[key] != actual_nodes[key]:
+                errors.append(f"node projection mismatch {key[0]} version {key[1]}")
+        for edge_id in sorted(set(expected_edges) - set(actual_edges)):
+            errors.append(f"missing edge projection {edge_id}")
+        for edge_id in sorted(set(actual_edges) - set(expected_edges)):
+            errors.append(f"orphan edge projection {edge_id}")
+        for edge_id in sorted(set(expected_edges) & set(actual_edges)):
+            if expected_edges[edge_id] != actual_edges[edge_id]:
+                errors.append(f"edge projection mismatch {edge_id}")
+        return tuple(errors)
+
     def validate_knowledge(self, *, persist: bool = True,
                           max_source_age_days: int = 3650,
                           as_of: str | None = None,
@@ -545,6 +633,7 @@ class GraphMemory:
                 raise ValueError("as_of must be a timezone-aware ISO-8601 timestamp") from exc
         with self._lock:
             chain_errors = list(self.verify_event_chain())
+            projection_errors = list(self.verify_projection())
             nodes = self.list_nodes(limit=100000)
             node_by_id = {node.node_id: node for node in nodes}
             edge_rows = self._db.execute(
@@ -929,6 +1018,7 @@ class GraphMemory:
                 ),
                 "integrity_issue_count": len(integrity_issues),
                 "event_chain_error_count": len(chain_errors),
+                "projection_error_count": len(projection_errors),
             }
             report = {
                 "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-2",
@@ -939,7 +1029,8 @@ class GraphMemory:
                 ],
                 "source_independence_note": (
                     "Different records are not proof of independent research. "
-                    "Exact DOI/content-digest/declared-group collisions are flagged; "
+                    "DOI/content-digest collisions are flagged as possible duplicate records; "
+                    "shared declared research-origin groups are reported separately; "
                     "independence otherwise remains unverified."
                 ),
                 "authority_note": (
@@ -958,6 +1049,7 @@ class GraphMemory:
                 ],
                 "summary": summary,
                 "event_chain_errors": chain_errors,
+                "projection_errors": projection_errors,
                 "integrity_issues": integrity_issues,
                 "sources": source_reports,
                 "claims": claim_reports,
@@ -976,6 +1068,7 @@ class GraphMemory:
                     "experiments": experiment_reports,
                     "integrity_issues": integrity_issues,
                     "event_chain_errors": chain_errors,
+                    "projection_errors": projection_errors,
                     "max_source_age_days": max_source_age_days,
                 }
                 audit_id = hashlib.sha256(
