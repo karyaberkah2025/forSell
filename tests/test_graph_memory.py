@@ -114,6 +114,66 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertTrue(self.memory.neighbors(result.node_id))
         self.assertEqual(self.memory.verify_event_chain(), ())
 
+    def test_research_core_automatically_uses_and_records_prior_graph_knowledge(self):
+        from engine.core import (
+            ClaimDraft, EvidenceDraft, ResearchDraft, ResearchIntelligenceCore,
+            ResearchRequest, SourceMaterial,
+        )
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.domain import EvidenceRelation
+
+        prior = self.memory.append_node("prior-note-version", "obsidian_note_version", {
+            "path": "literature/prior.md",
+            "title": "Graph Memory prior note",
+            "body": "Graph memory stores prior knowledge for research retrieval.",
+        })
+        captured = {}
+
+        class Provider:
+            def research(self, request):
+                captured["context"] = request.knowledge_context
+                return ResearchDraft(
+                    title="Research with recalled context",
+                    summary="The provider received version-pinned prior knowledge.",
+                    sources=(SourceMaterial(
+                        "urn:prior-context:test", "text/plain",
+                        "2026-12-06T00:00:00Z", "A fresh independent source.",
+                    ),),
+                    claims=(ClaimDraft("The fresh source reports a result.", (
+                        EvidenceDraft(0, EvidenceRelation.SUPPORTS, "line 1",
+                                      "The new source explicitly supports the claim."),
+                    )),),
+                )
+
+        with ContentAddressedArtifactStore(Path(self.temp.name) / "context-artifacts") as store:
+            execution = ResearchIntelligenceCore(store, self.memory).run(
+                ResearchRequest(
+                    "How does graph memory retrieve prior knowledge?",
+                    "Prior knowledge retrieval", "test", "2026-12-06T00:00:00Z",
+                ),
+                Provider(),
+            )
+
+        self.assertEqual(len(captured["context"]), 1)
+        context = captured["context"][0]
+        self.assertEqual(context["node_id"], prior.node_id)
+        self.assertEqual(context["version"], prior.version)
+        self.assertIn("prior knowledge", context["content"]["body"])
+        result_node = self.memory.get_node(execution.bundle.result.result_id)
+        self.assertEqual(result_node.content["prior_knowledge_refs"], [{
+            "node_id": prior.node_id,
+            "version": prior.version,
+            "node_type": "obsidian_note_version",
+        }])
+        prior_edges = [
+            edge for edge in self.memory.neighbors(result_node.node_id)
+            if edge.relation == "USES_PRIOR_KNOWLEDGE"
+        ]
+        self.assertEqual(len(prior_edges), 1)
+        self.assertEqual(prior_edges[0].target_id, prior.node_id)
+        self.assertEqual(prior_edges[0].properties["context_version"], prior.version)
+        self.assertEqual(self.memory.verify_event_chain(), ())
+
     def test_backlinks_and_directional_breadth_first_traversal(self):
         self.memory.append_node("note-a", "note", {"title": "A"})
         self.memory.append_node("note-b", "note", {"title": "B"})
