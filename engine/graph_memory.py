@@ -516,7 +516,8 @@ class GraphMemory:
 
     def validate_knowledge(self, *, persist: bool = True,
                           max_source_age_days: int = 3650,
-                          as_of: str | None = None) -> dict[str, Any]:
+                          as_of: str | None = None,
+                          source_verifier: Any = None) -> dict[str, Any]:
         """Audit evidence provenance and recorded conflicts without claiming truth.
 
         A SUPPORTS edge is treated as a provider-authored evidence annotation,
@@ -527,6 +528,8 @@ class GraphMemory:
             raise TypeError("persist must be a boolean")
         if type(max_source_age_days) is not int or max_source_age_days < 0:
             raise ValueError("max_source_age_days must be a non-negative integer")
+        if source_verifier is not None and not callable(getattr(source_verifier, "verify", None)):
+            raise TypeError("source_verifier must provide a verify(source_dict) method")
         if as_of is None:
             reference_time = datetime.now(timezone.utc)
         else:
@@ -649,8 +652,20 @@ class GraphMemory:
                     and type(source_type) is str and bool(source_type.strip())
                     and type(peer_reviewed) is bool
                 )
+                registry_verification = {"status": "not_requested"}
+                if source_verifier is not None:
+                    try:
+                        registry_verification = source_verifier.verify(dict(content))
+                        if type(registry_verification) is not dict:
+                            registry_verification = {"status": "invalid_verifier_response"}
+                    except Exception as exc:
+                        registry_verification = {
+                            "status": "verifier_error",
+                            "error_type": type(exc).__name__,
+                        }
                 source_reports.append({
                     "source_id": node.node_id,
+                    "registry_verification": registry_verification,
                     "version": node.version,
                     "status": "invalid_metadata" if issues else "metadata_well_formed",
                     "issues": issues,
