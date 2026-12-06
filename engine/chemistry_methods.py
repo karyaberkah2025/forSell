@@ -120,14 +120,22 @@ def balance_reaction(payload: Any) -> dict[str, Any]:
     common_denominator = 1
     for value in vector:
         common_denominator = lcm(common_denominator, value.denominator)
+        if common_denominator.bit_length() > _MAX_RATIONAL_BITS:
+            raise ChemistryMethodError(
+                "stoichiometric common denominator exceeds the 13000-bit budget"
+            )
     integer_coefficients = [
         value.numerator * (common_denominator // value.denominator)
         for value in vector
     ]
+    if any(abs(value).bit_length() > _MAX_RATIONAL_BITS for value in integer_coefficients):
+        raise ChemistryMethodError("stoichiometric coefficient exceeds the 13000-bit budget")
     common_factor = 0
     for value in integer_coefficients:
         common_factor = gcd(common_factor, value)
     coefficients = [value // common_factor for value in integer_coefficients]
+    if any(value.bit_length() > _MAX_RATIONAL_BITS for value in coefficients):
+        raise ChemistryMethodError("reduced stoichiometric coefficient exceeds the 13000-bit budget")
 
     atom_totals = {}
     for element in elements:
@@ -142,6 +150,8 @@ def balance_reaction(payload: Any) -> dict[str, Any]:
         )
         if left_total != right_total:
             raise ChemistryMethodError("internal balance verification failed")
+        if max(abs(left_total).bit_length(), abs(right_total).bit_length()) > _MAX_RATIONAL_BITS:
+            raise ChemistryMethodError("balanced atom total exceeds the 13000-bit output budget")
         atom_totals[element] = {"reactants": left_total, "products": right_total}
 
     left_terms = [
