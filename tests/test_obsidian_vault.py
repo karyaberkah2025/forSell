@@ -17,7 +17,7 @@ class ObsidianVaultTests(unittest.TestCase):
         self.memory = GraphMemory(Path(self.temp.name) / "graph.sqlite3")
         (self.root / "A.md").write_text(
             '---\ntitle: "Alpha Note"\ntags:\n  - research\n  - agentic-ai\nstatus: active\n---\n'
-            '#alpha This links to [[B|Bee]] and embeds ![[C#Methods]].\n\n'
+            '#alpha This links to [[B|Bee]], embeds ![[C#Methods]], and references [[Missing]].\n\n'
             '```md\n[[Not A Link]] #not-a-tag\n```\n'
             '`[[Also Not A Link]]` #nested/topic\n',
             encoding="utf-8",
@@ -37,7 +37,8 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertEqual(set(note.tags), {"research", "agentic-ai", "alpha", "nested/topic"})
         self.assertEqual(
             [(link.target, link.subpath, link.alias, link.embed) for link in note.links],
-            [("B", None, "Bee", False), ("C", "#Methods", None, True)],
+            [("B", None, "Bee", False), ("C", "#Methods", None, True),
+             ("Missing", None, None, False)],
         )
 
     def test_inline_quoted_frontmatter_list_preserves_commas_and_spaces(self):
