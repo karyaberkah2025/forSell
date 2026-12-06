@@ -316,12 +316,12 @@ class ObsidianVault:
                 })
             for note in notes:
                 source_version = self._version_id(note.path, note.digest)
-                for link, target_path in self._resolved.get(note.path, ()):
+                for link_index, (link, target_path) in enumerate(self._resolved.get(note.path, ())):
                     target_id = self._note_id(target_path)
                     relation = "EMBEDS" if link.embed else "LINKS_TO"
                     edge_id = "obsidian-edge:" + _stable_id(
                         "edge", source_version + "\0" + target_id + "\0" +
-                        relation + "\0" + (link.subpath or "")
+                        relation + "\0" + (link.subpath or "") + "\0" + str(link_index)
                     )
                     self.memory.append_edge(edge_id, source_version, target_id, relation, {
                         "source_path": note.path, "target_path": target_path,
