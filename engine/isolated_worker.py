@@ -215,7 +215,6 @@ def _worker_main() -> int:
     import engine.exact_math  # noqa: F401
     import engine.pbe  # noqa: F401
     import engine.pbe_verifier  # noqa: F401
-    import engine.scientific_methods  # noqa: F401
     from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
 
     temporary_directory = os.environ.get("FORESELL_WORKER_TEMP")
