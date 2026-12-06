@@ -337,8 +337,17 @@ class _StructuredModelClient:
     def complete_json(self, task: str, payload: dict[str, Any]) -> dict[str, Any]:
         if type(payload) is not dict:
             raise TypeError("structured model task payload must be an object")
-        prompt = canonicalize_to_bytes(payload).decode("utf-8")
-        system = _task_instructions(task)
+        from engine.research_domains import (
+            domain_system_instructions,
+            research_domain_context,
+        )
+        domain_context = research_domain_context(
+            payload.get("question", ""),
+            payload.get("scope", ""),
+        )
+        enriched_payload = {**payload, "domain_context": domain_context}
+        prompt = canonicalize_to_bytes(enriched_payload).decode("utf-8")
+        system = _task_instructions(task) + " " + domain_system_instructions(domain_context)
         schema = _schema_for_task(task)
         raw = self._complete(system, prompt, schema)
         try:
