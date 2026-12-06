@@ -277,6 +277,7 @@ class HypothesisResearchEngine:
         max_experiments_per_iteration: int = 32,
         max_total_observations: int = 128,
         max_payload_bytes: int = 1_000_000,
+        literature_acquirer=None,
     ):
         if not isinstance(core, ResearchIntelligenceCore):
             raise TypeError("core must be a ResearchIntelligenceCore")
@@ -290,6 +291,9 @@ class HypothesisResearchEngine:
         self.max_experiments_per_iteration = max_experiments_per_iteration
         self.max_total_observations = max_total_observations
         self.max_payload_bytes = max_payload_bytes
+        if literature_acquirer is not None and not callable(getattr(literature_acquirer, "acquire", None)):
+            raise TypeError("literature_acquirer must implement acquire()")
+        self._literature_acquirer = literature_acquirer
 
     def run(
         self,
@@ -312,7 +316,25 @@ class HypothesisResearchEngine:
         store = self._core.artifact_store
         memory = self._core.graph_memory
         available_methods = self._core.experiment_methods()
-        knowledge_nodes = self._core.retrieve_knowledge(request.question, limit=12, max_depth=1)
+        literature_report = None
+        if self._literature_acquirer is not None:
+            try:
+                literature_report = self._literature_acquirer.acquire(
+                    request.question, artifact_store=store, graph_memory=memory,
+                )
+            except Exception as exc:
+                # Literature acquisition is best-effort: provider and computation failures
+                # remain explicit, while source-index outages do not erase existing knowledge.
+                literature_report = {
+                    "schema": "FORESELL-LITERATURE-ACQUISITION-ERROR-1",
+                    "query": request.question,
+                    "source_count": 0,
+                    "errors": [{
+                        "error_type": type(exc).__name__,
+                        "message": str(exc)[:1_000],
+                    }],
+                }
+        knowledge_nodes = self._core.retrieve_knowledge(request.question, limit=20, max_depth=1)
         context = tuple(self._core._knowledge_context_record(node) for node in knowledge_nodes)
         run_id = _digest(b"FORESELL-HYPOTHESIS-RUN-1", {
             "question": request.question,
@@ -626,6 +648,11 @@ class HypothesisResearchEngine:
             ],
             "observations": observations,
             "observation_count": len(observations),
+            "literature_acquisition": (
+                literature_report.to_dict()
+                if hasattr(literature_report, "to_dict")
+                else literature_report
+            ),
             "assessment_count": len(final_assessments),
             "critique_count": len(final_critiques),
             "assessments": [self._assessment_dict(item) for item in final_assessments],
@@ -645,6 +672,11 @@ class HypothesisResearchEngine:
         with memory.transaction():
             memory.append_node(run_node_id, "hypothesis_research_run", {
                 "artifact_id": artifact_id,
+                "literature_source_count": (
+                    len(literature_report.source_node_ids)
+                    if hasattr(literature_report, "source_node_ids")
+                    else 0
+                ),
                 "question": request.question,
                 "scope": request.scope,
                 "iteration_count": iteration_count,
