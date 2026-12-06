@@ -321,18 +321,38 @@ class ObsidianVault:
         with self.memory.transaction():
             for note in notes:
                 pointer_id = self._note_id(note.path)
-                version_id = self._version_id(note.path, note.digest)
+                resolved_items = self._resolved.get(note.path, ())
+                resolution_payload = [
+                    {"target": item.target, "subpath": item.subpath,
+                     "alias": item.alias, "embed": item.embed,
+                     "resolved_path": target_path}
+                    for item, target_path in resolved_items
+                ]
+                unresolved_items = [
+                    {"target": item.target, "subpath": item.subpath,
+                     "alias": item.alias, "embed": item.embed}
+                    for item in note.links
+                    if not any(item == resolved_link for resolved_link, _ in resolved_items)
+                ]
+                resolution_digest = hashlib.sha256(json.dumps(
+                    {"resolved": resolution_payload, "unresolved": unresolved_items},
+                    ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                ).encode("utf-8")).hexdigest()
+                version_id = self._version_id(note.path, note.digest + ":" + resolution_digest)
                 pointer_content = {
                     "path": note.path, "title": note.title, "digest": note.digest,
+                    "resolution_digest": resolution_digest,
                     "current_version_node_id": version_id, "deleted": False,
                     "tags": list(note.tags),
                 }
                 prior = known_paths.get(note.path)
-                if prior is None or prior.content.get("digest") != note.digest:
+                if (prior is None or prior.content.get("digest") != note.digest or
+                        prior.content.get("resolution_digest") != resolution_digest):
                     changed += 1
                 self.memory.append_node(pointer_id, "obsidian_note", pointer_content)
                 self.memory.append_node(version_id, "obsidian_note_version", {
                     "path": note.path, "title": note.title, "digest": note.digest,
+                    "resolution_digest": resolution_digest,
                     "frontmatter": note.frontmatter, "frontmatter_raw": note.frontmatter_raw,
                     "body": note.body, "tags": list(note.tags),
                     "links": [
@@ -340,9 +360,12 @@ class ObsidianVault:
                          "alias": item.alias, "embed": item.embed}
                         for item in note.links
                     ],
+                    "resolved_links": resolution_payload,
+                    "unresolved_links": unresolved_items,
                 })
             for note in notes:
-                source_version = self._version_id(note.path, note.digest)
+                pointer = self.memory.get_node(self._note_id(note.path))
+                source_version = pointer.content["current_version_node_id"]
                 for link_index, (link, target_path) in enumerate(self._resolved.get(note.path, ())):
                     target_id = self._note_id(target_path)
                     relation = "EMBEDS" if link.embed else "LINKS_TO"
