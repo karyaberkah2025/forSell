@@ -38,7 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     search.add_argument("query", nargs="+", help="Natural-language search terms")
     search.add_argument("--limit", type=int, default=10, choices=range(1, 101), help="Maximum ranked matches")
     search.add_argument("--depth", type=int, default=1, choices=range(0, 6), help="Graph expansion depth (0-5)")
-    commands.add_parser("validate", help="Audit source metadata, evidence provenance, and recorded conflicts")
+    validate = commands.add_parser("validate", help="Audit evidence, source provenance, recency and replication records")
+    validate.add_argument("--max-source-age-days", type=int, default=3650, help="Age threshold for publication recency")
+    validate.add_argument("--as-of", help="Timezone-aware ISO-8601 timestamp for deterministic audits")
     args = parser.parse_args(argv)
 
     with GraphMemory(args.graph_db) as memory:
@@ -70,7 +72,10 @@ def main(argv: list[str] | None = None) -> int:
             ], ensure_ascii=False, indent=2))
             return 0
         if args.command == "validate":
-            report = memory.validate_knowledge(persist=True)
+            report = memory.validate_knowledge(
+                persist=True, max_source_age_days=args.max_source_age_days,
+                as_of=args.as_of,
+            )
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 3 if (
                 report["summary"]["event_chain_error_count"]
