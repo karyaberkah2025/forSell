@@ -1,4 +1,4 @@
-"""FRONTIER Lane L Research Intelligence Core public API."""
+"""Research Core public API."""
 from engine.core import (
     ClaimDraft, EvidenceDraft, ExperimentDraft, ResearchDraft,
     ResearchExecution, ResearchExecutionError, ResearchIntelligenceCore,
@@ -16,9 +16,8 @@ from engine.verifier import VerificationReport, verify_research_result
 __all__ = [
     "Claim", "ClaimDraft", "EvidenceDraft", "EvidenceLink", "EvidenceRelation",
     "EvidenceGraph", "GraphEdge", "GraphMemory", "GraphNode", "Experiment",
-    "Example", "PBEEngine", "Program", "SynthesisResult", "ExperimentDraft", "ResearchBundle",
-    "ResearchDraft", "ResearchExecution", "ResearchExecutionError",
-    "ResearchIntelligenceCore", "ResearchRequest", "ResearchResult",
-    "ResearchStage", "SourceMaterial", "SourceSnapshot",
+    "ExperimentDraft", "ResearchBundle", "ResearchDraft", "ResearchExecution",
+    "ResearchExecutionError", "ResearchIntelligenceCore", "ResearchRequest",
+    "ResearchResult", "ResearchStage", "SourceMaterial", "SourceSnapshot",
     "VerificationReport", "stable_id", "verify_research_result",
 ]
