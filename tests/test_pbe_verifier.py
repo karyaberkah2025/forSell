@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from engine.pbe import Example, Expr, evaluate, verify_program
+from engine.pbe_verifier import reference_evaluate
+
+
+def field(name):
+    return Expr("field", value=(name,))
+
+
+def const(value):
+    return Expr("const", value=value)
+
+
+class PBEIndependentVerifierTests(unittest.TestCase):
+    def test_reference_interpreter_matches_search_interpreter_for_dsl_operators(self):
+        expressions = (
+            Expr("add", (field("n"), const(2))),
+            Expr("sub", (field("n"), const(2))),
+            Expr("mul", (field("n"), const(2))),
+            Expr("floordiv", (field("n"), const(2))),
+            Expr("mod", (field("n"), const(2))),
+            Expr("eq", (field("n"), const(2))),
+            Expr("lt", (field("n"), const(3))),
+            Expr("gt", (field("n"), const(1))),
+            Expr("and", (field("flag"), const(True))),
+            Expr("or", (field("flag"), const(False))),
+            Expr("not", (field("flag"),)),
+            Expr("if", (field("flag"), field("text"), const("fallback"))),
+            Expr("concat", (field("text"), const("!"))),
+            Expr("contains", (field("text"), const("bc"))),
+            Expr("starts_with", (field("text"), const("a"))),
+            Expr("len", (field("items"),)),
+            Expr("sum", (field("items"),)),
+            Expr("min", (field("items"),)),
+            Expr("max", (field("items"),)),
+            Expr("sorted", (field("items"),)),
+            Expr("reverse", (field("items"),)),
+            Expr("unique", (field("items"),)),
+            Expr("lower", (field("text"),)),
+            Expr("upper", (field("text"),)),
+            Expr("strip", (field("padded"),)),
+            Expr("abs", (field("negative"),)),
+            Expr("neg", (field("n"),)),
+        )
+        record = {
+            "n": 8, "flag": True, "text": "abc", "items": [3, 1, 3, 2],
+            "padded": "  text  ", "negative": -5,
+        }
+        for expression in expressions:
+            with self.subTest(op=expression.op):
+                self.assertEqual(
+                    reference_evaluate(expression, record),
+                    evaluate(expression, record),
+                )
+
+    def test_verifier_does_not_call_candidate_search_interpreter(self):
+        program = Expr("mul", (field("x"), const(3)))
+        examples = (Example({"x": 7}, 21), Example({"x": 9}, 27))
+        with patch("engine.pbe.evaluate", side_effect=AssertionError("search interpreter called")):
+            self.assertEqual(verify_program(program, examples), ())
+
+    def test_reference_verifier_rejects_malformed_ast_and_bad_arithmetic(self):
+        malformed = Expr("add", (const(1),))
+        division_by_zero = Expr("floordiv", (const(1), const(0)))
+        examples = (Example({}, 1),)
+        self.assertEqual(verify_program(malformed, examples), (0,))
+        self.assertEqual(verify_program(division_by_zero, examples), (0,))
+
+    def test_reference_conditional_is_lazy(self):
+        program = Expr("if", (
+            Expr("gt", (field("x"), const(0))),
+            const("valid"),
+            Expr("floordiv", (const(1), const(0))),
+        ))
+        self.assertEqual(reference_evaluate(program, {"x": 1}), "valid")
+
+
+if __name__ == "__main__":
+    unittest.main()
