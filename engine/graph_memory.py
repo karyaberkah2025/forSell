@@ -687,12 +687,18 @@ class GraphMemory:
             source_by_id = {item["source_id"]: item for item in source_reports}
             for claim_report in claim_reports:
                 related_sources = []
+                supporting_sources = []
+                contradicting_sources = []
                 for edge in evidence_by_claim.get(claim_report["claim_id"], []):
                     source = source_by_id.get(edge["target_id"])
                     if source is not None:
                         related_sources.append(source)
+                        if edge["relation"] == "SUPPORTS":
+                            supporting_sources.append(source)
+                        elif edge["relation"] == "CONTRADICTS":
+                            contradicting_sources.append(source)
                 fingerprints = {}
-                for source in related_sources:
+                for source in supporting_sources:
                     content = node_by_id[source["source_id"]].content
                     for field, prefix in (("doi", "doi:"), ("content_digest", "digest:"),
                                           ("independence_group", "group:")):
@@ -705,18 +711,21 @@ class GraphMemory:
                     source_id for members in fingerprints.values() if len(members) > 1
                     for source_id in members
                 })
-                claim_report["distinct_source_record_count"] = len({
+                claim_report["evidence_source_record_count"] = len({
                     item["source_id"] for item in related_sources
+                })
+                claim_report["distinct_supporting_source_record_count"] = len({
+                    item["source_id"] for item in supporting_sources
                 })
                 claim_report["possible_duplicate_source_ids"] = duplicate_ids
                 unique_dois = {
                     str(node_by_id[item["source_id"]].content.get("doi", "")).casefold().strip()
-                    for item in related_sources
+                    for item in supporting_sources
                     if node_by_id[item["source_id"]].content.get("doi")
                 }
                 publishers = {
                     str(node_by_id[item["source_id"]].content.get("publisher", "")).casefold().strip()
-                    for item in related_sources
+                    for item in supporting_sources
                     if node_by_id[item["source_id"]].content.get("publisher")
                 }
                 candidate_independence = (
@@ -726,7 +735,7 @@ class GraphMemory:
                     and all(
                         type(node_by_id[item["source_id"]].content.get("doi")) is str
                         and type(node_by_id[item["source_id"]].content.get("publisher")) is str
-                        for item in related_sources
+                        for item in supporting_sources
                     )
                 )
                 claim_report["source_independence_status"] = (
@@ -736,10 +745,16 @@ class GraphMemory:
                 )
                 claim_report["source_independence_authentication"] = "not_performed"
                 claim_report["source_recency"] = {
-                    "stale": sum(item["recency_status"] == "stale" for item in related_sources),
-                    "unknown": sum(item["recency_status"] == "unknown" for item in related_sources),
-                    "invalid": sum(item["recency_status"] == "invalid" for item in related_sources),
-                    "future_dated": sum(item["recency_status"] == "future_dated" for item in related_sources),
+                    "stale": sum(item["recency_status"] == "stale" for item in supporting_sources),
+                    "unknown": sum(item["recency_status"] == "unknown" for item in supporting_sources),
+                    "invalid": sum(item["recency_status"] == "invalid" for item in supporting_sources),
+                    "future_dated": sum(item["recency_status"] == "future_dated" for item in supporting_sources),
+                }
+                claim_report["contradicting_source_recency"] = {
+                    "stale": sum(item["recency_status"] == "stale" for item in contradicting_sources),
+                    "unknown": sum(item["recency_status"] == "unknown" for item in contradicting_sources),
+                    "invalid": sum(item["recency_status"] == "invalid" for item in contradicting_sources),
+                    "future_dated": sum(item["recency_status"] == "future_dated" for item in contradicting_sources),
                 }
 
             experiment_nodes = [node for node in nodes if node.node_type == "experiment"]
