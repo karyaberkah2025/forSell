@@ -522,10 +522,14 @@ class GraphMemory:
             if owns_transaction:
                 self._db.execute("BEGIN")
             try:
-                return self._verify_projection_snapshot()
-            finally:
+                result = self._verify_projection_snapshot()
+            except Exception:
                 if owns_transaction and self._db.in_transaction:
-                    self._db.execute("COMMIT")
+                    self._db.execute("ROLLBACK")
+                raise
+            if owns_transaction and self._db.in_transaction:
+                self._db.execute("COMMIT")
+            return result
 
     def _verify_projection_snapshot(self) -> tuple[str, ...]:
         errors: list[str] = []
