@@ -237,7 +237,7 @@ class GraphMemory:
 
     def neighbors(self, node_id: str, relation: str | None = None) -> tuple[GraphEdge, ...]:
         query = ("SELECT edge_id,source_id,target_id,relation,properties_json,created_at "
-                 "FROM graph_edges WHERE source_id=? OR target_id=?")
+                 "FROM graph_edges WHERE (source_id=? OR target_id=?)")
         args: tuple[Any, ...] = (node_id, node_id)
         if relation is not None:
             query += " AND relation=?"
