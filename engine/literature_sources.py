@@ -645,6 +645,8 @@ class LiteratureKnowledgeAcquirer:
                 "source_scope": (
                     "clinical_trial_registry_metadata"
                     if result.provider == "ClinicalTrials.gov"
+                    else "quran_search_results_not_tafsir_or_fatwa"
+                    if result.provider == "Quran Foundation"
                     else "metadata_and_abstract"
                 ),
             }
@@ -688,7 +690,10 @@ class LiteratureKnowledgeAcquirer:
                     "captured_at": result.captured_at,
                     "query": normalized_query,
                     "content_scope": (
-                        "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
+                        "Quran Foundation verse search result; Arabic text and matching text are "
+                        "stored as source metadata, not tafsir or religious ruling"
+                        if record.provider == "Quran Foundation"
+                        else "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
                         "registry metadata only"
                     ),
                 }
