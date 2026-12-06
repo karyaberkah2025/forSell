@@ -304,56 +304,54 @@ class GraphMemory:
     def persist_research_bundle(self, graph: Any, result: Any,
                                 experiments: tuple[Any, ...],
                                 verification: dict[str, Any]) -> None:
-        """Persist a structurally verified research bundle and its provenance graph."""
-        # A research bundle is one projection unit: readers must never observe a
-        # half-written result graph after a process crash or a failed edge insert.
+        """Persist a structurally verified research bundle atomically."""
+        # One transaction prevents readers from observing a partial projection.
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
             try:
-            for source in graph.sources.values():
-                self.append_node(source.source_id, "source", source.to_dict())
-            for claim in graph.claims.values():
-                self.append_node(claim.claim_id, "claim", claim.to_dict())
-            for link in graph.links.values():
-                self.append_edge(link.link_id, link.claim_id, link.source_id,
-                                 link.relation.value.upper(),
-                                 {"locator": link.locator, "rationale": link.rationale})
-            for experiment in experiments:
-                self.append_node(experiment.experiment_id, "experiment", experiment.to_dict())
-                for artifact_id in experiment.inputs:
-                    source = next((item for item in graph.sources.values()
-                                   if item.content_artifact_id == artifact_id), None)
-                    if source is not None:
-                        edge_id = hashlib.sha256(
-                            b"RESEARCH-GRAPH-EDGE-1\\0" +
-                            canonicalize_to_bytes([experiment.experiment_id, source.source_id, "USES_INPUT"])
-                        ).hexdigest()
-                        self.append_edge(edge_id, experiment.experiment_id, source.source_id,
-                                         "USES_INPUT", {"artifact_id": artifact_id})
-            result_content = result.to_dict()
-            result_content["verification"] = verification
-            result_content["verification_scope"] = "structural_and_artifact_integrity_only"
-            self.append_node(result.result_id, "research_result", result_content)
-            for claim_id in result.claim_ids:
-                edge_id = hashlib.sha256(
-                    b"RESEARCH-GRAPH-EDGE-1\\0" +
-                    canonicalize_to_bytes([result.result_id, claim_id, "CONTAINS_CLAIM"])
-                ).hexdigest()
-                self.append_edge(edge_id, result.result_id, claim_id, "CONTAINS_CLAIM")
-            for source_id in result.source_ids:
-                edge_id = hashlib.sha256(
-                    b"RESEARCH-GRAPH-EDGE-1\\0" +
-                    canonicalize_to_bytes([result.result_id, source_id, "USES_SOURCE"])
-                ).hexdigest()
-                self.append_edge(edge_id, result.result_id, source_id, "USES_SOURCE")
-            for experiment in experiments:
-                edge_id = hashlib.sha256(
-                    b"RESEARCH-GRAPH-EDGE-1\\0" +
-                    canonicalize_to_bytes([result.result_id, experiment.experiment_id, "INCLUDES_EXPERIMENT"])
-                ).hexdigest()
-                self.append_edge(edge_id, result.result_id, experiment.experiment_id,
-                                 "INCLUDES_EXPERIMENT")
-    
+                for source in graph.sources.values():
+                    self.append_node(source.source_id, "source", source.to_dict())
+                for claim in graph.claims.values():
+                    self.append_node(claim.claim_id, "claim", claim.to_dict())
+                for link in graph.links.values():
+                    self.append_edge(link.link_id, link.claim_id, link.source_id,
+                                     link.relation.value.upper(),
+                                     {"locator": link.locator, "rationale": link.rationale})
+                for experiment in experiments:
+                    self.append_node(experiment.experiment_id, "experiment", experiment.to_dict())
+                    for artifact_id in experiment.inputs:
+                        source = next((item for item in graph.sources.values()
+                                       if item.content_artifact_id == artifact_id), None)
+                        if source is not None:
+                            edge_id = hashlib.sha256(
+                                b"RESEARCH-GRAPH-EDGE-1\\0" +
+                                canonicalize_to_bytes([experiment.experiment_id, source.source_id, "USES_INPUT"])
+                            ).hexdigest()
+                            self.append_edge(edge_id, experiment.experiment_id, source.source_id,
+                                             "USES_INPUT", {"artifact_id": artifact_id})
+                result_content = result.to_dict()
+                result_content["verification"] = verification
+                result_content["verification_scope"] = "structural_and_artifact_integrity_only"
+                self.append_node(result.result_id, "research_result", result_content)
+                for claim_id in result.claim_ids:
+                    edge_id = hashlib.sha256(
+                        b"RESEARCH-GRAPH-EDGE-1\\0" +
+                        canonicalize_to_bytes([result.result_id, claim_id, "CONTAINS_CLAIM"])
+                    ).hexdigest()
+                    self.append_edge(edge_id, result.result_id, claim_id, "CONTAINS_CLAIM")
+                for source_id in result.source_ids:
+                    edge_id = hashlib.sha256(
+                        b"RESEARCH-GRAPH-EDGE-1\\0" +
+                        canonicalize_to_bytes([result.result_id, source_id, "USES_SOURCE"])
+                    ).hexdigest()
+                    self.append_edge(edge_id, result.result_id, source_id, "USES_SOURCE")
+                for experiment in experiments:
+                    edge_id = hashlib.sha256(
+                        b"RESEARCH-GRAPH-EDGE-1\\0" +
+                        canonicalize_to_bytes([result.result_id, experiment.experiment_id, "INCLUDES_EXPERIMENT"])
+                    ).hexdigest()
+                    self.append_edge(edge_id, result.result_id, experiment.experiment_id,
+                                     "INCLUDES_EXPERIMENT")
                 self._db.execute("COMMIT")
             except Exception:
                 if self._db.in_transaction:
