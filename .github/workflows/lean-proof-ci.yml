@@ -1,0 +1,45 @@
+name: Lean 4 Mathlib Kernel Proof CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "engine/exact_math.py"
+      - "engine/experiment_runner.py"
+      - "tests/test_exact_math.py"
+      - "formal/**"
+      - ".github/workflows/lean-proof-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "engine/exact_math.py"
+      - "engine/experiment_runner.py"
+      - "tests/test_exact_math.py"
+      - "formal/**"
+      - ".github/workflows/lean-proof-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lean-kernel-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+      - name: Install Lean 4 and build pinned Mathlib project
+        uses: leanprover/lean-action@v1.7.1
+        with:
+          auto-config: "false"
+          build: "true"
+          use-mathlib-cache: "true"
+          lake-package-directory: "formal"
+      - name: Require real Lean kernel proofs through Research Core
+        env:
+          FORESELL_REQUIRE_LEAN: "1"
+          FORESELL_LEAN_PROJECT_DIR: ${{ github.workspace }}/formal
+        run: python -m unittest discover -s tests -p "test_exact_math.py" -v
