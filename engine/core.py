@@ -53,6 +53,13 @@ class SourceMaterial:
     media_type: str
     captured_at: str
     content: str
+    publisher: str | None = None
+    authors: tuple[str, ...] = ()
+    published_at: str | None = None
+    doi: str | None = None
+    source_type: str | None = None
+    peer_reviewed: bool | None = None
+    independence_group: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -386,6 +393,15 @@ class ResearchIntelligenceCore:
                 "uri": source.uri,
                 "media_type": source.media_type,
                 "content": source.content,
+                "source_metadata": {
+                    "publisher": source.publisher,
+                    "authors": list(source.authors),
+                    "published_at": source.published_at,
+                    "doi": source.doi,
+                    "source_type": source.source_type,
+                    "peer_reviewed": source.peer_reviewed,
+                    "independence_group": source.independence_group,
+                },
             }
             canonical_content = canonicalize_to_bytes(payload)
             try:
@@ -402,6 +418,13 @@ class ResearchIntelligenceCore:
                 media_type=source.media_type,
                 content_digest=hashlib.sha256(canonical_content).hexdigest(),
                 content_artifact_id=artifact_id,
+                publisher=source.publisher,
+                authors=source.authors,
+                published_at=source.published_at,
+                doi=source.doi,
+                source_type=source.source_type,
+                peer_reviewed=source.peer_reviewed,
+                independence_group=source.independence_group,
             ))
         events.append(StageEvent(
             ResearchStage.SOURCES_PERSISTED,
@@ -555,6 +578,17 @@ class ResearchIntelligenceCore:
                 value = getattr(source, field_name)
                 if type(value) is not str or not value.strip():
                     raise ValueError(f"source {index}.{field_name} must be non-empty")
+        for index, source in enumerate(draft.sources):
+            if type(source.authors) is not tuple or any(
+                    type(author) is not str or not author.strip() for author in source.authors):
+                raise ValueError(f"source {index}.authors must be a tuple of non-empty strings")
+            for field_name in ("publisher", "published_at", "doi", "source_type",
+                               "independence_group"):
+                value = getattr(source, field_name)
+                if value is not None and (type(value) is not str or not value.strip()):
+                    raise ValueError(f"source {index}.{field_name} must be a non-empty string or None")
+            if source.peer_reviewed is not None and type(source.peer_reviewed) is not bool:
+                raise ValueError(f"source {index}.peer_reviewed must be boolean or None")
         for index, claim in enumerate(draft.claims):
             if not claim.statement.strip():
                 raise ValueError(f"claim {index}.statement must be non-empty")
