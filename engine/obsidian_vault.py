@@ -277,7 +277,7 @@ class ObsidianVault:
     def sync(self) -> VaultSyncReport:
         notes = self.scan()
         current_paths = set(self._notes)
-        existing = self.memory.search_nodes('"kind":"obsidian_note"', node_type="obsidian_note", limit=500)
+        existing = self.memory.list_nodes(node_type="obsidian_note")
         known_paths = {
             node.content.get("path"): node
             for node in existing if isinstance(node.content.get("path"), str)
