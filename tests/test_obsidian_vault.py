@@ -221,7 +221,7 @@ class ObsidianVaultTests(unittest.TestCase):
         research_note = "research/" + related_id[:20] + ".md"
         self.vault._write_note(
             research_note,
-            '---\\ntitle: "Existing research"\\n---\\nA prior research result.\\n',
+            '---\ntitle: "Existing research"\n---\nA prior research result.\n',
         )
         self.vault.sync()
 
