@@ -86,7 +86,7 @@ class ObsidianVaultTests(unittest.TestCase):
         matches = self.vault.search_notes("destination note")
         self.assertEqual([item.content["path"] for item in matches], ["B.md"])
         (self.root / "B.md").write_text(
-            "# Beta\\n\\nRevised destination knowledge.\\n", encoding="utf-8"
+            "# Beta\n\nRevised destination knowledge.\n", encoding="utf-8"
         )
         self.vault.sync()
         self.assertEqual(self.vault.search_notes("destination note"), ())
@@ -126,7 +126,7 @@ class ObsidianVaultTests(unittest.TestCase):
             1,
         )
         (self.root / "B.md").write_text(
-            "# Beta\\n\\nRevised knowledge about enzymes.\\n", encoding="utf-8"
+            "# Beta\n\nRevised knowledge about enzymes.\n", encoding="utf-8"
         )
         self.vault.sync()
         current_version_id = self.memory.get_node(pointer_id).content["current_version_node_id"]
@@ -199,7 +199,7 @@ class ObsidianVaultTests(unittest.TestCase):
         self.vault.sync()
         (self.root / "B.md").unlink()
         self.vault.sync()
-        (self.root / "B.md").write_text("# Beta\\n\\nA destination note.\\n", encoding="utf-8")
+        (self.root / "B.md").write_text("# Beta\n\nA destination note.\n", encoding="utf-8")
         report = self.vault.sync()
         self.assertEqual(report.changed_versions, 2)
         self.assertFalse(self.memory.get_node(self.vault._note_id("B.md")).content["deleted"])
