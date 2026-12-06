@@ -334,7 +334,7 @@ class ResearchIntelligenceCore:
         self._validate_request(request)
         memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
         if memory is not None and not request.knowledge_context and re.search(
-                r"[^\\W_]", request.question, flags=re.UNICODE):
+                r"[^\W_]", request.question, flags=re.UNICODE):
             try:
                 prior_nodes = memory.retrieve_context(request.question, limit=6, max_depth=1)
             except ValueError:
