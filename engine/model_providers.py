@@ -82,7 +82,12 @@ _PLAN_SCHEMA = _object_schema(
                     "input_payload_json": {"type": "string"},
                     "parameters_json": {"type": "string"},
                     "hypothesis_ids": _string_array_schema(),
-                    "seed": {"type": ["integer", "null"]},
+                    "seed": {
+                        "anyOf": [
+                            {"type": "integer"},
+                            {"type": "null"},
+                        ]
+                    },
                     "rationale": {"type": "string"},
                 },
                 (
@@ -417,7 +422,7 @@ class AnthropicMessagesClient(_StructuredModelClient):
         model: str,
         max_output_tokens: int = 4_000,
         timeout_seconds: int = 60,
-        api_version: str = "2023-06-01",
+        api_version: str = "2026-10-21",
         opener=None,
     ):
         if type(api_key) is not str or not api_key.strip() or len(api_key) > 16_384:
