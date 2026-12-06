@@ -15,7 +15,7 @@ from pathlib import Path
 import sys
 from typing import Any
 
-from engine.artifact_store import ContentAddressedArtifactStore, parse_json_strict
+from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes, parse_json_strict
 from engine.experiment_runner import (
     ArtifactReference,
     ExperimentRequest,
@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise ValueError("an experiment spec file is required unless --list-methods is used")
             raw = load_spec(args.spec)
             references = tuple(
-                ArtifactReference("experiment.input", store.put("experiment.input", item))
+                ArtifactReference("experiment.input", store.put("experiment.input", canonicalize_to_bytes(item)))
                 for item in raw["inputs"]
             )
             request = ExperimentRequest(

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engine.artifact_store import ContentAddressedArtifactStore
+from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes
 from engine.experiment_runner import (
     ArtifactReference,
     ExperimentRequest,
@@ -29,7 +29,7 @@ class ExperimentRunnerTests(unittest.TestCase):
 
     def request(self, method, payload, *, parameters=None, seed=None, memory=None,
                 claim_ids=(), replication_of=None):
-        artifact_id = self.store.put("experiment.input", payload)
+        artifact_id = self.store.put("experiment.input", canonicalize_to_bytes(payload))
         request = ExperimentRequest(
             name="test computation",
             method=method,
@@ -167,7 +167,7 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(execution.result["independent_reference_failures"], [])
 
     def test_bad_input_is_recorded_and_artifact_integrity_is_enforced(self):
-        artifact_id = self.store.put("experiment.input", {"values": [True, 1]})
+        artifact_id = self.store.put("experiment.input", canonicalize_to_bytes({"values": [True, 1]}))
         reference = ArtifactReference("experiment.input", artifact_id)
         execution = self.runner.run(ExperimentRequest(
             name="invalid data",
@@ -201,8 +201,8 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(graph.verify_projection(), ())
 
     def test_single_input_methods_reject_silently_ignored_extra_artifacts(self):
-        first = self.store.put("experiment.input", {"values": [1, 2, 3]})
-        second = self.store.put("experiment.input", {"values": [4, 5, 6]})
+        first = self.store.put("experiment.input", canonicalize_to_bytes({"values": [1, 2, 3]}))
+        second = self.store.put("experiment.input", canonicalize_to_bytes({"values": [4, 5, 6]}))
         request = ExperimentRequest(
             name="reject extra input",
             method="statistics.descriptive.v1",
@@ -299,7 +299,7 @@ class ExperimentRunnerTests(unittest.TestCase):
         from engine.core import ResearchIntelligenceCore
 
         core = ResearchIntelligenceCore(self.store)
-        artifact_id = self.store.put("experiment.input", {"values": [10, 20, 30]})
+        artifact_id = self.store.put("experiment.input", canonicalize_to_bytes({"values": [10, 20, 30]}))
         request = ExperimentRequest(
             name="Research Core delegated compute",
             method="statistics.descriptive.v1",
