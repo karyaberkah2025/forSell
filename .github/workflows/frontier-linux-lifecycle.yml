@@ -33,6 +33,34 @@ jobs:
           sudo apparmor_parser -r -W policy/frontier-ci-userns.apparmor
           sudo apparmor_parser -Q -W policy/frontier-ci-userns.apparmor
           sudo grep -F "frontier-ci-bwrap (enforce)" /sys/kernel/security/apparmor/profiles
+      - name: Anchor Bubblewrap to the authenticated APT package bytes
+        run: |
+          set -euo pipefail
+          package_version="$(dpkg-query -W -f='${Version}' bubblewrap)"
+          package_arch="$(dpkg-query -W -f='${Architecture}' bubblewrap)"
+          anchor_dir="$(mktemp -d)"
+          trap 'rm -rf "$anchor_dir"' EXIT
+          (
+            cd "$anchor_dir"
+            apt-get download "bubblewrap=$package_version"
+          )
+          deb="$(find "$anchor_dir" -maxdepth 1 -type f -name 'bubblewrap_*.deb' -print -quit)"
+          test -n "$deb"
+          dpkg-deb -x "$deb" "$anchor_dir/extracted"
+          anchor_binary="$anchor_dir/extracted/usr/bin/bwrap"
+          test -f "$anchor_binary"
+          cmp -s "$anchor_binary" /usr/bin/bwrap
+          sha256="$(sha256sum "$anchor_binary" | cut -d' ' -f1)"
+          read -r device inode < <(stat -c '%d %i' /usr/bin/bwrap)
+          printf 'FRONTIER_BWRAP_PATH=/usr/bin/bwrap\\n' >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_SHA256=%s\\n' "$sha256" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ST_DEV=%s\\n' "$device" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ST_INO=%s\\n' "$inode" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE=bubblewrap\\n' >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE_VERSION=%s\\n' "$package_version" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE_ARCH=%s\\n' "$package_arch" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ANCHOR_METHOD=apt-signed-index-extracted-deb-sha256-v1\\n' >> "$GITHUB_ENV"
+          printf 'BWRAP_ANCHOR_PASS package=%s version=%s arch=%s sha256=%s\\n' "$package_version" "$package_arch" "$sha256"
       - name: Provision a real delegated cgroup v2 parent for enforcement tests
         run: |
           set -euo pipefail
@@ -110,7 +138,13 @@ jobs:
           sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
           python -m pytest -q -rs tests/test_lifecycle_resource_enforcement.py
       - name: Build and probe the native clone3 launcher
-        run: python -m pytest -q tests/test_clone3_native_build.py
+        run: |
+          python -m pytest -q tests/test_clone3_native_build.py
+          python ci/build_clone3_launcher.py
+      - name: Run root-required TCB ownership adversarial test
+        run: |
+          python_bin="$(command -v python)"
+          sudo "$python_bin" -m pytest -q -rs tests/test_tcb_runtime_probe_cleanup.py
       - name: Run Lane P contracts and failure-path tests
         run: |
           sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
@@ -141,7 +175,6 @@ jobs:
             tests/test_lifecycle_primitive.py \
             tests/test_sandbox_cleanup.py \
             tests/test_systemd_tcb_startup_recovery.py \
-            tests/test_tcb_runtime_probe_cleanup.py
       - name: Stop delegated cgroup v2 test service
         if: always()
         run: |
