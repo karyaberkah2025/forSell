@@ -102,7 +102,7 @@ class GraphMemoryTests(unittest.TestCase):
 
         artifact_path = Path(self.temp.name) / "artifacts"
         with ContentAddressedArtifactStore(artifact_path) as store:
-            execution = ResearchIntelligenceCore(store, self.memory).run(
+            execution = ResearchIntelligenceCore(store, self.memory, vault).run(
                 ResearchRequest("What result?", "One source", "test", "2026-12-06T00:00:00Z"),
                 Provider(),
             )
@@ -121,12 +121,21 @@ class GraphMemoryTests(unittest.TestCase):
         )
         from engine.artifact_store import ContentAddressedArtifactStore
         from engine.domain import EvidenceRelation
+        from engine.obsidian_vault import ObsidianVault
 
         prior = self.memory.append_node("prior-note-version", "obsidian_note_version", {
             "path": "literature/prior.md",
             "title": "Graph Memory prior note",
             "body": "Graph memory stores prior knowledge for research retrieval.",
         })
+        vault_root = Path(self.temp.name) / "knowledge-vault"
+        (vault_root / "literature").mkdir(parents=True)
+        (vault_root / "literature" / "prior.md").write_text(
+            "# Graph Memory prior note\\n\\n"
+            "Graph memory stores prior knowledge for research retrieval.\\n",
+            encoding="utf-8",
+        )
+        vault = ObsidianVault(vault_root, self.memory)
         captured = {}
 
         class Provider:
@@ -172,6 +181,12 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(len(prior_edges), 1)
         self.assertEqual(prior_edges[0].target_id, prior.node_id)
         self.assertEqual(prior_edges[0].properties["context_version"], prior.version)
+        result_note = vault_root / "research" / (execution.bundle.result.result_id[:20] + ".md")
+        self.assertIn("[[literature/prior]]", result_note.read_text(encoding="utf-8"))
+        self.assertEqual(
+            [path for path, _ in vault.backlinks("literature/prior.md")],
+            ["research/" + execution.bundle.result.result_id[:20] + ".md"],
+        )
         self.assertEqual(self.memory.verify_event_chain(), ())
 
     def test_backlinks_and_directional_breadth_first_traversal(self):
