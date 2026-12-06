@@ -703,17 +703,27 @@ class GraphMemory:
                         elif edge["relation"] == "CONTRADICTS":
                             contradicting_sources.append(source)
                 fingerprints = {}
+                declared_origin_groups = {}
                 for source in supporting_sources:
                     content = node_by_id[source["source_id"]].content
                     for field, prefix in (("doi", "doi:"), ("content_digest", "digest:"),
-                                          ("text_digest", "text:"), ("independence_group", "group:")):
+                                          ("text_digest", "text:")):
                         value = content.get(field)
                         if type(value) is str and value.strip():
                             fingerprints.setdefault(prefix + value.casefold().strip(), set()).add(
                                 source["source_id"]
                             )
+                    group = content.get("independence_group")
+                    if type(group) is str and group.strip():
+                        declared_origin_groups.setdefault(group.casefold().strip(), set()).add(
+                            source["source_id"]
+                        )
                 duplicate_ids = sorted({
                     source_id for members in fingerprints.values() if len(members) > 1
+                    for source_id in members
+                })
+                shared_origin_group_ids = sorted({
+                    source_id for members in declared_origin_groups.values() if len(members) > 1
                     for source_id in members
                 })
                 claim_report["evidence_source_record_count"] = len({
@@ -723,6 +733,7 @@ class GraphMemory:
                     item["source_id"] for item in supporting_sources
                 })
                 claim_report["possible_duplicate_source_ids"] = duplicate_ids
+                claim_report["shared_independence_group_source_ids"] = shared_origin_group_ids
                 unique_dois = {
                     str(node_by_id[item["source_id"]].content.get("doi", "")).casefold().strip()
                     for item in supporting_sources
@@ -745,6 +756,7 @@ class GraphMemory:
                 )
                 claim_report["source_independence_status"] = (
                     "possible_duplicate_sources_detected" if duplicate_ids
+                    else "shared_research_origin_declared" if shared_origin_group_ids
                     else "candidate_independent_sources_not_authenticated"
                     if candidate_independence else "independence_not_established"
                 )
