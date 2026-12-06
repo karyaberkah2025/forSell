@@ -105,6 +105,8 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         artifact = self.store.get("research.agent_run", result.artifact_id)
         self.assertEqual(artifact["schema"], "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1")
         self.assertEqual(artifact["observation_count"], 1)
+        self.assertEqual(artifact["assessment_count"], 1)
+        self.assertEqual(artifact["critique_count"], 1)
         self.assertEqual(artifact["empirical_validation"], "not_performed")
         self.assertEqual(len(self.core.graph_memory.list_nodes("research_hypothesis")), 1)
         self.assertEqual(
