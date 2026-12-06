@@ -301,8 +301,8 @@ class HypothesisResearchEngine:
             if not callable(getattr(provider, method_name, None)):
                 raise TypeError("provider is missing required method: " + method_name)
 
-        store = self._core._store
-        memory = self._core._graph_memory
+        store = self._core.artifact_store
+        memory = self._core.graph_memory
         available_methods = self._core.experiment_methods()
         knowledge_nodes = self._core.retrieve_knowledge(request.question, limit=12, max_depth=1)
         context = tuple(self._core._knowledge_context_record(node) for node in knowledge_nodes)
@@ -323,6 +323,17 @@ class HypothesisResearchEngine:
             ) from exc
         if not current_drafts:
             raise HypothesisResearchError("provider returned no falsifiable hypotheses")
+
+        run_node_id = "research-run:" + run_id
+        with memory.transaction():
+            memory.append_node(run_node_id, "hypothesis_research_run", {
+                "run_id": run_id,
+                "question": request.question,
+                "scope": request.scope,
+                "created_at": request.created_at,
+                "status": "running",
+                "evidence_level": "computational",
+            })
 
         hypotheses: dict[str, dict[str, Any]] = {}
         for draft in current_drafts:
@@ -604,7 +615,6 @@ class HypothesisResearchEngine:
             ],
         }
         artifact_id = store.put("research.agent_run", canonicalize_to_bytes(summary))
-        run_node_id = "research-run:" + run_id
         with memory.transaction():
             memory.append_node(run_node_id, "hypothesis_research_run", {
                 "artifact_id": artifact_id,
