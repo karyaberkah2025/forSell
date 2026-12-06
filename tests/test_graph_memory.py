@@ -541,5 +541,71 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertIn("independent_inputs_not_established", replica["issues"])
 
 
+    def test_distinct_dois_and_publishers_are_only_candidate_independence(self):
+        for source_id, doi, publisher in (
+            ("independent-a", "10.1000/a", "Publisher A"),
+            ("independent-b", "10.2000/b", "Publisher B"),
+        ):
+            self.memory.append_node(source_id, "source", {
+                "uri": "https://example.org/" + source_id,
+                "content_digest": ("a" if source_id.endswith("a") else "b") * 64,
+                "content_artifact_id": ("c" if source_id.endswith("a") else "d") * 64,
+                "doi": doi, "publisher": publisher,
+            })
+        self.memory.append_node("independent-claim", "claim", {"statement": "Test claim"})
+        for suffix in ("a", "b"):
+            self.memory.append_edge("independent-edge-" + suffix, "independent-claim",
+                                    "independent-" + suffix, "SUPPORTS", {
+                                        "locator": "p. 1", "rationale": "Recorded evidence.",
+                                    })
+        report = self.memory.validate_knowledge(persist=False)
+        claim = next(item for item in report["claims"]
+                     if item["claim_id"] == "independent-claim")
+        self.assertEqual(
+            claim["source_independence_status"],
+            "candidate_independent_sources_not_authenticated",
+        )
+        self.assertEqual(claim["source_independence_authentication"], "not_performed")
+
+    def test_source_snapshot_metadata_is_persisted_from_provider(self):
+        from engine.core import (
+            ClaimDraft, EvidenceDraft, ResearchDraft, ResearchIntelligenceCore,
+            ResearchRequest, SourceMaterial,
+        )
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.domain import EvidenceRelation
+
+        class Provider:
+            def research(self, request):
+                return ResearchDraft(
+                    title="Metadata provenance", summary="Capture source metadata.",
+                    sources=(SourceMaterial(
+                        "https://journal.example/article", "text/html",
+                        "2026-12-06T00:00:00Z", "A result.",
+                        publisher="Journal Example", authors=("A. Researcher",),
+                        published_at="2026-01-01T00:00:00Z",
+                        doi="10.1234/example", source_type="journal_article",
+                        peer_reviewed=True,
+                    ),),
+                    claims=(ClaimDraft("The article reports a result.", (
+                        EvidenceDraft(0, EvidenceRelation.SUPPORTS, "p. 1",
+                                      "The article explicitly reports the result."),
+                    )),),
+                )
+
+        with ContentAddressedArtifactStore(Path(self.temp.name) / "metadata-artifacts") as store:
+            execution = ResearchIntelligenceCore(store, self.memory).run(
+                ResearchRequest("What does the article report?", "Metadata test", "test",
+                                "2026-12-06T00:00:00Z"),
+                Provider(),
+            )
+        source_node = self.memory.get_node(execution.bundle.graph.sources[next(
+            iter(execution.bundle.graph.sources)
+        )].source_id)
+        self.assertEqual(source_node.content["publisher"], "Journal Example")
+        self.assertEqual(source_node.content["doi"], "10.1234/example")
+        self.assertEqual(source_node.content["authors"], ["A. Researcher"])
+
+
 if __name__ == "__main__":
     unittest.main()
