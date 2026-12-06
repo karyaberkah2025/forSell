@@ -26,7 +26,7 @@ python3 scripts/verify_source_pins.py
 
 # Compile before changing host accounts, services, or installed files.
 if command -v cargo >/dev/null 2>&1; then
-  cargo build --release --manifest-path "$ROOT/api/Cargo.toml"
+  cargo build --locked --release --manifest-path "$ROOT/api/Cargo.toml"
 elif [ -n "${SUDO_USER:-}" ]; then
   operator_home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
   operator_cargo="$operator_home/.cargo/bin/cargo"
@@ -34,7 +34,7 @@ elif [ -n "${SUDO_USER:-}" ]; then
   sudo -u "$SUDO_USER" env \
     HOME="$operator_home" \
     PATH="$operator_home/.cargo/bin:/usr/local/bin:/usr/bin:/bin" \
-    "$operator_cargo" build --release --manifest-path "$ROOT/api/Cargo.toml"
+    "$operator_cargo" build --locked --release --manifest-path "$ROOT/api/Cargo.toml"
 else
   fail "cargo is required to build api/Cargo.toml"
 fi
