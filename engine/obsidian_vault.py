@@ -547,10 +547,14 @@ class ObsidianVault:
         related_research_result_id: str | None = None,
     ) -> str:
         """Publish a PBE execution record as an Obsidian Markdown note."""
-        if type(name) is not str or not name.strip():
-            raise VaultError("synthesis name must be non-empty")
+        if type(name) is not str or not name.strip() or len(name) > 512:
+            raise VaultError("synthesis name must be non-empty and at most 512 characters")
         if type(artifact_id) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact_id) is None:
             raise VaultError("synthesis artifact ID must be a SHA-256 digest")
+        if related_research_result_id is not None and (
+                type(related_research_result_id) is not str or
+                re.fullmatch(r"[0-9a-f]{64}", related_research_result_id) is None):
+            raise VaultError("related research result ID must be a SHA-256 digest")
         verified = bool(getattr(result, "verified", False))
         status = "verified" if verified else "unverified"
         relative = "synthesis/" + artifact_id[:20] + ".md"
