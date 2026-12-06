@@ -142,6 +142,66 @@ class GraphMemoryTests(unittest.TestCase):
             ["note-c", "note-b", "note-a"],
         )
 
+    def test_ranked_full_text_search_requires_all_terms_and_filters_type(self):
+        self.memory.append_node(
+            "claim-alpha", "claim",
+            {"statement": "Neural retrieval improves scientific knowledge discovery"},
+        )
+        self.memory.append_node(
+            "claim-beta", "claim",
+            {"statement": "Neural retrieval for image compression"},
+        )
+        self.memory.append_node(
+            "source-alpha", "source",
+            {"title": "Scientific knowledge discovery survey"},
+        )
+        matches = self.memory.search_nodes("scientific knowledge", limit=10)
+        self.assertEqual([node.node_id for node in matches], ["claim-alpha", "source-alpha"])
+        self.assertEqual(
+            [node.node_id for node in self.memory.search_nodes(
+                "neural retrieval", node_type="claim"
+            )],
+            ["claim-alpha", "claim-beta"],
+        )
+
+    def test_search_projection_tracks_latest_version_without_erasing_history(self):
+        self.memory.append_node("versioned-note", "note", {"body": "obsolete catalyst hypothesis"})
+        self.memory.append_node("versioned-note", "note", {"body": "corrected enzyme hypothesis"})
+        self.assertEqual(self.memory.search_nodes("obsolete catalyst"), ())
+        latest = self.memory.search_nodes("corrected enzyme")
+        self.assertEqual([(node.node_id, node.version) for node in latest], [("versioned-note", 2)])
+        self.assertEqual(len(self.memory.history("versioned-note")), 2)
+
+    def test_retrieval_expands_search_hits_to_persisted_provenance_context_after_restart(self):
+        database = Path(self.temp.name) / "knowledge-reopen.sqlite3"
+        self.memory.close()
+        with GraphMemory(database) as memory:
+            memory.append_node("paper-1", "source", {
+                "title": "Graph retrieval in scientific memory",
+                "uri": "https://example.org/paper",
+            })
+            memory.append_node("claim-1", "claim", {
+                "statement": "Graph retrieval improves scientific memory navigation",
+            })
+            memory.append_node("result-1", "research_result", {
+                "summary": "A bounded result about graph retrieval",
+            })
+            memory.append_edge("claim-paper", "claim-1", "paper-1", "SUPPORTED_BY")
+            memory.append_edge("result-claim", "result-1", "claim-1", "CONTAINS_CLAIM")
+        with GraphMemory(database) as reopened:
+            context = reopened.retrieve_context("scientific memory", limit=5, max_depth=2)
+            ids = {node.node_id for node in context}
+            self.assertTrue({"paper-1", "claim-1"}.issubset(ids))
+            self.assertEqual(reopened.verify_event_chain(), ())
+
+    def test_search_falls_back_when_fts5_is_unavailable(self):
+        self.memory.append_node("fallback-node", "note", {"body": "portable search fallback"})
+        self.memory._fts_available = False
+        self.assertEqual(
+            [node.node_id for node in self.memory.search_nodes("portable search")],
+            ["fallback-node"],
+        )
+
     def test_event_chain_detects_payload_tampering_after_trigger_bypass(self):
         self.memory.append_node("tamper-node", "claim", {"statement": "original"})
         self.memory._db.execute("DROP TRIGGER graph_events_no_update")
