@@ -580,8 +580,27 @@ class GraphMemoryTests(unittest.TestCase):
                        if item["experiment_id"] == "experiment-replica")
         self.assertEqual(replica["status"], "incomplete_replication_record")
         self.assertIn("protocol_mismatch", replica["issues"])
+        self.assertIn("replica_protocol_digest_invalid", replica["issues"])
         self.assertIn("independent_inputs_not_established", replica["issues"])
 
+
+    def test_replication_audit_handles_malformed_reference_and_protocol_metadata(self):
+        self.memory.append_node("malformed-replication", "experiment", {
+            "replication_of": [],
+            "protocol": "claimed protocol",
+            "protocol_digest": "0" * 64,
+            "claim_ids": 7,
+            "environment": "lab",
+            "completed_at": "2026-12-01T00:00:00Z",
+            "outcome": {"metric": "yield", "value": 1, "unit": "unit"},
+        })
+        report = self.memory.validate_knowledge(persist=False)
+        item = next(
+            result for result in report["experiments"]
+            if result["experiment_id"] == "malformed-replication"
+        )
+        self.assertEqual(item["status"], "incomplete_replication_record")
+        self.assertIn("invalid_original_experiment_reference", item["issues"])
 
     def test_distinct_dois_and_publishers_are_only_candidate_independence(self):
         for source_id, doi, publisher in (
