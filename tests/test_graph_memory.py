@@ -636,5 +636,29 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(replica["scientific_replication_conclusion"], "not_determined")
 
 
+    def test_contradicting_source_does_not_count_as_independent_corroboration(self):
+        self.memory.append_node("support-source", "source", {
+            "uri": "https://a.example/paper", "content_digest": "a" * 64,
+            "content_artifact_id": "b" * 64, "doi": "10.1000/a", "publisher": "Press A",
+        })
+        self.memory.append_node("contradict-source", "source", {
+            "uri": "https://b.example/paper", "content_digest": "c" * 64,
+            "content_artifact_id": "d" * 64, "doi": "10.2000/b", "publisher": "Press B",
+        })
+        self.memory.append_node("mixed-claim", "claim", {"statement": "A disputed claim"})
+        self.memory.append_edge("mixed-support", "mixed-claim", "support-source", "SUPPORTS", {
+            "locator": "p. 1", "rationale": "Supports claim.",
+        })
+        self.memory.append_edge("mixed-contradict", "mixed-claim", "contradict-source",
+                                "CONTRADICTS", {
+                                    "locator": "p. 4", "rationale": "Contradicts claim.",
+                                })
+        report = self.memory.validate_knowledge(persist=False)
+        claim = next(item for item in report["claims"] if item["claim_id"] == "mixed-claim")
+        self.assertEqual(claim["evidence_source_record_count"], 2)
+        self.assertEqual(claim["distinct_supporting_source_record_count"], 1)
+        self.assertEqual(claim["source_independence_status"], "independence_not_established")
+
+
 if __name__ == "__main__":
     unittest.main()
