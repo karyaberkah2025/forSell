@@ -80,11 +80,20 @@ def main(argv: list[str] | None = None) -> int:
                 source_verifier=CrossrefDOIVerifier() if args.verify_doi else None,
             )
             print(json.dumps(report, ensure_ascii=False, indent=2))
+            registry_failures = {
+                "invalid_doi_format", "doi_not_registered", "registry_doi_mismatch",
+                "publisher_mismatch",
+            }
+            has_registry_failure = any(
+                source.get("registry_verification", {}).get("status") in registry_failures
+                for source in report["sources"]
+            )
             return 3 if (
                 report["summary"]["event_chain_error_count"]
                 or report["summary"]["integrity_issue_count"]
                 or report["summary"]["invalid_provenance"]
                 or report["summary"]["invalid_sources"]
+                or has_registry_failure
             ) else 0
         if args.command == "search":
             query = " ".join(args.query)
