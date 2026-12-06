@@ -52,6 +52,7 @@ class SourceSnapshot:
     media_type: str
     content_digest: str
     content_artifact_id: str
+    text_digest: str | None = None
     publisher: str | None = None
     authors: tuple[str, ...] = ()
     published_at: str | None = None
@@ -67,6 +68,8 @@ class SourceSnapshot:
         _text(self.media_type, "media_type", max_length=255)
         _id(self.content_digest, "content_digest")
         _id(self.content_artifact_id, "content_artifact_id")
+        if self.text_digest is not None:
+            _id(self.text_digest, "text_digest")
         if self.publisher is not None:
             _text(self.publisher, "publisher", max_length=512)
         if type(self.authors) is not tuple:
@@ -84,25 +87,31 @@ class SourceSnapshot:
     @classmethod
     def create(cls, *, uri: str, captured_at: str, media_type: str,
                content_digest: str, content_artifact_id: str,
+               text_digest: str | None = None,
                publisher: str | None = None, authors: tuple[str, ...] = (),
                published_at: str | None = None, doi: str | None = None,
                source_type: str | None = None, peer_reviewed: bool | None = None,
                independence_group: str | None = None) -> "SourceSnapshot":
         body = {"uri": uri, "captured_at": captured_at, "media_type": media_type,
                 "content_digest": content_digest, "content_artifact_id": content_artifact_id,
-                "publisher": publisher, "authors": list(authors),
+                "text_digest": text_digest, "publisher": publisher, "authors": list(authors),
                 "published_at": published_at, "doi": doi, "source_type": source_type,
                 "peer_reviewed": peer_reviewed, "independence_group": independence_group}
-        return cls(stable_id("source-snapshot", body), uri, captured_at, media_type,
-                   content_digest, content_artifact_id, publisher, authors, published_at,
-                   doi, source_type, peer_reviewed, independence_group)
+        return cls(
+            source_id=stable_id("source-snapshot", body), uri=uri,
+            captured_at=captured_at, media_type=media_type,
+            content_digest=content_digest, content_artifact_id=content_artifact_id,
+            text_digest=text_digest, publisher=publisher, authors=authors,
+            published_at=published_at, doi=doi, source_type=source_type,
+            peer_reviewed=peer_reviewed, independence_group=independence_group,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {"source_id": self.source_id, "uri": self.uri,
                 "captured_at": self.captured_at, "media_type": self.media_type,
                 "content_digest": self.content_digest,
                 "content_artifact_id": self.content_artifact_id,
-                "publisher": self.publisher, "authors": list(self.authors),
+                "text_digest": self.text_digest, "publisher": self.publisher, "authors": list(self.authors),
                 "published_at": self.published_at, "doi": self.doi,
                 "source_type": self.source_type, "peer_reviewed": self.peer_reviewed,
                 "independence_group": self.independence_group}
