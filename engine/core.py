@@ -280,6 +280,8 @@ class ResearchIntelligenceCore:
                     result, verified=False,
                     reason="candidate fits training data; held-out validation required",
                 )
+            else:
+                result = replace(result, verified=True)
 
         program_data = _pbe_expr_dict(result.program) if result.program is not None else None
         payload = {
