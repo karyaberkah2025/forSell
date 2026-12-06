@@ -9,14 +9,16 @@ from engine.graph_memory import GraphMemory
 from engine.obsidian_vault import ObsidianVault
 
 
-def _bounded_excerpt(value, max_chars: int = 4000):
+def _bounded_excerpt(value, max_chars: int = 4000, depth: int = 0):
+    if depth >= 5:
+        return "[nested content omitted]"
     if type(value) is str:
         return value if len(value) <= max_chars else value[:max_chars] + " …[truncated]"
     if type(value) is dict:
-        return {key: _bounded_excerpt(item, max_chars)
+        return {key: _bounded_excerpt(item, max_chars, depth + 1)
                 for key, item in list(value.items())[:32]}
     if type(value) is list:
-        return [_bounded_excerpt(item, max_chars) for item in value[:32]]
+        return [_bounded_excerpt(item, max_chars, depth + 1) for item in value[:32]]
     if value is None or type(value) in (bool, int, float):
         return value
     return str(value)[:max_chars]
@@ -34,8 +36,8 @@ def main(argv: list[str] | None = None) -> int:
     backlinks.add_argument("note", help="Vault-relative Markdown path")
     search = commands.add_parser("search", help="Search stored knowledge and expand graph context")
     search.add_argument("query", nargs="+", help="Natural-language search terms")
-    search.add_argument("--limit", type=int, default=10, help="Maximum ranked matches")
-    search.add_argument("--depth", type=int, default=1, help="Graph expansion depth (0-5)")
+    search.add_argument("--limit", type=int, default=10, choices=range(1, 101), help="Maximum ranked matches")
+    search.add_argument("--depth", type=int, default=1, choices=range(0, 6), help="Graph expansion depth (0-5)")
     args = parser.parse_args(argv)
 
     with GraphMemory(args.graph_db) as memory:
