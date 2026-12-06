@@ -131,6 +131,11 @@ class ObsidianVaultTests(unittest.TestCase):
         self.vault.sync()
         current_version_id = self.memory.get_node(pointer_id).content["current_version_node_id"]
         self.assertNotEqual(old_version_id, current_version_id)
+        current_version = self.memory.get_node(current_version_id)
+        self.assertIn("Revised", current_version.content["body"])
+        self.assertTrue(self.memory.search_nodes(
+            "revised knowledge", node_type="obsidian_note_version"
+        ))
         self.assertEqual(
             self.memory.search_nodes("destination note", node_type="obsidian_note_version"),
             (),
