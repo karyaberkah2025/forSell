@@ -262,7 +262,10 @@ class ResearchIntelligenceCore:
         allowed = (
             "title", "statement", "summary", "body", "text", "path", "uri",
             "content_artifact_id", "digest", "tags", "verification_scope",
-            "reason", "rendered_program",
+            "reason", "rendered_program", "abstract", "authors", "journal",
+            "published_at", "doi", "provider", "record_id", "source_type",
+            "peer_reviewed", "captured_at", "query", "total_hits",
+            "source_artifact_id", "literature_search_id",
         )
         excerpt: dict[str, Any] = {}
         truncated = False
