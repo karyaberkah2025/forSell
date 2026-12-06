@@ -389,18 +389,21 @@ class GraphMemory:
                                row["created_at"]) for row in rows)
 
     def search_nodes(self, text: str, node_type: str | None = None,
-                     limit: int = 50) -> tuple[GraphNode, ...]:
+                     limit: int = 50, match_all: bool = True) -> tuple[GraphNode, ...]:
         """Search current node versions by all query terms, ranked with SQLite FTS5."""
         if type(text) is not str or not text.strip():
             raise ValueError("search text must be non-empty")
         if type(limit) is not int or not 1 <= limit <= 500:
             raise ValueError("limit must be in [1, 500]")
+        if type(match_all) is not bool:
+            raise TypeError("match_all must be a boolean")
         tokens = re.findall(r"[^\W_]+", text.casefold(), flags=re.UNICODE)
         if not tokens:
             raise ValueError("search text must contain at least one searchable term")
         with self._lock:
             if self._fts_available:
-                match_query = " AND ".join('"' + token.replace('"', '""') + '"' for token in tokens)
+                operator = " AND " if match_all else " OR "
+                match_query = operator.join('"' + token.replace('"', '""') + '"' for token in tokens)
                 query = (
                     "SELECT n.node_id,n.node_type,n.version,n.content_json,n.created_at "
                     "FROM graph_node_fts f JOIN graph_node_versions n "
@@ -414,14 +417,16 @@ class GraphMemory:
                 query += " ORDER BY bm25(graph_node_fts),n.node_id LIMIT ?"
                 args += (limit,)
             else:
+                operator = " AND " if match_all else " OR "
+                predicates = [ "CAST(n.content_json AS TEXT) LIKE ?" for _ in tokens ]
                 query = (
                     "SELECT n.node_id,n.node_type,n.version,n.content_json,n.created_at "
                     "FROM graph_node_versions n JOIN (SELECT node_id,MAX(version) v "
                     "FROM graph_node_versions GROUP BY node_id) latest "
                     "ON n.node_id=latest.node_id AND n.version=latest.v "
-                    "WHERE CAST(n.content_json AS TEXT) LIKE ?"
+                    "WHERE " + operator.join(predicates)
                 )
-                args = (f"%{text}%",)
+                args = tuple(f"%{token}%" for token in tokens)
                 if node_type is not None:
                     query += " AND n.node_type=?"
                     args += (node_type,)
@@ -440,7 +445,21 @@ class GraphMemory:
             raise ValueError("limit must be in [1, 100]")
         if type(max_depth) is not int or not 0 <= max_depth <= 5:
             raise ValueError("max_depth must be in [0, 5]")
-        matches = self.search_nodes(text, limit=limit)
+        stop_words = {
+            "a", "an", "and", "are", "as", "at", "be", "by", "can", "could",
+            "did", "do", "does", "for", "from", "how", "in", "into", "is",
+            "it", "of", "on", "or", "the", "to", "was", "were", "what",
+            "when", "where", "which", "who", "why", "with",
+        }
+        retrieval_terms = [
+            token for token in re.findall(r"[^\\W_]+", text.casefold(), flags=re.UNICODE)
+            if token not in stop_words
+        ]
+        if not retrieval_terms:
+            retrieval_terms = re.findall(r"[^\\W_]+", text.casefold(), flags=re.UNICODE)
+        matches = self.search_nodes(
+            " ".join(retrieval_terms), limit=limit, match_all=False
+        )
         ordered: list[GraphNode] = []
         seen: set[str] = set()
         for match in matches:
