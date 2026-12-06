@@ -9,7 +9,6 @@ import json
 import os
 from urllib.parse import urlencode
 from datetime import datetime, timezone
-from typing import Any
 
 from engine.literature_sources import (
     LiteratureRecord,
