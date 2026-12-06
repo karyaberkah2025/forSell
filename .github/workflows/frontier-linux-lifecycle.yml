@@ -33,6 +33,34 @@ jobs:
           sudo apparmor_parser -r -W policy/frontier-ci-userns.apparmor
           sudo apparmor_parser -Q -W policy/frontier-ci-userns.apparmor
           sudo grep -F "frontier-ci-bwrap (enforce)" /sys/kernel/security/apparmor/profiles
+      - name: Provision a real delegated cgroup v2 parent for enforcement tests
+        run: |
+          set -euo pipefail
+          unit=frontier-ci-cgroup-delegation.service
+          runner_uid="$(id -u)"
+          runner_gid="$(id -g)"
+          sudo systemd-run --unit="$unit" \
+            --property=Delegate=yes \
+            --property=TasksMax=infinity \
+            --property=KillMode=control-group \
+            --uid="$runner_uid" --gid="$runner_gid" \
+            /bin/bash -c 'set -eu; mkdir init; printf "%s\\n" "$" > init/cgroup.procs; printf "+cpu +memory +pids\\n" > cgroup.subtree_control; exec sleep infinity'
+          for attempt in $(seq 1 20); do
+            relative="$(systemctl show --property=ControlGroup --value "$unit")"
+            if [ -n "$relative" ] && [ -d "/sys/fs/cgroup$relative" ]; then break; fi
+            sleep 0.25
+          done
+          test -n "$relative"
+          parent="/sys/fs/cgroup$relative"
+          test -d "$parent"
+          test ! -s "$parent/cgroup.procs"
+          for controller in cpu memory pids; do
+            grep -qw "$controller" "$parent/cgroup.subtree_control"
+          done
+          printf 'FRONTIER_CGROUP_PARENT=%s\\n' "$parent" >> "$GITHUB_ENV"
+          printf 'DELEGATED_CGROUP_PARENT=%s\\n' "$parent"
+          cat "$parent/cgroup.controllers"
+          cat "$parent/cgroup.subtree_control"
       - name: Install digest-pinned root-owned worker bootstrap fixture
         run: |
           sudo install -d -o root -g root -m 0755 /usr/libexec/frontier
