@@ -257,6 +257,42 @@ class ObsidianVaultTests(unittest.TestCase):
             [execution.published_note_path],
         )
 
+    def test_pbe_research_cli_runs_real_job_and_persists_outputs(self):
+        import contextlib
+        import io
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.pbe_research_cli import main
+
+        spec = {
+            "schema": "FRONTIER-PBE-SPEC-1",
+            "name": "double x",
+            "training": [
+                {"input": {"x": 1}, "output": 2},
+                {"input": {"x": 2}, "output": 4},
+                {"input": {"x": 3}, "output": 6},
+            ],
+            "validation": [{"input": {"x": 7}, "output": 14}],
+            "config": {"max_cost": 3},
+        }
+        spec_path = Path(self.temp.name) / "pbe-job.json"
+        spec_path.write_text(json.dumps(spec), encoding="utf-8")
+        store_path = Path(self.temp.name) / "pbe-cli-store"
+        graph_path = Path(self.temp.name) / "pbe-cli-graph.sqlite3"
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            code = main([
+                str(spec_path), "--store", str(store_path),
+                "--graph-db", str(graph_path), "--vault", str(self.root),
+            ])
+        self.assertEqual(code, 0)
+        result = json.loads(output.getvalue())
+        self.assertTrue(result["verified"])
+        self.assertEqual(result["validation_examples"], 1)
+        self.assertTrue((self.root / result["published_note_path"]).is_file())
+        with ContentAddressedArtifactStore(store_path) as store:
+            artifact = store.get("pbe.synthesis", result["artifact_id"])
+        self.assertTrue(artifact["verified"])
+
     def test_obsidian_cli_sync_and_export_are_executable(self):
         import contextlib
         import io
