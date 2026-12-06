@@ -9,6 +9,19 @@ from engine.graph_memory import GraphMemory
 from engine.obsidian_vault import ObsidianVault
 
 
+def _bounded_excerpt(value, max_chars: int = 4000):
+    if type(value) is str:
+        return value if len(value) <= max_chars else value[:max_chars] + " …[truncated]"
+    if type(value) is dict:
+        return {key: _bounded_excerpt(item, max_chars)
+                for key, item in list(value.items())[:32]}
+    if type(value) is list:
+        return [_bounded_excerpt(item, max_chars) for item in value[:32]]
+    if value is None or type(value) in (bool, int, float):
+        return value
+    return str(value)[:max_chars]
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Index an Obsidian Markdown vault in Graph Memory")
     parser.add_argument("--vault", required=True, type=Path, help="Obsidian vault directory")
@@ -19,6 +32,10 @@ def main(argv: list[str] | None = None) -> int:
     canvas.add_argument("destination", type=Path, help="Output .canvas path inside the vault")
     backlinks = commands.add_parser("backlinks", help="List current backlinks for a note")
     backlinks.add_argument("note", help="Vault-relative Markdown path")
+    search = commands.add_parser("search", help="Search stored knowledge and expand graph context")
+    search.add_argument("query", nargs="+", help="Natural-language search terms")
+    search.add_argument("--limit", type=int, default=10, help="Maximum ranked matches")
+    search.add_argument("--depth", type=int, default=1, help="Graph expansion depth (0-5)")
     args = parser.parse_args(argv)
 
     with GraphMemory(args.graph_db) as memory:
@@ -48,6 +65,29 @@ def main(argv: list[str] | None = None) -> int:
                  "subpath": edge.properties.get("subpath")}
                 for source_path, edge in entries
             ], ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "search":
+            query = " ".join(args.query)
+            nodes = vault.retrieve_knowledge(
+                query, limit=args.limit, max_depth=args.depth
+            )
+            print(json.dumps({
+                "query": query,
+                "results": [{
+                    "node_id": node.node_id,
+                    "node_type": node.node_type,
+                    "version": node.version,
+                    "created_at": node.created_at,
+                    "content": _bounded_excerpt(node.content),
+                    "relations": [{
+                        "edge_id": edge.edge_id,
+                        "source_id": edge.source_id,
+                        "target_id": edge.target_id,
+                        "relation": edge.relation,
+                        "properties": _bounded_excerpt(edge.properties),
+                    } for edge in memory.neighbors(node.node_id)],
+                } for node in nodes],
+            }, ensure_ascii=False, indent=2))
             return 0
     return 2
 
