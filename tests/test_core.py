@@ -129,6 +129,12 @@ class ResearchCoreTests(unittest.TestCase):
             )["scholar"],
             "Named scholar",
         )
+        context = self.core._knowledge_context_record(node)
+        self.assertEqual(context["position_summary"], "A bounded interpretation supplied for source review")
+        self.assertEqual(
+            context["position_status"],
+            "user_attested_not_independently_verified",
+        )
 
     def test_environment_factory_requires_explicit_durable_workspace(self):
         with mock.patch.dict("os.environ", {}, clear=True):
