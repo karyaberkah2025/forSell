@@ -523,6 +523,69 @@ class ObsidianVault:
             tuple(source_paths[key] for key in sorted(source_paths)), report,
         )
 
+    def publish_synthesis_execution(
+        self, name: str, result: Any, artifact_id: str,
+        related_research_result_id: str | None = None,
+    ) -> str:
+        """Publish a PBE execution record as an Obsidian Markdown note."""
+        if type(name) is not str or not name.strip():
+            raise VaultError("synthesis name must be non-empty")
+        if type(artifact_id) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact_id) is None:
+            raise VaultError("synthesis artifact ID must be a SHA-256 digest")
+        verified = bool(getattr(result, "verified", False))
+        status = "verified" if verified else "unverified"
+        relative = "synthesis/" + artifact_id[:20] + ".md"
+        program = getattr(result, "program", None)
+        if program is None:
+            program_text = "No candidate program was accepted."
+            program_json = "null"
+        else:
+            def encode_expression(expression: Any) -> dict[str, Any]:
+                value = list(expression.value) if expression.op == "field" else expression.value
+                return {
+                    "op": expression.op, "value": value,
+                    "args": [encode_expression(child) for child in expression.args],
+                }
+            program_text = getattr(result, "rendered_program", None)
+            if not isinstance(program_text, str):
+                from engine.pbe import render
+                program_text = render(program)
+            program_json = json.dumps(encode_expression(program), ensure_ascii=False, indent=2)
+        related = ""
+        if related_research_result_id is not None:
+            related = (
+                "\n## Related research\n\n"
+                f"[[research/{related_research_result_id[:20]}]]\n"
+            )
+        content = (
+            "---\n"
+            f"title: {self._yaml_string('PBE ' + name)}\n"
+            f"artifact_id: {self._yaml_string(artifact_id)}\n"
+            f"status: {status}\n"
+            f"verified: {'true' if verified else 'false'}\n"
+            f"cost: {getattr(result, 'cost', None) if getattr(result, 'cost', None) is not None else 'null'}\n"
+            f"training_examples: {getattr(result, 'training_examples', 0)}\n"
+            f"validation_examples: {getattr(result, 'validation_examples', 0)}\n"
+            "tags:\n  - program-synthesis\n"
+            f"  - {status}\n"
+            "---\n\n"
+            f"# PBE: {name}\n\n"
+            f"**Status:** {status}\n\n"
+            f"**Reason:** {getattr(result, 'reason', 'No reason supplied')}\n\n"
+            f"**Candidates explored:** {getattr(result, 'explored_candidates', 0)}\n\n"
+            f"**Counterexample indices:** {json.dumps(list(getattr(result, 'counterexamples', ())))}\n\n"
+            "## Synthesized expression\n\n"
+            f"```text\n{program_text}\n```\n\n"
+            "## Expression AST\n\n"
+            f"```json\n{program_json}\n```\n"
+            f"{related}"
+            "\n## Reproducibility\n\n"
+            f"Full training/validation data and synthesis configuration are stored in content-addressed artifact `{artifact_id}`.\n"
+        )
+        self._write_note(relative, content)
+        self.sync()
+        return relative
+
     def export_canvas(self, destination: str | Path,
                       note_paths: Iterable[str] | None = None) -> Path:
         self.scan()
