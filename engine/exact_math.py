@@ -546,11 +546,26 @@ class Lean4MathlibBackend:
             str(project_dir) if project_dir is not None
             else os.environ.get("FORESELL_LEAN_PROJECT_DIR")
         )
-        default_project = Path(__file__).resolve().parents[1] / "formal"
+        repository_root = Path(__file__).resolve().parents[1]
+        formal_project = repository_root / "formal"
+        root_project_ready = (
+            (repository_root / "lean-toolchain").is_file()
+            and any(
+                (repository_root / filename).is_file()
+                for filename in ("lakefile.lean", "lakefile.toml")
+            )
+        )
+        default_project = (
+            formal_project if (
+                (formal_project / "lean-toolchain").is_file()
+                and (formal_project / "lakefile.lean").is_file()
+            )
+            else repository_root if root_project_ready
+            else None
+        )
         self.project_dir = (
             Path(configured_project).resolve() if configured_project
-            else default_project if default_project.is_dir()
-            else None
+            else default_project
         )
 
     @staticmethod
@@ -583,7 +598,10 @@ class Lean4MathlibBackend:
         project_ready = bool(
             self.project_dir is not None
             and (self.project_dir / "lean-toolchain").is_file()
-            and (self.project_dir / "lakefile.lean").is_file()
+            and any(
+                (self.project_dir / filename).is_file()
+                for filename in ("lakefile.lean", "lakefile.toml")
+            )
         )
         lake_executable = shutil.which("lake") if project_ready else None
         working_directory = str(self.project_dir) if project_ready else None
