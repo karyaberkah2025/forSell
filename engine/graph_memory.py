@@ -833,9 +833,14 @@ class GraphMemory:
                 ),
             }
             if persist:
-                audit_identity = dict(report)
-                audit_identity["recency_policy"] = dict(report["recency_policy"])
-                audit_identity["recency_policy"].pop("as_of", None)
+                audit_identity = {
+                    "claims": claim_reports,
+                    "sources": source_reports,
+                    "experiments": experiment_reports,
+                    "integrity_issues": integrity_issues,
+                    "event_chain_errors": chain_errors,
+                    "max_source_age_days": max_source_age_days,
+                }
                 audit_id = hashlib.sha256(
                     b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-1\\0" +
                     canonicalize_to_bytes(audit_identity)
