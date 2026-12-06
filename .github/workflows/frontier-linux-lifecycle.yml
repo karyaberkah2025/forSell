@@ -63,6 +63,9 @@ jobs:
           printf '+cpu +memory +pids\n' | sudo tee "$parent/cgroup.subtree_control" >/dev/null
           sudo chown "$runner_uid:$runner_gid" "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
           stat -c '%U:%G %a %n' "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
+          test "$(stat -c '%u' "$parent")" = "$runner_uid"
+          test "$(stat -c '%u' "$parent/cgroup.procs")" = "$runner_uid"
+          test -w "$parent/cgroup.procs"
           printf 'CONTROLLERS_AVAILABLE='; cat "$parent/cgroup.controllers"
           printf 'CONTROLLERS_ENABLED='; cat "$parent/cgroup.subtree_control"
           printf 'PARENT_PROCESSES='; cat "$parent/cgroup.procs"
