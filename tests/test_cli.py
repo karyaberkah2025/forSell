@@ -29,7 +29,7 @@ class ResearchCliTests(unittest.TestCase):
             self.assertTrue(execution["bundle_artifact_id"])
             self.assertTrue(stdout.getvalue())
             with GraphMemory(graph_db) as memory:
-                self.assertTrue(memory.search_nodes("42", node_type="claim"))
+                self.assertTrue(memory.search_nodes("follow-up measurement", node_type="claim"))
                 self.assertEqual(memory.verify_event_chain(), ())
 
 
