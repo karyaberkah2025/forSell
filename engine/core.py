@@ -288,7 +288,7 @@ class ResearchIntelligenceCore:
             "peer_reviewed", "captured_at", "query", "total_hits",
             "registry_status", "study_type", "phases", "conditions",
             "interventions", "primary_outcomes", "start_date", "completion_date",
-            "lead_sponsor", "results_available",
+            "lead_sponsor", "results_available", "source_metadata",
             "source_artifact_id", "literature_search_id",
         )
         excerpt: dict[str, Any] = {}
