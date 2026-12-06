@@ -130,6 +130,13 @@ jobs:
           sudo install -m 0644 -o root -g root /tmp/vmlinuz /var/lib/bedrock/img/vmlinuz
           sudo install -m 0644 -o root -g root /tmp/initramfs.gz /var/lib/bedrock/img/initramfs.gz
           sudo usermod -aG bedrock,bedrock-ctl runner
+      - name: Preserve resolved Rust dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: forSell-api-Cargo-lock
+          path: api/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
       - name: Provision test-only service credentials
         run: |
           set -e
