@@ -19,7 +19,7 @@ from engine.core import ResearchIntelligenceCore
 from engine.experiment_runner import (
     ArtifactReference,
     ExperimentRequest,
-    experiment_result_to_json,
+    encode_experiment_result,
 )
 
 
@@ -440,7 +440,7 @@ class HypothesisResearchEngine:
                     "result_artifact_id": execution.result_artifact_id,
                     "method": plan.method,
                     "status": execution.status,
-                    "result": experiment_result_to_json(execution.result),
+                    "result": encode_experiment_result(execution.result),
                     "error": execution.error,
                     "hypothesis_ids": list(plan.hypothesis_ids),
                     "worker_isolation": receipt["worker_isolation"],
@@ -716,7 +716,7 @@ class HypothesisResearchEngine:
             "hypothesis_id": item.hypothesis_id,
             "status": item.status,
             "rationale": item.rationale,
-            "confidence": float(item.confidence),
+            "confidence": format(float(item.confidence), ".17g"),
             "observation_ids": list(item.observation_ids),
         }
 
