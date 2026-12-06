@@ -959,6 +959,15 @@ class GraphMemory:
                         p_value = math.erfc(z_score / math.sqrt(2.0))
                         statistical_comparison = {
                             "method": "two-sided_wald_z_approximation",
+                            "assumptions": [
+                                "two independent estimates with zero covariance",
+                                "approximately normal sampling distributions",
+                                "reported standard errors are valid for the corresponding estimates",
+                            ],
+                            "interpretation_limit": (
+                                "descriptive test under stated assumptions; not proof of replication, "
+                                "equivalence, causality, or scientific validity"
+                            ),
                             "alpha": "0.05",
                             "z_score": format(z_score, ".8g"),
                             "p_value": format(p_value, ".8g"),
@@ -1021,9 +1030,10 @@ class GraphMemory:
                 "projection_error_count": len(projection_errors),
             }
             report = {
-                "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-2",
+                "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-3",
                 "validation_scope": [
-                    "event_chain_integrity", "evidence_edge_provenance",
+                    "event_chain_integrity", "node_edge_projection_consistency",
+                    "evidence_edge_provenance",
                     "source_metadata_shape", "publication_recency",
                     "duplicate_source_fingerprints", "recorded_support_contradiction_conflicts",
                 ],
@@ -1055,10 +1065,12 @@ class GraphMemory:
                 "claims": claim_reports,
                 "experiments": experiment_reports,
                 "experiment_note": (
-                    "A complete record means protocol, distinct input artifacts, environment, "
-                    "target claim, completion and numeric outcome are recorded. When both runs "
-                    "provide standard errors and sample sizes >=30, a two-sided Wald z approximation "
-                    "is reported; it is not an equivalence test and does not prove replication."
+                    "A complete record means protocol, distinct input content, environment, "
+                    "target claim, completion and numeric outcome are recorded; it does not prove "
+                    "that a runner actually executed the protocol. When both runs provide standard "
+                    "errors and sample sizes >=30, a two-sided Wald z approximation is reported "
+                    "under independent-estimate and approximate-normality assumptions. This is "
+                    "descriptive only; it is not an equivalence test and does not prove replication."
                 ),
             }
             if persist:
@@ -1072,7 +1084,7 @@ class GraphMemory:
                     "max_source_age_days": max_source_age_days,
                 }
                 audit_id = hashlib.sha256(
-                    b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-2\\0" +
+                    b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-3\\0" +
                     canonicalize_to_bytes(audit_identity)
                 ).hexdigest()
                 self.append_node("knowledge-validation:" + audit_id,
