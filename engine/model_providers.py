@@ -60,10 +60,11 @@ _HYPOTHESIS_SCHEMA = _object_schema(
                     "rationale": {"type": "string"},
                     "predictions": _string_array_schema(),
                     "falsification_conditions": _string_array_schema(),
+                    "source_ids": _string_array_schema(),
                 },
                 (
                     "title", "statement", "rationale",
-                    "predictions", "falsification_conditions",
+                    "predictions", "falsification_conditions", "source_ids",
                 ),
             ),
         }
@@ -176,7 +177,9 @@ def _task_instructions(task: str) -> str:
             "Propose 2 to 5 meaningfully competing, falsifiable hypotheses. Each must state "
             "a measurable prediction and at least one explicit falsification condition. "
             "If the question is not empirically/computationally testable within supplied context, "
-            "state the limitation in the rationale and prefer a narrower testable question."
+            "state the limitation in the rationale and prefer a narrower testable question. "
+            "Copy source_ids only from the node_id fields of relevant supplied knowledge_context "
+            "source records; use an empty array when no supplied source directly supports the claim."
         ),
         "design_experiments": (
             "Design only experiments using method identifiers listed in available_methods. "
@@ -490,6 +493,7 @@ class StructuredModelHypothesisProvider:
             rationale=item["rationale"],
             predictions=tuple(item["predictions"]),
             falsification_conditions=tuple(item["falsification_conditions"]),
+            source_ids=tuple(item["source_ids"]),
         ) for item in raw_items)
 
     def design_experiments(
@@ -629,6 +633,7 @@ class StructuredModelHypothesisProvider:
             rationale=item["rationale"],
             predictions=tuple(item["predictions"]),
             falsification_conditions=tuple(item["falsification_conditions"]),
+            source_ids=tuple(item["source_ids"]),
         ) for item in raw_items)
 
 
