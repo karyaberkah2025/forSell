@@ -510,6 +510,160 @@ class GraphMemory:
             previous_hash = row["event_hash"]
         return tuple(errors)
 
+    def validate_knowledge(self, *, persist: bool = True) -> dict[str, Any]:
+        """Audit evidence provenance and recorded conflicts without claiming truth.
+
+        A SUPPORTS edge is treated as a provider-authored evidence annotation,
+        not as proof that a claim is scientifically true. The report therefore
+        distinguishes structural validity from substantive truth.
+        """
+        if type(persist) is not bool:
+            raise TypeError("persist must be a boolean")
+        with self._lock:
+            chain_errors = list(self.verify_event_chain())
+            nodes = self.list_nodes(limit=100000)
+            node_by_id = {node.node_id: node for node in nodes}
+            edge_rows = self._db.execute(
+                "SELECT edge_id,source_id,target_id,relation,properties_json "
+                "FROM graph_edges ORDER BY edge_id"
+            ).fetchall()
+            edges = [{
+                "edge_id": row["edge_id"], "source_id": row["source_id"],
+                "target_id": row["target_id"], "relation": row["relation"],
+                "properties": parse_json_strict(bytes(row["properties_json"])),
+            } for row in edge_rows]
+            evidence_by_claim: dict[str, list[dict[str, Any]]] = {}
+            integrity_issues: list[dict[str, str]] = []
+            for edge in edges:
+                if edge["relation"] in ("SUPPORTS", "CONTRADICTS", "CONTEXTUALIZES"):
+                    evidence_by_claim.setdefault(edge["source_id"], []).append(edge)
+                    if edge["source_id"] not in node_by_id or edge["target_id"] not in node_by_id:
+                        integrity_issues.append({
+                            "code": "DANGLING_EVIDENCE_EDGE",
+                            "edge_id": edge["edge_id"],
+                        })
+                    props = edge["properties"]
+                    if (type(props.get("locator")) is not str or not props["locator"].strip()
+                            or type(props.get("rationale")) is not str
+                            or not props["rationale"].strip()):
+                        integrity_issues.append({
+                            "code": "INCOMPLETE_EVIDENCE_ANNOTATION",
+                            "edge_id": edge["edge_id"],
+                        })
+
+            claim_reports = []
+            for node in nodes:
+                if node.node_type != "claim":
+                    continue
+                links = evidence_by_claim.get(node.node_id, [])
+                supports = [e for e in links if e["relation"] == "SUPPORTS"]
+                contradicts = [e for e in links if e["relation"] == "CONTRADICTS"]
+                contextualizes = [e for e in links if e["relation"] == "CONTEXTUALIZES"]
+                invalid_targets = [
+                    e["edge_id"] for e in links
+                    if e["target_id"] not in node_by_id
+                    or (e["target_id"] in node_by_id
+                        and node_by_id[e["target_id"]].node_type != "source")
+                ]
+                incomplete = [
+                    e["edge_id"] for e in links
+                    if (type(e["properties"].get("locator")) is not str
+                        or not e["properties"]["locator"].strip()
+                        or type(e["properties"].get("rationale")) is not str
+                        or not e["properties"]["rationale"].strip())
+                ]
+                if invalid_targets or incomplete:
+                    status = "invalid_provenance"
+                elif supports and contradicts:
+                    status = "conflicted"
+                elif supports:
+                    status = "supported_by_recorded_evidence"
+                elif contradicts:
+                    status = "contradicted_by_recorded_evidence"
+                else:
+                    status = "insufficient_evidence"
+                claim_reports.append({
+                    "claim_id": node.node_id,
+                    "version": node.version,
+                    "statement": node.content.get("statement", ""),
+                    "status": status,
+                    "supporting_evidence_count": len(supports),
+                    "contradicting_evidence_count": len(contradicts),
+                    "contextual_evidence_count": len(contextualizes),
+                    "invalid_evidence_edges": sorted(set(invalid_targets + incomplete)),
+                    "truth_assessment": "not_determined",
+                })
+
+            source_reports = []
+            for node in nodes:
+                if node.node_type != "source":
+                    continue
+                content = node.content
+                digest = content.get("content_digest")
+                artifact_id = content.get("content_artifact_id")
+                issues = []
+                if type(content.get("uri")) is not str or not content["uri"].strip():
+                    issues.append("missing_uri")
+                if type(digest) is not str or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+                    issues.append("invalid_content_digest")
+                if type(artifact_id) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact_id) is None:
+                    issues.append("invalid_content_artifact_id")
+                source_reports.append({
+                    "source_id": node.node_id,
+                    "version": node.version,
+                    "status": "invalid_metadata" if issues else "metadata_well_formed",
+                    "issues": issues,
+                })
+
+            summary = {
+                "claim_count": len(claim_reports),
+                "source_count": len(source_reports),
+                "supported_by_recorded_evidence": sum(
+                    item["status"] == "supported_by_recorded_evidence" for item in claim_reports
+                ),
+                "conflicted": sum(item["status"] == "conflicted" for item in claim_reports),
+                "contradicted_by_recorded_evidence": sum(
+                    item["status"] == "contradicted_by_recorded_evidence" for item in claim_reports
+                ),
+                "insufficient_evidence": sum(
+                    item["status"] == "insufficient_evidence" for item in claim_reports
+                ),
+                "invalid_provenance": sum(
+                    item["status"] == "invalid_provenance" for item in claim_reports
+                ),
+                "invalid_sources": sum(
+                    item["status"] == "invalid_metadata" for item in source_reports
+                ),
+                "integrity_issue_count": len(integrity_issues),
+                "event_chain_error_count": len(chain_errors),
+            }
+            report = {
+                "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-1",
+                "validation_scope": [
+                    "event_chain_integrity", "evidence_edge_provenance",
+                    "source_metadata_shape", "recorded_support_contradiction_conflicts",
+                ],
+                "limitations": [
+                    "Recorded SUPPORTS/CONTRADICTS relations are annotations, not independent proof.",
+                    "Source artifact bytes are not re-hashed because GraphMemory has no artifact-store handle.",
+                    "Scientific truth, source authority, recency, and causal validity are not determined.",
+                ],
+                "summary": summary,
+                "event_chain_errors": chain_errors,
+                "integrity_issues": integrity_issues,
+                "sources": source_reports,
+                "claims": claim_reports,
+            }
+            if persist:
+                audit_id = hashlib.sha256(
+                    b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-1\\0" +
+                    canonicalize_to_bytes(report)
+                ).hexdigest()
+                self.append_node("knowledge-validation:" + audit_id,
+                                 "knowledge_validation", report)
+                report["audit_node_id"] = "knowledge-validation:" + audit_id
+            return report
+
     def persist_research_bundle(self, graph: Any, result: Any,
                                 experiments: tuple[Any, ...],
                                 verification: dict[str, Any],
