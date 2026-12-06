@@ -408,7 +408,11 @@ class LiteratureKnowledgeAcquirer:
         )
         for provider_name, search_function, options in searches:
             try:
-                result = search_function(normalized_query, **options)
+                search_query = normalized_query
+                if provider_name == "arXiv":
+                    escaped_query = normalized_query.replace("\\", "\\\\").replace('"', '\\"')
+                    search_query = 'all:"' + escaped_query + '"'
+                result = search_function(search_query, **options)
             except Exception as exc:
                 errors.append({
                     "provider": provider_name,
