@@ -81,6 +81,30 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertEqual(repeated.resolved_links, 2)
         self.assertEqual(self.memory.verify_event_chain(), ())
 
+    def test_vault_search_returns_current_note_body_and_survives_restart(self):
+        self.vault.sync()
+        matches = self.vault.search_notes("destination note")
+        self.assertEqual([item.content["path"] for item in matches], ["B.md"])
+        (self.root / "B.md").write_text(
+            "# Beta\\n\\nRevised destination knowledge.\\n", encoding="utf-8"
+        )
+        self.vault.sync()
+        self.assertEqual(self.vault.search_notes("destination note"), ())
+        self.assertEqual(
+            [item.content["path"] for item in self.vault.search_notes("revised destination")],
+            ["B.md"],
+        )
+        self.memory.close()
+        with GraphMemory(Path(self.temp.name) / "graph.sqlite3") as reopened:
+            reopened_vault = ObsidianVault(self.root, reopened)
+            self.assertEqual(
+                [item.content["path"] for item in reopened_vault.search_notes("revised destination")],
+                ["B.md"],
+            )
+            (self.root / "B.md").unlink()
+            reopened_vault.sync()
+            self.assertEqual(reopened_vault.search_notes("revised destination"), ())
+
     def test_changed_note_versions_do_not_leave_stale_backlinks(self):
         self.vault.sync()
         (self.root / "A.md").write_text(
