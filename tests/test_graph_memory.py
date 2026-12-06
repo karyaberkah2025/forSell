@@ -498,7 +498,7 @@ class GraphMemoryTests(unittest.TestCase):
             "started_at": "2026-12-01T00:00:00Z",
             "completed_at": "2026-12-01T01:00:00Z",
             "claim_ids": ["claim-exp"],
-            "outcome": {"metric": "yield", "value": 12.5, "unit": "percent"},
+            "outcome": {"metric": "yield", "value": "12.5", "unit": "percent"},
             "replication_of": None,
         })
         self.memory.append_node("experiment-replica", "experiment", {
@@ -509,7 +509,7 @@ class GraphMemoryTests(unittest.TestCase):
             "started_at": "2026-12-02T00:00:00Z",
             "completed_at": "2026-12-02T01:00:00Z",
             "claim_ids": ["claim-exp"],
-            "outcome": {"metric": "yield", "value": 12.5, "unit": "percent"},
+            "outcome": {"metric": "yield", "value": "12.5", "unit": "percent"},
             "replication_of": "experiment-original",
         })
         report = self.memory.validate_knowledge(persist=False)
