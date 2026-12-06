@@ -588,6 +588,33 @@ class GraphMemoryTests(unittest.TestCase):
         )
         self.assertEqual(claim["source_independence_authentication"], "not_performed")
 
+    def test_shared_independence_group_is_not_misclassified_as_duplicate_document(self):
+        for source_id, doi, publisher, digest in (
+            ("origin-a", "10.1000/origin-a", "Publisher A", "a" * 64),
+            ("origin-b", "10.2000/origin-b", "Publisher B", "b" * 64),
+        ):
+            self.memory.append_node(source_id, "source", {
+                "uri": "https://example.org/" + source_id,
+                "content_digest": digest,
+                "content_artifact_id": digest,
+                "doi": doi,
+                "publisher": publisher,
+                "independence_group": "same-lab-cohort",
+            })
+        self.memory.append_node("origin-claim", "claim", {"statement": "Origin test claim"})
+        for source_id in ("origin-a", "origin-b"):
+            self.memory.append_edge(
+                "origin-edge-" + source_id, "origin-claim", source_id, "SUPPORTS",
+                {"locator": "p. 1", "rationale": "Recorded support."},
+            )
+        report = self.memory.validate_knowledge(persist=False)
+        claim = next(item for item in report["claims"] if item["claim_id"] == "origin-claim")
+        self.assertEqual(claim["possible_duplicate_source_ids"], [])
+        self.assertEqual(
+            set(claim["shared_independence_group_source_ids"]), {"origin-a", "origin-b"}
+        )
+        self.assertEqual(claim["source_independence_status"], "shared_research_origin_declared")
+
     def test_source_snapshot_metadata_is_persisted_from_provider(self):
         from engine.core import (
             ClaimDraft, EvidenceDraft, ResearchDraft, ResearchIntelligenceCore,
