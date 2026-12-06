@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from engine.domain import ResearchResult, SourceSnapshot
+from engine.domain import ResearchResult
 from engine.evidence import EvidenceGraph
 from engine.provenance import verify_artifact_reference
 

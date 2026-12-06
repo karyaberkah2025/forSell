@@ -88,7 +88,7 @@ jobs:
       - name: Compile Lane P, CI probes and test source
         run: python -m compileall -q sandbox systemd policy polkit verification ci research tests engine forsell_control
       - name: Run independent Pyflakes gate with negative controls
-        run: python ci/pyflakes_gate.py ci sandbox engine verification forsell_control tests/test_*.py
+        run: python ci/pyflakes_gate.py ci sandbox engine verification/independent_report_verifier.py forsell_control tests/test_*.py
       - name: Build and probe the native clone3 launcher
         run: python -m pytest -q tests/test_clone3_native_build.py
       - name: Run Lane P contracts and failure-path tests
