@@ -380,7 +380,7 @@ class ResearchIntelligenceCore:
             },
         )
         self._graph_memory.append_edge(
-            "scholar-opinion-artifact-" + node_digest,
+            "scholar-opinion-artifact-" + node_digest + "-" + artifact_id,
             node_id,
             artifact_node_id,
             "HAS_SOURCE_ARTIFACT",
