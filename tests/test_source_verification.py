@@ -7,6 +7,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
 from engine.source_verification import CrossrefDOIVerifier
+from engine.obsidian_cli import _registry_policy_failure
 
 
 class CrossrefVerifierTests(unittest.TestCase):
@@ -49,6 +50,26 @@ class CrossrefVerifierTests(unittest.TestCase):
         with patch("engine.source_verification.urlopen", side_effect=URLError("offline")):
             result = self.verifier.verify({"doi": "10.1234/example"})
         self.assertEqual(result["status"], "registry_unavailable")
+
+    def test_strict_registry_policy_fails_closed_when_registry_is_unavailable(self):
+        self.assertTrue(_registry_policy_failure(
+            ["registry_unavailable"], "strict", True
+        ))
+        self.assertFalse(_registry_policy_failure(
+            ["registry_unavailable"], "permissive", True
+        ))
+        self.assertFalse(_registry_policy_failure(
+            ["not_checked"], "offline", False
+        ))
+        self.assertTrue(_registry_policy_failure(
+            ["doi_not_registered"], "permissive", True
+        ))
+        self.assertTrue(_registry_policy_failure(
+            ["missing_doi"], "strict", True
+        ))
+        self.assertFalse(_registry_policy_failure(
+            ["registry_match"], "strict", True
+        ))
 
     def test_rejects_missing_and_malformed_doi_without_network(self):
         with patch("engine.source_verification.urlopen") as request:
