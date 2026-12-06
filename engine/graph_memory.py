@@ -64,6 +64,7 @@ class GraphMemory:
     def __init__(self, database: str | Path):
         path = Path(database)
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._database_path = path.resolve()
         self._db = sqlite3.connect(path, timeout=30, isolation_level=None,
                                    check_same_thread=False)
         self._db.row_factory = sqlite3.Row
@@ -142,9 +143,43 @@ class GraphMemory:
             # SQLite builds without FTS5 retain the portable LIKE fallback.
             self._fts_available = False
 
+    @property
+    def database_path(self) -> str:
+        """Absolute path of the persistent SQLite database."""
+        return str(self._database_path)
+
     def close(self) -> None:
         with self._lock:
-            self._db.close()
+            if self._db is not None:
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                self._db.close()
+
+    def integrity_check(self) -> dict[str, Any]:
+        """Check SQLite storage, event hash chain and graph projections."""
+        with self._lock:
+            sqlite_rows = self._db.execute("PRAGMA integrity_check").fetchall()
+            sqlite_status = tuple(row[0] for row in sqlite_rows)
+            event_errors = self.verify_event_chain()
+            projection_errors = self.verify_projection()
+            counts = {
+                "events": self._db.execute("SELECT COUNT(*) FROM graph_events").fetchone()[0],
+                "node_versions": self._db.execute(
+                    "SELECT COUNT(*) FROM graph_node_versions"
+                ).fetchone()[0],
+                "edges": self._db.execute("SELECT COUNT(*) FROM graph_edges").fetchone()[0],
+            }
+        return {
+            "database_path": str(self._database_path),
+            "sqlite_integrity": sqlite_status,
+            "event_chain_errors": event_errors,
+            "projection_errors": projection_errors,
+            "counts": counts,
+            "healthy": (
+                sqlite_status == ("ok",)
+                and not event_errors
+                and not projection_errors
+            ),
+        }
 
     @contextmanager
     def transaction(self):
