@@ -10,7 +10,9 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import math
+import os
 import re
+import tempfile
 from pathlib import Path
 import sqlite3
 import threading
@@ -157,6 +159,43 @@ class GraphMemory:
                 finally:
                     database.close()
                     self._db = None
+
+    def backup_to(self, destination: str | Path) -> str:
+        """Create a consistent SQLite online backup and atomically publish it."""
+        target_path = Path(destination).expanduser().resolve()
+        if target_path == self._database_path:
+            raise ValueError("backup destination must differ from the live Graph Memory database")
+        target_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".graph-memory-backup-",
+            suffix=".sqlite3",
+            dir=target_path.parent,
+        )
+        os.close(descriptor)
+        temporary_path = Path(temporary_name)
+        backup_db = None
+        try:
+            backup_db = sqlite3.connect(temporary_path)
+            with self._lock:
+                self._db.backup(backup_db)
+            check = tuple(
+                row[0] for row in backup_db.execute("PRAGMA integrity_check").fetchall()
+            )
+            if check != ("ok",):
+                raise RuntimeError("Graph Memory backup failed SQLite integrity_check")
+            backup_db.close()
+            backup_db = None
+            os.chmod(temporary_path, 0o600)
+            os.replace(temporary_path, target_path)
+            return str(target_path)
+        except Exception:
+            if backup_db is not None:
+                backup_db.close()
+            try:
+                temporary_path.unlink()
+            except FileNotFoundError:
+                pass
+            raise
 
     def integrity_check(self) -> dict[str, Any]:
         """Check SQLite storage, event hash chain and graph projections."""
