@@ -47,7 +47,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "islamic_scholarship", "Islamic scholarship, tafsir and jurisprudence",
-        ("islamic scholar", "islamic scholars", "pakar islam", "ulama", "fuqaha", "mufassir",
+        ("islamic scholar", "islamic scholars", "pakar islam", "ulama", "fuqaha", "mufassir", "tafsir",
          "fatwa", "fatwa", "fiqh", "usul fiqh", "maqasid", "maqashid", "ijtihad",
          "ikhtilaf", "madzhab", "mazhab", "syarah", "sharh", "kitab kuning"),
         (
