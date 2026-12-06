@@ -57,7 +57,7 @@ class LanePIntegrationTests(unittest.TestCase):
             with ContentAddressedArtifactStore(directory) as store:
                 backend = FakeStrictBackend()
                 executor = LanePExecutor(store, backend)
-                with self.assertRaises(ValueError, match="1 MiB"):
+                with self.assertRaisesRegex(ValueError, "1 MiB"):
                     executor.execute("x" * (1024 * 1024 + 1), '{"value":1}')
                 self.assertEqual(backend.calls, [])
 
