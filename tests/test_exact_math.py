@@ -313,7 +313,7 @@ class ExperimentRunnerExactMathTests(unittest.TestCase):
         self.assertEqual(verified_run.status, "succeeded", verified_run.error)
         self.assertTrue(verified_run.result["verified"])
 
-    def test_lean_backend_is_available_as_a_registered_non_claiming_capability(self):
+    def test_lean_backend_is_a_registered_managed_proof_capability(self):
         left = binary("add", variable("x"), constant("1"))
         right = binary("add", constant("1"), variable("x"))
         execution = self.run_method(
@@ -325,7 +325,20 @@ class ExperimentRunnerExactMathTests(unittest.TestCase):
             {"backend_unavailable", "proved", "rejected", "backend_error",
              "unsupported_toolchain", "timed_out"},
         )
-        if execution.result["status"] != "proved":
+        receipt = self.store.get("experiment.execution", execution.execution_artifact_id)
+        self.assertEqual(
+            receipt["worker_isolation"]["profile"], "managed_external_proof_process"
+        )
+        self.assertFalse(receipt["worker_isolation"]["isolated"])
+        self.assertEqual(
+            receipt["execution_policy"],
+            "managed_external_lean_proof_process_generated_ast_no_shell_timeout",
+        )
+        if os.environ.get("FORESELL_REQUIRE_LEAN") == "1":
+            self.assertEqual(execution.result["status"], "proved", execution.result)
+            self.assertTrue(execution.result["proved"])
+            self.assertEqual(execution.result["tool_mode"], "lake_env_lean")
+        elif execution.result["status"] != "proved":
             self.assertFalse(execution.result["proved"])
 
     def test_unknown_proof_or_arbitrary_code_method_remains_blocked(self):
