@@ -110,6 +110,7 @@ class GraphMemory:
 
     def _append_event(self, event_type: str, entity_id: str,
                       payload: dict[str, Any], created_at: str) -> int:
+        encoded = canonicalize_to_bytes(payload)
         previous = self._db.execute(
             "SELECT event_hash FROM graph_events ORDER BY sequence DESC LIMIT 1"
         ).fetchone()
