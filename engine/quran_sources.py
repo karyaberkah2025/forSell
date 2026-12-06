@@ -209,7 +209,7 @@ class QuranFoundationSearch:
                 urn = text_item.get("urn", item["urn"])
                 records.append(LiteratureRecord(
                     provider="Quran Foundation",
-                    record_id="hadith:" + str(urn),
+                    record_id="hadith:" + str(urn) + ":" + str(text_item.get("lang", language)),
                     title=collection_name + " " + str(item.get("hadithNumber", "")),
                     abstract=text_item.get("body") if type(text_item.get("body")) is str else None,
                     authors=(),
