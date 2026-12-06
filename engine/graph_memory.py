@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import hashlib
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 import sqlite3
 import threading
 from typing import Any
@@ -513,7 +514,9 @@ class GraphMemory:
             previous_hash = row["event_hash"]
         return tuple(errors)
 
-    def validate_knowledge(self, *, persist: bool = True) -> dict[str, Any]:
+    def validate_knowledge(self, *, persist: bool = True,
+                          max_source_age_days: int = 3650,
+                          as_of: str | None = None) -> dict[str, Any]:
         """Audit evidence provenance and recorded conflicts without claiming truth.
 
         A SUPPORTS edge is treated as a provider-authored evidence annotation,
@@ -522,6 +525,20 @@ class GraphMemory:
         """
         if type(persist) is not bool:
             raise TypeError("persist must be a boolean")
+        if type(max_source_age_days) is not int or max_source_age_days < 0:
+            raise ValueError("max_source_age_days must be a non-negative integer")
+        if as_of is None:
+            reference_time = datetime.now(timezone.utc)
+        else:
+            if type(as_of) is not str:
+                raise TypeError("as_of must be an ISO-8601 string or None")
+            try:
+                reference_time = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+                if reference_time.tzinfo is None:
+                    raise ValueError("timezone required")
+                reference_time = reference_time.astimezone(timezone.utc)
+            except ValueError as exc:
+                raise ValueError("as_of must be a timezone-aware ISO-8601 timestamp") from exc
         with self._lock:
             chain_errors = list(self.verify_event_chain())
             nodes = self.list_nodes(limit=100000)
@@ -611,12 +628,81 @@ class GraphMemory:
                     issues.append("invalid_content_digest")
                 if type(artifact_id) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact_id) is None:
                     issues.append("invalid_content_artifact_id")
+                published_at = content.get("published_at")
+                recency_status = "unknown"
+                if type(published_at) is str:
+                    try:
+                        published_time = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
+                        if published_time.tzinfo is None:
+                            raise ValueError("timezone required")
+                        age_days = (reference_time - published_time.astimezone(timezone.utc)).days
+                        recency_status = ("future_dated" if age_days < 0 else
+                                          "stale" if age_days > max_source_age_days else "within_window")
+                    except ValueError:
+                        issues.append("invalid_published_at")
+                        recency_status = "invalid"
+                publisher = content.get("publisher")
+                source_type = content.get("source_type")
+                peer_reviewed = content.get("peer_reviewed")
+                authority_fields_present = (
+                    type(publisher) is str and bool(publisher.strip())
+                    and type(source_type) is str and bool(source_type.strip())
+                    and type(peer_reviewed) is bool
+                )
                 source_reports.append({
                     "source_id": node.node_id,
                     "version": node.version,
                     "status": "invalid_metadata" if issues else "metadata_well_formed",
                     "issues": issues,
+                    "recency_status": recency_status,
+                    "published_at": published_at,
+                    "authority_metadata_status": (
+                        "provider_asserted_unverified" if authority_fields_present
+                        else "incomplete_unverified_metadata"
+                    ),
+                    "publisher": publisher if type(publisher) is str else None,
+                    "source_type": source_type if type(source_type) is str else None,
+                    "peer_reviewed_provider_assertion": (
+                        peer_reviewed if type(peer_reviewed) is bool else None
+                    ),
+                    "authority_verification": "not_independently_verified",
                 })
+
+            source_by_id = {item["source_id"]: item for item in source_reports}
+            for claim_report in claim_reports:
+                related_sources = []
+                for edge in evidence_by_claim.get(claim_report["claim_id"], []):
+                    source = source_by_id.get(edge["target_id"])
+                    if source is not None:
+                        related_sources.append(source)
+                fingerprints = {}
+                for source in related_sources:
+                    content = node_by_id[source["source_id"]].content
+                    for field, prefix in (("doi", "doi:"), ("content_digest", "digest:"),
+                                          ("independence_group", "group:")):
+                        value = content.get(field)
+                        if type(value) is str and value.strip():
+                            fingerprints.setdefault(prefix + value.casefold().strip(), set()).add(
+                                source["source_id"]
+                            )
+                duplicate_ids = sorted({
+                    source_id for members in fingerprints.values() if len(members) > 1
+                    for source_id in members
+                })
+                claim_report["distinct_source_record_count"] = len({
+                    item["source_id"] for item in related_sources
+                })
+                claim_report["possible_duplicate_source_ids"] = duplicate_ids
+                claim_report["source_independence_status"] = (
+                    "possible_duplicate_sources_detected" if duplicate_ids
+                    else "independence_not_established"
+                )
+                claim_report["source_recency"] = {
+                    "stale": sum(item["recency_status"] == "stale" for item in related_sources),
+                    "unknown": sum(item["recency_status"] == "unknown" for item in related_sources),
+                    "invalid": sum(item["recency_status"] == "invalid" for item in related_sources),
+                    "future_dated": sum(item["recency_status"] == "future_dated" for item in related_sources),
+                }
 
             summary = {
                 "claim_count": len(claim_reports),
@@ -644,8 +730,23 @@ class GraphMemory:
                 "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-1",
                 "validation_scope": [
                     "event_chain_integrity", "evidence_edge_provenance",
-                    "source_metadata_shape", "recorded_support_contradiction_conflicts",
+                    "source_metadata_shape", "publication_recency",
+                    "duplicate_source_fingerprints", "recorded_support_contradiction_conflicts",
                 ],
+                "source_independence_note": (
+                    "Different records are not proof of independent research. "
+                    "Exact DOI/content-digest/declared-group collisions are flagged; "
+                    "independence otherwise remains unverified."
+                ),
+                "authority_note": (
+                    "Publisher, source type, and peer-review fields are provider assertions; "
+                    "this validator does not independently authenticate them."
+                ),
+                "recency_policy": {
+                    "as_of": reference_time.isoformat(),
+                    "max_source_age_days": max_source_age_days,
+                    "missing_publication_date": "unknown",
+                },
                 "limitations": [
                     "Recorded SUPPORTS/CONTRADICTS relations are annotations, not independent proof.",
                     "Source artifact bytes are not re-hashed because GraphMemory has no artifact-store handle.",
