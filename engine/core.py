@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from enum import Enum
 import hashlib
+import re
 from typing import Any, Protocol
 
 from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes
@@ -187,12 +188,12 @@ class ResearchIntelligenceCore:
         related_research_result_id: str | None = None,
     ) -> PBEResearchExecution:
         """Run PBE, independently verify it, and persist its artifact and graph record."""
-        if type(name) is not str or not name.strip():
-            raise ValueError("synthesis name must be a non-empty string")
+        if type(name) is not str or not name.strip() or len(name) > 512:
+            raise ValueError("synthesis name must be a non-empty string of at most 512 characters")
         if related_research_result_id is not None and (
                 type(related_research_result_id) is not str or
-                not related_research_result_id.strip()):
-            raise ValueError("related_research_result_id must be a non-empty string")
+                re.fullmatch(r"[0-9a-f]{64}", related_research_result_id) is None):
+            raise ValueError("related_research_result_id must be a SHA-256 research result ID")
         training = tuple(training_examples)
         validation = tuple(validation_examples)
         cfg = config or SynthesisConfig()
