@@ -219,6 +219,14 @@ class ObsidianVaultTests(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             self.assertEqual(main([
                 "--vault", str(self.root), "--graph-db", str(graph_db),
+                "backlinks", "B.md",
+            ]), 0)
+        self.assertEqual(json.loads(output.getvalue())[0]["source_path"], "A.md")
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main([
+                "--vault", str(self.root), "--graph-db", str(graph_db),
                 "export-canvas", "exports/cli.canvas",
             ]), 0)
         self.assertTrue((self.root / "exports" / "cli.canvas").is_file())
