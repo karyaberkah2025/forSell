@@ -85,11 +85,11 @@ jobs:
         run: |
           set -euo pipefail
           parent="$FRONTIER_CGROUP_PARENT"
-          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$" "$FRONTIER_CGROUP_PARENT"
+          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
           probe="$parent/.frontier-delegate-probe-$(id -u)"
           mkdir "$probe"
           stat -c '%U:%G %a %n' "$probe" "$probe/cgroup.procs"
-          python -c 'import os, sys; open(sys.argv[1], "w", encoding="ascii").write(str(os.getpid()) + "\\n")' "$probe/cgroup.procs"
+          python -c 'import os, sys; open(sys.argv[1], "w", encoding="ascii").write(str(os.getpid()))' "$probe/cgroup.procs"
           test ! -s "$probe/cgroup.procs"
           rmdir "$probe"
       - name: Install digest-pinned root-owned worker bootstrap fixture
@@ -107,13 +107,13 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${FRONTIER_CGROUP_PARENT:-}"
-          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$" "$FRONTIER_CGROUP_PARENT"
+          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
           python -m pytest -q -rs tests/test_lifecycle_resource_enforcement.py
       - name: Build and probe the native clone3 launcher
         run: python -m pytest -q tests/test_clone3_native_build.py
       - name: Run Lane P contracts and failure-path tests
         run: |
-          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$" "$FRONTIER_CGROUP_PARENT"
+          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
           python -m pytest -q -rs \
             tests/test_lane_p_integration.py \
             tests/test_run_envelope_contract.py \
