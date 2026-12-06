@@ -59,6 +59,7 @@ def main(argv: list[str] | None = None) -> int:
         output = {
             "schema": "FRONTIER-PBE-RESULT-1",
             "verified": verified,
+            "held_out_passed": result.held_out_passed,
             "verification_status": (
                 "independently_verified" if verified else
                 "reference_verifier_rejected" if result.program is not None and independent_failures else
