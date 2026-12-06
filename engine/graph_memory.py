@@ -150,9 +150,13 @@ class GraphMemory:
 
     def close(self) -> None:
         with self._lock:
-            if self._db is not None:
-                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-                self._db.close()
+            database = self._db
+            if database is not None:
+                try:
+                    database.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                finally:
+                    database.close()
+                    self._db = None
 
     def integrity_check(self) -> dict[str, Any]:
         """Check SQLite storage, event hash chain and graph projections."""
