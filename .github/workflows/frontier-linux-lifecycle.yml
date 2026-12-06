@@ -81,6 +81,16 @@ jobs:
           printf 'DELEGATED_CGROUP_PARENT=%s\n' "$parent"
           cat "$parent/cgroup.controllers"
           cat "$parent/cgroup.subtree_control"
+      - name: Verify unprivileged migration into delegated child cgroup
+        run: |
+          set -euo pipefail
+          parent="$FRONTIER_CGROUP_PARENT"
+          probe="$parent/.frontier-delegate-probe-$"
+          mkdir "$probe"
+          stat -c '%U:%G %a %n' "$probe" "$probe/cgroup.procs"
+          python -c 'import os, sys; open(sys.argv[1], "w", encoding="ascii").write(str(os.getpid()) + "\\n")' "$probe/cgroup.procs"
+          test ! -s "$probe/cgroup.procs"
+          rmdir "$probe"
       - name: Install digest-pinned root-owned worker bootstrap fixture
         run: |
           sudo install -d -o root -g root -m 0755 /usr/libexec/frontier
