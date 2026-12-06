@@ -282,10 +282,13 @@ class ResearchIntelligenceCore:
     def _validate_request(request: ResearchRequest) -> None:
         if not isinstance(request, ResearchRequest):
             raise TypeError("request must be a ResearchRequest")
-        for name in ("question", "scope", "author", "created_at"):
+        limits = {"question": 16384, "scope": 1024, "author": 256, "created_at": 64}
+        for name, max_length in limits.items():
             value = getattr(request, name)
             if type(value) is not str or not value.strip():
                 raise ValueError(f"request.{name} must be a non-empty string")
+            if len(value) > max_length:
+                raise ValueError(f"request.{name} exceeds {max_length} characters")
 
     @staticmethod
     def _validate_draft(draft: ResearchDraft) -> None:
@@ -380,6 +383,8 @@ class ResearchIntelligenceCore:
                 account_text(item.completed_at, f"experiment {index}.completed_at", 64)
             if type(item.source_indices) is not tuple:
                 raise ValueError("experiment source_indices must be a tuple")
+            if len(item.source_indices) > MAX_DRAFT_SOURCES:
+                raise ValueError("experiment source_indices exceeds the source limit")
             if any(
                 type(source_index) is not int
                 or not 0 <= source_index < len(draft.sources)
