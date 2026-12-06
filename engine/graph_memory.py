@@ -10,7 +10,6 @@ from datetime import datetime, timezone
 import hashlib
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 import sqlite3
 import threading
 from typing import Any
@@ -704,7 +703,75 @@ class GraphMemory:
                     "future_dated": sum(item["recency_status"] == "future_dated" for item in related_sources),
                 }
 
+            experiment_nodes = [node for node in nodes if node.node_type == "experiment"]
+            experiment_by_id = {node.node_id: node for node in experiment_nodes}
+            experiment_reports = []
+            for experiment in experiment_nodes:
+                data = experiment.content
+                target_id = data.get("replication_of")
+                if target_id is None:
+                    experiment_reports.append({
+                        "experiment_id": experiment.node_id,
+                        "status": "not_declared_as_replication",
+                        "outcome_assessment": "not_assessed",
+                    })
+                    continue
+                original = experiment_by_id.get(target_id)
+                issues = []
+                if original is None:
+                    issues.append("original_experiment_missing")
+                else:
+                    original_data = original.content
+                    if data.get("protocol_digest") != original_data.get("protocol_digest"):
+                        issues.append("protocol_mismatch")
+                    current_inputs = set(data.get("inputs", []))
+                    original_inputs = set(original_data.get("inputs", []))
+                    if not current_inputs or not original_inputs or current_inputs & original_inputs:
+                        issues.append("independent_inputs_not_established")
+                    if data.get("environment") == original_data.get("environment"):
+                        issues.append("distinct_environment_not_established")
+                    if not set(data.get("claim_ids", [])) & set(original_data.get("claim_ids", [])):
+                        issues.append("no_shared_target_claim")
+                    if not data.get("completed_at") or not original_data.get("completed_at"):
+                        issues.append("experiment_completion_missing")
+                outcome = data.get("outcome")
+                original_outcome = original.content.get("outcome") if original else None
+                if not isinstance(outcome, dict) or not isinstance(original_outcome, dict):
+                    issues.append("structured_outcome_missing")
+                    outcome_comparison = "not_comparable"
+                elif not all(key in outcome for key in ("metric", "value", "unit")) or not all(
+                        key in original_outcome for key in ("metric", "value", "unit")):
+                    issues.append("structured_outcome_incomplete")
+                    outcome_comparison = "not_comparable"
+                elif (outcome.get("metric") != original_outcome.get("metric")
+                      or outcome.get("unit") != original_outcome.get("unit")
+                      or type(outcome.get("value")) not in (int, float)
+                      or type(original_outcome.get("value")) not in (int, float)):
+                    issues.append("outcome_metrics_not_comparable")
+                    outcome_comparison = "not_comparable"
+                else:
+                    outcome_comparison = (
+                        "exact_numeric_match"
+                        if outcome["value"] == original_outcome["value"]
+                        else "different_numeric_value"
+                    )
+                experiment_reports.append({
+                    "experiment_id": experiment.node_id,
+                    "replication_of": target_id,
+                    "status": "incomplete_replication_record" if issues else "replication_record_complete",
+                    "issues": issues,
+                    "outcome_comparison": outcome_comparison,
+                    "scientific_replication_conclusion": "not_determined",
+                })
+
             summary = {
+                "experiment_count": len(experiment_reports),
+                "replication_records_complete": sum(
+                    item["status"] == "replication_record_complete" for item in experiment_reports
+                ),
+                "replication_records_incomplete": sum(
+                    item["status"] == "incomplete_replication_record" for item in experiment_reports
+                ),
                 "claim_count": len(claim_reports),
                 "source_count": len(source_reports),
                 "supported_by_recorded_evidence": sum(
@@ -757,6 +824,13 @@ class GraphMemory:
                 "integrity_issues": integrity_issues,
                 "sources": source_reports,
                 "claims": claim_reports,
+                "experiments": experiment_reports,
+                "experiment_note": (
+                    "A complete record means protocol, distinct input artifacts, environment, "
+                    "target claim, completion and numeric outcome are recorded. Exact value "
+                    "matching is descriptive only; statistical equivalence and scientific "
+                    "replication are not inferred."
+                ),
             }
             if persist:
                 audit_id = hashlib.sha256(
