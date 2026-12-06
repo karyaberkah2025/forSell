@@ -191,6 +191,9 @@ def _worker_main() -> int:
     # worker only dispatches the closed built-in registry; JSON never supplies code.
     import engine.experiment_runner as experiment_runner
     import engine.exact_math  # noqa: F401
+    from engine.pbe import Expr as _PBEExpr
+    if _PBEExpr.__module__ != "engine.pbe":
+        raise IsolatedWorkerError("PBE expression contract failed to preload")
     from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
 
     temporary_directory = os.environ.get("FORESELL_WORKER_TEMP")
