@@ -57,6 +57,15 @@ class ProgramByExampleTests(unittest.TestCase):
         self.assertFalse(result.verified)
         self.assertIn("held-out", result.reason)
 
+    def test_lowest_cost_candidate_is_checked_before_budget_exhaustion(self):
+        result = synthesize(
+            (Example({"x": 5}, 5),),
+            (Example({"x": 7}, 7),),
+            SynthesisConfig(max_cost=4, max_candidates=1),
+        )
+        self.assertTrue(result.verified, result.reason)
+        self.assertEqual(result.explored_candidates, 1)
+
     def test_candidate_budget_counts_invalid_generated_terms(self):
         result = synthesize(
             (Example({"x": 2}, 100),),
