@@ -51,6 +51,39 @@ class GraphMemoryTests(unittest.TestCase):
             self.memory.append_edge("e", "source", "missing", "SUPPORTS")
         self.assertEqual(self.memory.verify_event_chain(), ())
 
+    def test_research_bundle_projection_persists_result_and_provenance(self):
+        from engine.core import (
+            ClaimDraft, EvidenceDraft, ResearchDraft, ResearchIntelligenceCore,
+            ResearchRequest, SourceMaterial,
+        )
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.domain import EvidenceRelation
+
+        class Provider:
+            def research(self, request):
+                return ResearchDraft(
+                    title="Measured outcome", summary="Bounded source-backed result",
+                    sources=(SourceMaterial("urn:paper:1", "text/plain",
+                        "2026-12-06T00:00:00Z", "The observed result is 17."),),
+                    claims=(ClaimDraft("The source reports 17.", (EvidenceDraft(
+                        0, EvidenceRelation.SUPPORTS, "line 1", "Explicit source text."
+                    ),)),),
+                )
+
+        artifact_path = Path(self.temp.name) / "artifacts"
+        with ContentAddressedArtifactStore(artifact_path) as store:
+            execution = ResearchIntelligenceCore(store, self.memory).run(
+                ResearchRequest("What result?", "One source", "test", "2026-12-06T00:00:00Z"),
+                Provider(),
+            )
+        result = self.memory.get_node(execution.bundle.result.result_id)
+        self.assertEqual(result.node_type, "research_result")
+        self.assertEqual(result.content["verification_scope"],
+                         "structural_and_artifact_integrity_only")
+        self.assertEqual(len(self.memory.search_nodes("reports 17", node_type="claim")), 1)
+        self.assertTrue(self.memory.neighbors(result.node_id))
+        self.assertEqual(self.memory.verify_event_chain(), ())
+
     def test_event_log_cannot_be_updated_or_deleted(self):
         self.memory.append_node("n", "claim", {"statement": "immutable event"})
         with self.assertRaises(Exception):
