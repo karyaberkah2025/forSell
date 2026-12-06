@@ -35,7 +35,7 @@ def extract_hadith_references(query: str) -> tuple[str, ...]:
     pattern = re.compile(
         r"\b(bukhari|muslim|abudawud|abu\s+dawud|tirmidhi|at-tirmidhi|"
         r"nasai|nasa'i|ibn\s*majah|ibnmajah|malik|ahmad|darimi)"
-        r"\s*(?:hadith|hadis|no\.?|number)?\s*[:#-]?\\s*([0-9]+[a-z]?)",
+        r"\s*(?:hadith|hadis|no\.?|number)?\s*[:#-]?\s*([0-9]+[a-z]?)",
         re.IGNORECASE,
     )
     found = []
