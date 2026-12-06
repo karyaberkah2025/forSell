@@ -24,6 +24,23 @@ def _bounded_excerpt(value, max_chars: int = 4000, depth: int = 0):
     return str(value)[:max_chars]
 
 
+def _registry_policy_failure(
+    statuses: list[str], mode: str, verification_requested: bool
+) -> bool:
+    """Apply explicit strict/permissive/offline policy to registry outcomes."""
+    if mode not in {"strict", "permissive", "offline"}:
+        raise ValueError("unknown DOI verification mode")
+    definitive_failures = {
+        "invalid_doi_format", "doi_not_registered", "registry_doi_mismatch",
+        "publisher_mismatch",
+    }
+    if any(status in definitive_failures for status in statuses):
+        return True
+    if verification_requested and mode == "strict":
+        return any(status != "registry_match" for status in statuses)
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Index an Obsidian Markdown vault in Graph Memory")
     parser.add_argument("--vault", required=True, type=Path, help="Obsidian vault directory")
@@ -92,20 +109,8 @@ def main(argv: list[str] | None = None) -> int:
                 source.get("registry_verification", {}).get("status", "not_checked")
                 for source in report["sources"]
             ]
-            definitive_registry_failures = {
-                "invalid_doi_format", "doi_not_registered", "registry_doi_mismatch",
-                "publisher_mismatch",
-            }
-            has_definitive_registry_failure = any(
-                status in definitive_registry_failures for status in registry_statuses
-            )
-            has_incomplete_registry_verification = any(
-                status != "registry_match" for status in registry_statuses
-            )
-            registry_policy_failure = (
-                has_definitive_registry_failure
-                or (verify_doi and args.doi_verification_mode == "strict"
-                    and has_incomplete_registry_verification)
+            registry_policy_failure = _registry_policy_failure(
+                registry_statuses, args.doi_verification_mode, verify_doi
             )
             report["summary"]["registry_unverified_source_count"] = sum(
                 status != "registry_match" for status in registry_statuses
