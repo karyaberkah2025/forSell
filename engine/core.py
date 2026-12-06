@@ -210,15 +210,6 @@ class ResearchIntelligenceCore:
             ResearchStage.EVIDENCE_GRAPH_BUILT,
             f"built graph with {len(graph.claims)} claims and {len(graph.links)} evidence links",
         ))
-        if self._graph_memory is not None:
-            try:
-                self._graph_memory.persist_evidence_graph(graph)
-            except Exception as exc:
-                raise ResearchExecutionError(
-                    ResearchStage.EVIDENCE_GRAPH_BUILT,
-                    f"persistent graph memory write failed: {type(exc).__name__}: {exc}",
-                ) from exc
-
         experiments: list[Experiment] = []
         for experiment_index, item in enumerate(draft.experiments):
             if any(index >= len(source_records) for index in item.source_indices):
@@ -260,6 +251,16 @@ class ResearchIntelligenceCore:
             ResearchStage.VERIFIED,
             f"verifier PASS; warnings={len(verification.warnings)}",
         ))
+        if self._graph_memory is not None:
+            try:
+                self._graph_memory.persist_research_bundle(
+                    graph, result, tuple(experiments), verification.to_dict()
+                )
+            except Exception as exc:
+                raise ResearchExecutionError(
+                    ResearchStage.PUBLISHED,
+                    f"persistent graph memory write failed: {type(exc).__name__}: {exc}",
+                ) from exc
 
         try:
             bundle_artifact_id = self._store.put("research.bundle", bundle.canonical_bytes())
