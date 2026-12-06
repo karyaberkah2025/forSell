@@ -120,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 3 if (
                 report["summary"]["event_chain_error_count"]
+                or report["summary"].get("projection_error_count", 0)
                 or report["summary"]["integrity_issue_count"]
                 or report["summary"]["invalid_provenance"]
                 or report["summary"]["invalid_sources"]
