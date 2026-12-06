@@ -490,6 +490,14 @@ class GraphMemoryTests(unittest.TestCase):
 
     def test_experiment_validation_checks_replication_record_completeness(self):
         self.memory.append_node("claim-exp", "claim", {"statement": "An experimentally tested claim."})
+        self.memory.append_node("experiment-source-original", "source", {
+            "uri": "https://example.org/original", "content_digest": "a" * 64,
+            "content_artifact_id": "d" * 64, "text_digest": "1" * 64,
+        })
+        self.memory.append_node("experiment-source-replica", "source", {
+            "uri": "https://example.org/replica", "content_digest": "b" * 64,
+            "content_artifact_id": "e" * 64, "text_digest": "2" * 64,
+        })
         self.memory.append_node("experiment-original", "experiment", {
             "protocol": "fixed protocol v1",
             "protocol_digest": "c" * 64,
@@ -512,6 +520,10 @@ class GraphMemoryTests(unittest.TestCase):
             "outcome": {"metric": "yield", "value": "12.5", "unit": "percent"},
             "replication_of": "experiment-original",
         })
+        self.memory.append_edge("experiment-original-input", "experiment-original",
+                                "experiment-source-original", "USES_INPUT")
+        self.memory.append_edge("experiment-replica-input", "experiment-replica",
+                                "experiment-source-replica", "USES_INPUT")
         report = self.memory.validate_knowledge(persist=False)
         replica = next(item for item in report["experiments"]
                        if item["experiment_id"] == "experiment-replica")
@@ -520,6 +532,10 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(replica["scientific_replication_conclusion"], "not_determined")
 
     def test_experiment_replication_rejects_shared_inputs_and_protocol_mismatch(self):
+        self.memory.append_node("replication-shared-source", "source", {
+            "uri": "https://example.org/shared", "content_digest": "a" * 64,
+            "content_artifact_id": "d" * 64, "text_digest": "3" * 64,
+        })
         self.memory.append_node("experiment-original", "experiment", {
             "protocol_digest": "a" * 64, "inputs": ["d" * 64],
             "environment": "lab A", "completed_at": "2026-12-01T01:00:00Z",
@@ -533,6 +549,10 @@ class GraphMemoryTests(unittest.TestCase):
             "outcome": {"metric": "yield", "value": 1, "unit": "unit"},
             "replication_of": "experiment-original",
         })
+        self.memory.append_edge("replication-original-input", "experiment-original",
+                                "replication-shared-source", "USES_INPUT")
+        self.memory.append_edge("replication-replica-input", "experiment-replica",
+                                "replication-shared-source", "USES_INPUT")
         report = self.memory.validate_knowledge(persist=False)
         replica = next(item for item in report["experiments"]
                        if item["experiment_id"] == "experiment-replica")
@@ -608,6 +628,14 @@ class GraphMemoryTests(unittest.TestCase):
 
 
     def test_replication_uses_reported_standard_errors_without_claiming_equivalence(self):
+        self.memory.append_node("stat-source-base", "source", {
+            "uri": "https://example.org/stat-base", "content_digest": "a" * 64,
+            "content_artifact_id": "b" * 64, "text_digest": "4" * 64,
+        })
+        self.memory.append_node("stat-source-replica", "source", {
+            "uri": "https://example.org/stat-replica", "content_digest": "c" * 64,
+            "content_artifact_id": "d" * 64, "text_digest": "5" * 64,
+        })
         self.memory.append_node("experiment-base-stat", "experiment", {
             "protocol_digest": "f" * 64, "inputs": ["1" * 64],
             "environment": "lab one", "completed_at": "2026-12-01T00:00:00Z",
@@ -627,6 +655,10 @@ class GraphMemoryTests(unittest.TestCase):
             },
             "replication_of": "experiment-base-stat",
         })
+        self.memory.append_edge("stat-base-input", "experiment-base-stat",
+                                "stat-source-base", "USES_INPUT")
+        self.memory.append_edge("stat-replica-input", "experiment-replica-stat",
+                                "stat-source-replica", "USES_INPUT")
         report = self.memory.validate_knowledge(persist=False)
         replica = next(item for item in report["experiments"]
                        if item["experiment_id"] == "experiment-replica-stat")
