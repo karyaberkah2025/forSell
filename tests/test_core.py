@@ -143,7 +143,7 @@ class ResearchCoreTests(unittest.TestCase):
             title="Invalid Unicode", summary="Invalid source bytes.",
             sources=(SourceMaterial(
                 uri="urn:test:unicode", media_type="text/plain",
-                captured_at="2026-12-05T00:00:00Z", content="bad\\ud800",
+                captured_at="2026-12-05T00:00:00Z", content="bad" + chr(0xD800),
             ),),
             claims=(ClaimDraft(statement="Claim.", evidence=(EvidenceDraft(
                 source_index=0, relation=EvidenceRelation.SUPPORTS,
