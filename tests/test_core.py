@@ -110,8 +110,8 @@ class ResearchCoreTests(unittest.TestCase):
         )
         backup_memory = GraphMemory(backup_path)
         self.assertEqual(
-            backup_memory.get_node("hadith-knowledge-1").content["statement"],
-            "persisted",
+            backup_memory.get_node("hadith-knowledge-1").content["title"],
+            "Sahih al-Bukhari 5688",
         )
         self.assertTrue(backup_memory.integrity_check()["healthy"])
         backup_memory.close()
