@@ -89,6 +89,57 @@ class GraphMemoryTests(unittest.TestCase):
         with self.assertRaises(Exception):
             self.memory._db.execute("DELETE FROM graph_events")
         self.assertEqual(self.memory.verify_event_chain(), ())
+\n
+    def test_research_bundle_projection_rolls_back_as_one_unit(self):
+        from engine.core import (
+            ClaimDraft, EvidenceDraft, ResearchDraft, ResearchIntelligenceCore,
+            ResearchRequest, SourceMaterial,
+        )
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.domain import EvidenceRelation
+
+        class Provider:
+            def research(self, request):
+                return ResearchDraft(
+                    title="Atomic result", summary="Must not partially persist",
+                    sources=(SourceMaterial("urn:atomic:1", "text/plain",
+                        "2026-12-06T00:00:00Z", "Atomic source content."),),
+                    claims=(ClaimDraft("Atomic claim.", (EvidenceDraft(
+                        0, EvidenceRelation.SUPPORTS, "line 1", "Source supports claim."
+                    ),)),),
+                )
+
+        artifact_path = Path(self.temp.name) / "atomic-artifacts"
+        with ContentAddressedArtifactStore(artifact_path) as store:
+            execution = ResearchIntelligenceCore(store).run(
+                ResearchRequest("Atomicity?", "Failure injection", "test",
+                                "2026-12-06T00:00:00Z"),
+                Provider(),
+            )
+
+        original_append_edge = self.memory.append_edge
+        calls = 0
+
+        def fail_on_second_edge(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("injected edge-write failure")
+            return original_append_edge(*args, **kwargs)
+
+        self.memory.append_edge = fail_on_second_edge
+        try:
+            with self.assertRaisesRegex(RuntimeError, "injected edge-write failure"):
+                self.memory.persist_research_bundle(
+                    execution.bundle.graph, execution.bundle.result,
+                    execution.bundle.experiments, execution.verification.to_dict(),
+                )
+        finally:
+            self.memory.append_edge = original_append_edge
+
+        self.assertEqual(self.memory.search_nodes("Atomic source content"), ())
+        self.assertEqual(self.memory.search_nodes("Atomic claim"), ())
+        self.assertEqual(self.memory.verify_event_chain(), ())
 
 
 if __name__ == "__main__":
