@@ -694,5 +694,27 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(claim["source_independence_status"], "independence_not_established")
 
 
+    def test_graph_memory_includes_registry_verifier_result_in_audit(self):
+        self.memory.append_node("registry-source", "source", {
+            "uri": "https://doi.org/10.1234/example",
+            "content_digest": "a" * 64,
+            "content_artifact_id": "b" * 64,
+            "doi": "10.1234/example",
+            "publisher": "Example Press",
+        })
+
+        class Verifier:
+            def verify(self, source):
+                self.assert_source = source["doi"]
+                return {"status": "registry_match", "registry": "test-registry"}
+
+        report = self.memory.validate_knowledge(
+            persist=False, source_verifier=Verifier()
+        )
+        source = next(item for item in report["sources"]
+                      if item["source_id"] == "registry-source")
+        self.assertEqual(source["registry_verification"]["status"], "registry_match")
+
+
 if __name__ == "__main__":
     unittest.main()
