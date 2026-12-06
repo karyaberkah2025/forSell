@@ -1,5 +1,5 @@
 [Unit]
-Description=BedRock privileged microVM control daemon
+Description=forSell BedRock control adapter
 After=systemd-user-sessions.service
 Wants=network.target
 
@@ -12,11 +12,13 @@ WorkingDirectory=/opt/forsell
 EnvironmentFile=-/etc/bedrock/control.env
 RuntimeDirectory=bedrock-control
 RuntimeDirectoryMode=0750
-ExecStart=/usr/bin/python3 -m bedrock.control_daemon
+ExecStart=/usr/bin/python3 -m forsell_control.control_daemon
 Restart=on-failure
 RestartSec=2s
 UMask=0077
 
+# sudo is required for the fixed, root-owned BedRock launcher. NNP and
+# RestrictSUIDSGID are deliberately not enabled on this adapter service.
 CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SETUID CAP_SETGID
 AmbientCapabilities=
 ProtectSystem=strict

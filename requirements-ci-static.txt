@@ -1,0 +1,4 @@
+# Independent static analyzer for Python >=3.11 qualification environments.
+# Install with: python -m pip install --require-hashes -r requirements-ci-static.txt
+pyflakes==4.1.0 \
+    --hash=sha256:b2e05e6bac8e49b67be2a6ffa63422c60f7193fc72e8180255907b41ec997dc1

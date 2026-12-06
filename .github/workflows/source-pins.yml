@@ -1,0 +1,53 @@
+name: Exact source pin verification
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bedrock/**"
+      - "deploy/**"
+      - "spec/**"
+      - "sandbox/**"
+      - "systemd/**"
+      - "policy/**"
+      - "polkit/**"
+      - "ci/**"
+      - "research/**"
+      - "vendor/aself/**"
+      - "integrations/source-pins.json"
+      - "scripts/verify_source_pins.py"
+      - "verification/**"
+      - "requirements-ci-static.txt"
+      - "tests/test_*"
+  pull_request:
+    branches: [main]
+    paths:
+      - "bedrock/**"
+      - "deploy/**"
+      - "spec/**"
+      - "sandbox/**"
+      - "systemd/**"
+      - "policy/**"
+      - "polkit/**"
+      - "ci/**"
+      - "research/**"
+      - "vendor/aself/**"
+      - "integrations/source-pins.json"
+      - "scripts/verify_source_pins.py"
+      - "verification/**"
+      - "requirements-ci-static.txt"
+      - "tests/test_*"
+
+permissions:
+  contents: read
+
+jobs:
+  exact-source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+      - name: Verify BedRock and aSelf Git blob identities
+        run: python scripts/verify_source_pins.py

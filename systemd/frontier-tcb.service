@@ -1,0 +1,42 @@
+[Unit]
+Description=FRONTIER dedicated systemd Trusted Computing Base
+After=dbus.service systemd-logind.service frontier-wal-anchor.service
+Requires=dbus.service frontier-wal-anchor.service
+
+[Service]
+Type=simple
+User=frontier-tcb
+Group=frontier-tcb
+SupplementaryGroups=frontier-backend
+WorkingDirectory=/opt/frontier
+Environment=FRONTIER_TCB_CONFIG=/etc/frontier-tcb/config.json
+ExecStart=/usr/libexec/frontier-tcb-daemon
+Restart=on-failure
+RestartSec=2s
+UMask=0077
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+
+StateDirectory=frontier-tcb
+StateDirectoryMode=0700
+RuntimeDirectory=frontier-tcb
+RuntimeDirectoryMode=0750
+ReadWritePaths=/var/lib/frontier-tcb /run/frontier-tcb
+
+[Install]
+WantedBy=multi-user.target
