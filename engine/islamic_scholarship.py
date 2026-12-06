@@ -195,7 +195,9 @@ def register_scholar_opinion(
         "school_or_method": school_or_method,
         "disagreement_note": disagreement_note,
         "evidence_type": "scholarly_interpretation",
-        "text_verified": True,
+        "text_verified": False,
+        "source_locator_provided": True,
+        "position_status": "user_attested_not_independently_verified",
         "empirical_validation_status": "not_assessed",
         "captured_at": datetime.now(timezone.utc).isoformat(),
     }
