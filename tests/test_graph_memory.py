@@ -607,5 +607,34 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(source_node.content["authors"], ["A. Researcher"])
 
 
+    def test_replication_uses_reported_standard_errors_without_claiming_equivalence(self):
+        self.memory.append_node("experiment-base-stat", "experiment", {
+            "protocol_digest": "f" * 64, "inputs": ["1" * 64],
+            "environment": "lab one", "completed_at": "2026-12-01T00:00:00Z",
+            "claim_ids": ["claim-stat"],
+            "outcome": {
+                "metric": "response", "value": "10.0", "unit": "units",
+                "standard_error": "0.5", "sample_size": 50,
+            },
+        })
+        self.memory.append_node("experiment-replica-stat", "experiment", {
+            "protocol_digest": "f" * 64, "inputs": ["2" * 64],
+            "environment": "lab two", "completed_at": "2026-12-02T00:00:00Z",
+            "claim_ids": ["claim-stat"],
+            "outcome": {
+                "metric": "response", "value": "10.2", "unit": "units",
+                "standard_error": "0.5", "sample_size": 50,
+            },
+            "replication_of": "experiment-base-stat",
+        })
+        report = self.memory.validate_knowledge(persist=False)
+        replica = next(item for item in report["experiments"]
+                       if item["experiment_id"] == "experiment-replica-stat")
+        comparison = replica["statistical_comparison"]
+        self.assertEqual(comparison["method"], "two-sided_wald_z_approximation")
+        self.assertEqual(comparison["status"], "no_detectable_difference_at_alpha_0_05")
+        self.assertEqual(replica["scientific_replication_conclusion"], "not_determined")
+
+
 if __name__ == "__main__":
     unittest.main()
