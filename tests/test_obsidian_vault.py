@@ -40,6 +40,33 @@ class ObsidianVaultTests(unittest.TestCase):
             [("B", None, "Bee", False), ("C", "#Methods", None, True)],
         )
 
+    def test_inline_quoted_frontmatter_list_preserves_commas_and_spaces(self):
+        note = parse_note(
+            "metadata.md",
+            '---\\ntags: ["deep topic", "one,two", plain]\\n---\\nBody\\n',
+        )
+        self.assertEqual(note.tags, ("deep topic", "one,two", "plain"))
+
+    def test_vault_sync_rolls_back_all_graph_changes_on_edge_failure(self):
+        original = self.memory.append_edge
+        calls = 0
+
+        def fail_second(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise RuntimeError("injected vault edge failure")
+            return original(*args, **kwargs)
+
+        self.memory.append_edge = fail_second
+        try:
+            with self.assertRaisesRegex(RuntimeError, "injected vault edge failure"):
+                self.vault.sync()
+        finally:
+            self.memory.append_edge = original
+        self.assertEqual(self.memory.list_nodes(), ())
+        self.assertEqual(self.memory.verify_event_chain(), ())
+
     def test_sync_creates_durable_note_graph_and_current_backlinks(self):
         report = self.vault.sync()
         self.assertEqual((report.scanned, report.changed_versions), (3, 3))
