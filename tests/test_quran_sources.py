@@ -125,7 +125,7 @@ class QuranFoundationSearchTests(unittest.TestCase):
             record.source_metadata["grade_scope"],
             "transcribed source-provided gradings; not independently adjudicated",
         )
-        self.assertIn("/content/api/v4/hadith_references/by_ayah/16%3A69/hadiths",
+        self.assertIn("/content/api/v4/hadith_references/by_ayah/16:69/hadiths",
                       opener.requests[1].full_url)
         self.assertEqual(
             parse_qs(opener.requests[0].data.decode("ascii"))["scope"],
