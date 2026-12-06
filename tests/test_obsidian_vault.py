@@ -95,15 +95,15 @@ class ObsidianVaultTests(unittest.TestCase):
             ["B.md"],
         )
         self.memory.close()
-        with GraphMemory(Path(self.temp.name) / "graph.sqlite3") as reopened:
-            reopened_vault = ObsidianVault(self.root, reopened)
-            self.assertEqual(
-                [item.content["path"] for item in reopened_vault.search_notes("revised destination")],
-                ["B.md"],
-            )
-            (self.root / "B.md").unlink()
-            reopened_vault.sync()
-            self.assertEqual(reopened_vault.search_notes("revised destination"), ())
+        self.memory = GraphMemory(Path(self.temp.name) / "graph.sqlite3")
+        reopened_vault = ObsidianVault(self.root, self.memory)
+        self.assertEqual(
+            [item.content["path"] for item in reopened_vault.search_notes("revised destination")],
+            ["B.md"],
+        )
+        (self.root / "B.md").unlink()
+        reopened_vault.sync()
+        self.assertEqual(reopened_vault.search_notes("revised destination"), ())
 
     def test_changed_note_versions_do_not_leave_stale_backlinks(self):
         self.vault.sync()
