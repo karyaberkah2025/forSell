@@ -52,6 +52,13 @@ class SourceSnapshot:
     media_type: str
     content_digest: str
     content_artifact_id: str
+    publisher: str | None = None
+    authors: tuple[str, ...] = ()
+    published_at: str | None = None
+    doi: str | None = None
+    source_type: str | None = None
+    peer_reviewed: bool | None = None
+    independence_group: str | None = None
 
     def __post_init__(self) -> None:
         _id(self.source_id, "source_id")
@@ -60,19 +67,45 @@ class SourceSnapshot:
         _text(self.media_type, "media_type", max_length=255)
         _id(self.content_digest, "content_digest")
         _id(self.content_artifact_id, "content_artifact_id")
+        if self.publisher is not None:
+            _text(self.publisher, "publisher", max_length=512)
+        if type(self.authors) is not tuple:
+            raise ValueError("authors must be a tuple")
+        for author in self.authors:
+            _text(author, "author", max_length=256)
+        for name, value in (("published_at", self.published_at), ("doi", self.doi),
+                            ("source_type", self.source_type),
+                            ("independence_group", self.independence_group)):
+            if value is not None:
+                _text(value, name, max_length=512)
+        if self.peer_reviewed is not None and type(self.peer_reviewed) is not bool:
+            raise ValueError("peer_reviewed must be boolean or None")
 
     @classmethod
     def create(cls, *, uri: str, captured_at: str, media_type: str,
-               content_digest: str, content_artifact_id: str) -> "SourceSnapshot":
+               content_digest: str, content_artifact_id: str,
+               publisher: str | None = None, authors: tuple[str, ...] = (),
+               published_at: str | None = None, doi: str | None = None,
+               source_type: str | None = None, peer_reviewed: bool | None = None,
+               independence_group: str | None = None) -> "SourceSnapshot":
         body = {"uri": uri, "captured_at": captured_at, "media_type": media_type,
-                "content_digest": content_digest, "content_artifact_id": content_artifact_id}
-        return cls(stable_id("source-snapshot", body), **body)
+                "content_digest": content_digest, "content_artifact_id": content_artifact_id,
+                "publisher": publisher, "authors": list(authors),
+                "published_at": published_at, "doi": doi, "source_type": source_type,
+                "peer_reviewed": peer_reviewed, "independence_group": independence_group}
+        return cls(stable_id("source-snapshot", body), uri, captured_at, media_type,
+                   content_digest, content_artifact_id, publisher, authors, published_at,
+                   doi, source_type, peer_reviewed, independence_group)
 
-    def to_dict(self) -> dict[str, str]:
+    def to_dict(self) -> dict[str, Any]:
         return {"source_id": self.source_id, "uri": self.uri,
                 "captured_at": self.captured_at, "media_type": self.media_type,
                 "content_digest": self.content_digest,
-                "content_artifact_id": self.content_artifact_id}
+                "content_artifact_id": self.content_artifact_id,
+                "publisher": self.publisher, "authors": list(self.authors),
+                "published_at": self.published_at, "doi": self.doi,
+                "source_type": self.source_type, "peer_reviewed": self.peer_reviewed,
+                "independence_group": self.independence_group}
 
 
 @dataclass(frozen=True, slots=True)
