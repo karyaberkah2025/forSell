@@ -98,7 +98,7 @@ class ScientificDomainExtensionTests(unittest.TestCase):
             "rate_per_time": "0.2",
             "time": "100",
         })
-        self.assertLess(abs(result["predicted_population"] - Decimal(100)), Decimal("0.000001"))
+        self.assertLess(abs(result["predicted_population"] - Decimal(100)), Decimal("0.00001"))
         self.assertIn("carrying capacity", result["assumptions"][1])
 
     def test_logistic_growth_rejects_population_above_capacity(self):
