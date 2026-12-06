@@ -309,10 +309,10 @@ def synthesize(
                 if explored >= cfg.max_candidates:
                     return SynthesisResult(None, None, explored, len(train), len(validation),
                                            False, tuple(sorted(observed_counterexamples)), "candidate budget exhausted")
+                explored += 1
                 signature = _apply_examples(candidate, train)
                 if signature is None:
                     continue
-                explored += 1
                 count = seen_signatures.get(signature, 0)
                 if count >= cfg.max_per_training_signature:
                     continue
