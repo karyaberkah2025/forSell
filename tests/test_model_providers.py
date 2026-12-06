@@ -172,7 +172,7 @@ class AnthropicMessagesProviderTests(unittest.TestCase):
             "json_schema",
         )
         self.assertEqual(opener.request.get_header("X-api-key"), "unit-test-anthropic-key")
-        self.assertEqual(opener.request.get_header("Anthropic-version"), "2023-06-01")
+        self.assertEqual(opener.request.get_header("Anthropic-version"), "2026-10-21")
 
     def test_anthropic_plan_float_inputs_are_rejected_by_canonical_contract(self):
         response = {
