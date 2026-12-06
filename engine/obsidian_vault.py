@@ -585,12 +585,26 @@ def validate_canvas(canvas: Any) -> tuple[str, ...]:
         for key in ("x", "y", "width", "height"):
             if type(node.get(key)) is not int:
                 errors.append(f"nodes[{index}].{key} must be an integer")
+        if type(node.get("width")) is int and node["width"] <= 0:
+            errors.append(f"nodes[{index}].width must be positive")
+        if type(node.get("height")) is int and node["height"] <= 0:
+            errors.append(f"nodes[{index}].height must be positive")
+        color = node.get("color")
+        if color is not None and not (
+            type(color) is str and (color in {"1", "2", "3", "4", "5", "6"} or
+                                    re.fullmatch(r"#[0-9A-Fa-f]{6}", color))
+        ):
+            errors.append(f"nodes[{index}].color must be a preset or six-digit hex color")
         if kind == "text" and type(node.get("text")) is not str:
             errors.append(f"nodes[{index}].text must be a string")
         if kind == "file" and type(node.get("file")) is not str:
             errors.append(f"nodes[{index}].file must be a string")
         if kind == "link" and type(node.get("url")) is not str:
             errors.append(f"nodes[{index}].url must be a string")
+        if kind == "group" and node.get("backgroundStyle") not in (
+            None, "cover", "ratio", "repeat"
+        ):
+            errors.append(f"nodes[{index}].backgroundStyle is invalid")
     edge_ids: set[str] = set()
     for index, edge in enumerate(edges):
         if type(edge) is not dict:
@@ -604,6 +618,20 @@ def validate_canvas(canvas: Any) -> tuple[str, ...]:
         else:
             edge_ids.add(edge_id)
         for key in ("fromNode", "toNode"):
-            if edge.get(key) not in ids:
+            if type(edge.get(key)) is not str or edge.get(key) not in ids:
                 errors.append(f"edges[{index}].{key} references a missing node")
+        for key in ("fromSide", "toSide"):
+            if edge.get(key) not in (None, "top", "right", "bottom", "left"):
+                errors.append(f"edges[{index}].{key} is invalid")
+        for key in ("fromEnd", "toEnd"):
+            if edge.get(key) not in (None, "none", "arrow"):
+                errors.append(f"edges[{index}].{key} is invalid")
+        if "label" in edge and type(edge["label"]) is not str:
+            errors.append(f"edges[{index}].label must be a string")
+        color = edge.get("color")
+        if color is not None and not (
+            type(color) is str and (color in {"1", "2", "3", "4", "5", "6"} or
+                                    re.fullmatch(r"#[0-9A-Fa-f]{6}", color))
+        ):
+            errors.append(f"edges[{index}].color must be a preset or six-digit hex color")
     return tuple(errors)
