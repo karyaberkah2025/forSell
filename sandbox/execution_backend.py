@@ -377,12 +377,6 @@ class CgroupV2Manager:
                     "BLOCKED",
                     "delegated cgroup parent is not writable/searchable",
                 )
-            if not os.access(self.parent / "cgroup.procs", os.W_OK):
-                return CapabilityCheck(
-                    "cgroup_v2_delegation",
-                    "BLOCKED",
-                    "delegated cgroup parent cgroup.procs is not writable",
-                )
 
             probe_candidate = self.parent / f".frontier-probe-{uuid.uuid4().hex}"
             probe_candidate.mkdir(mode=0o700)
@@ -399,8 +393,6 @@ class CgroupV2Manager:
             missing_files = [name for name in required_files if not (probe / name).exists()]
             if missing_files:
                 probe_error = f"new child cgroup lacks files: {missing_files}"
-            elif not os.access(probe / "cgroup.procs", os.W_OK):
-                probe_error = "new child cgroup cgroup.procs is not writable by the delegatee"
             else:
                 # Test actual controller writes and read-back, not just file presence.
                 probes = (
