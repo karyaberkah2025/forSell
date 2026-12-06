@@ -310,7 +310,7 @@ class GraphMemory:
         return tuple(ordered)
 
     def list_nodes(self, node_type: str | None = None,
-                   limit: int = 10000) -> tuple[GraphNode, ...]:
+                   limit: int = 100000) -> tuple[GraphNode, ...]:
         """List the latest version of each node, optionally filtered by type."""
         if type(limit) is not int or not 1 <= limit <= 100000:
             raise ValueError("limit must be in [1, 100000]")
