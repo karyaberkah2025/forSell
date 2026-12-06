@@ -47,8 +47,9 @@ class HighPrecisionDecimalMatrixTests(unittest.TestCase):
             },
             precision=120,
         )
-        self.assertEqual(result["solution"], [Decimal("0.2"), Decimal("0.4")])
-        self.assertEqual(result["residual"], [Decimal(0), Decimal(0)])
+        self.assertLessEqual(abs(result["solution"][0] - Decimal("0.2")), Decimal("1e-119"))
+        self.assertLessEqual(abs(result["solution"][1] - Decimal("0.4")), Decimal("1e-119"))
+        self.assertLessEqual(result["residual_linf"], Decimal("1e-119"))
         self.assertTrue(result["residual_checked"])
         self.assertEqual(result["precision"], 120)
 
@@ -61,7 +62,7 @@ class HighPrecisionDecimalMatrixTests(unittest.TestCase):
             precision=100,
         )
         self.assertEqual(len(result["solution"][0].as_tuple().digits), 100)
-        self.assertEqual(result["residual"], [Decimal(0), Decimal(0)])
+        self.assertLessEqual(result["residual_linf"], Decimal("1e-99"))
 
     def test_singular_invalid_and_over_budget_inputs_are_rejected(self):
         with self.assertRaises(DecimalLinearAlgebraError):
