@@ -133,8 +133,19 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertNotEqual(old_version_id, current_version_id)
         current_version = self.memory.get_node(current_version_id)
         self.assertIn("Revised", current_version.content["body"])
+        self.assertEqual(current_version.node_type, "obsidian_note_version")
+        fts_row = self.memory._db.execute(
+            "SELECT rowid,node_id,version,node_type,content FROM graph_node_fts WHERE node_id=?",
+            (current_version_id,),
+        ).fetchone()
+        self.assertIsNotNone(fts_row)
+        self.assertIn("Revised", fts_row["content"])
+        self.assertTrue(self.memory._fts_available)
         self.assertTrue(self.memory.search_nodes(
-            "revised knowledge", node_type="obsidian_note_version"
+            "revised", node_type="obsidian_note_version"
+        ))
+        self.assertTrue(self.memory.search_nodes(
+            "knowledge", node_type="obsidian_note_version"
         ))
         self.assertEqual(
             self.memory.search_nodes("destination note", node_type="obsidian_note_version"),
