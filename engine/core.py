@@ -185,10 +185,16 @@ class ResearchIntelligenceCore:
     """Run one bounded research job and publish only a verified bundle."""
 
     def __init__(self, artifact_store: ContentAddressedArtifactStore, graph_memory=None,
-                 obsidian_vault=None, experiment_runner=None):
+                 obsidian_vault=None, experiment_runner=None, *,
+                 owns_artifact_store: bool = False, workspace_path=None):
         if not isinstance(artifact_store, ContentAddressedArtifactStore):
             raise TypeError("artifact_store must be a ContentAddressedArtifactStore")
         self._store = artifact_store
+        self._owns_artifact_store = owns_artifact_store
+        self._workspace_path = (
+            str(workspace_path) if workspace_path is not None
+            else str(artifact_store.storage_dir.parent)
+        )
         self._obsidian_vault = obsidian_vault
         self._experiment_runner = experiment_runner
         self._owns_graph_memory = False
@@ -209,6 +215,51 @@ class ResearchIntelligenceCore:
         if self._owns_graph_memory and self._graph_memory is not None:
             self._graph_memory.close()
             self._owns_graph_memory = False
+        if self._owns_artifact_store:
+            self._store.close()
+            self._owns_artifact_store = False
+
+    @classmethod
+    def open_workspace(cls, workspace_dir, *, max_artifact_size=None):
+        """Open a durable Research Core workspace with colocated artifacts and Graph Memory."""
+        from pathlib import Path
+
+        root = Path(workspace_dir).expanduser()
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root = root.resolve(strict=True)
+        artifacts_dir = root / "artifacts"
+        if max_artifact_size is None:
+            store = ContentAddressedArtifactStore(artifacts_dir)
+        else:
+            store = ContentAddressedArtifactStore(
+                artifacts_dir, max_artifact_size=max_artifact_size,
+            )
+        memory = GraphMemory(root / "graph-memory.sqlite3")
+        try:
+            return cls(
+                store, graph_memory=memory, owns_artifact_store=True,
+                workspace_path=root,
+            )
+        except Exception:
+            memory.close()
+            store.close()
+            raise
+
+    @classmethod
+    def from_environment(cls, *, workspace_dir=None):
+        """Open the configured persistent workspace; requires an explicit durable path."""
+        import os
+
+        configured = workspace_dir or os.environ.get("FORESELL_WORKSPACE_DIR")
+        if type(configured) is not str or not configured.strip():
+            raise ValueError(
+                "Set FORESELL_WORKSPACE_DIR or pass workspace_dir to open a durable workspace"
+            )
+        return cls.open_workspace(configured)
+
+    @property
+    def workspace_path(self) -> str:
+        return self._workspace_path
 
     def __enter__(self) -> "ResearchIntelligenceCore":
         return self
