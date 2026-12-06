@@ -278,6 +278,83 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                 finally:
                     memory.close()
 
+    def test_clinical_trial_registry_record_is_persisted_and_linked_to_workspace_graph(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with ContentAddressedArtifactStore(root / "artifacts") as store:
+                memory = GraphMemory(root / "graph.sqlite3")
+                try:
+                    record = LiteratureRecord(
+                        provider="ClinicalTrials.gov",
+                        record_id="NCT01234567",
+                        title="A registered controlled study",
+                        abstract="Registry summary.",
+                        authors=(),
+                        journal=None,
+                        published_at="2025-01-01",
+                        doi=None,
+                        uri="https://clinicaltrials.gov/study/NCT01234567",
+                        source_type="clinical_trial_registry",
+                        peer_reviewed=None,
+                        registry_status="COMPLETED",
+                        study_type="INTERVENTIONAL",
+                        phases=("PHASE2",),
+                        conditions=("Condition A",),
+                        interventions=("Candidate compound",),
+                        primary_outcomes=("Primary outcome measure",),
+                        start_date="2025-02",
+                        completion_date="2025-12",
+                        lead_sponsor="Example University",
+                        results_available=True,
+                    )
+
+                    def no_records(provider):
+                        def search(query, **_options):
+                            return LiteratureSearchResult(
+                                provider=provider,
+                                query=query,
+                                total_hits=0,
+                                records=(),
+                                captured_at="2026-12-07T00:00:00Z",
+                            )
+                        return search
+
+                    def clinical_trials(query, **_options):
+                        return LiteratureSearchResult(
+                            provider="ClinicalTrials.gov",
+                            query=query,
+                            total_hits=1,
+                            records=(record,),
+                            captured_at="2026-12-07T00:00:00Z",
+                        )
+
+                    report = LiteratureKnowledgeAcquirer(
+                        europe_pmc_search=no_records("Europe PMC"),
+                        arxiv_search=no_records("arXiv"),
+                        clinical_trials_search=clinical_trials,
+                    ).acquire(
+                        "Condition A candidate compound",
+                        artifact_store=store,
+                        graph_memory=memory,
+                    )
+                    self.assertEqual(len(report.source_node_ids), 1)
+                    node_id = report.source_node_ids[0]
+                    node = memory.get_node(node_id)
+                    self.assertEqual(node.content["provider"], "ClinicalTrials.gov")
+                    self.assertEqual(node.content["registry_status"], "COMPLETED")
+                    self.assertEqual(node.content["phases"], ["PHASE2"])
+                    self.assertEqual(node.content["peer_reviewed"], None)
+                    stored = store.get(
+                        "research.literature_record",
+                        node.content["source_artifact_id"],
+                    )
+                    self.assertEqual(stored["record_id"], "NCT01234567")
+                    self.assertEqual(stored["lead_sponsor"], "Example University")
+                    self.assertEqual(memory.verify_event_chain(), ())
+                    self.assertEqual(memory.verify_projection(), ())
+                finally:
+                    memory.close()
+
 
 if __name__ == "__main__":
     unittest.main()
