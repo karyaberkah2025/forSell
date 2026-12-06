@@ -701,7 +701,7 @@ class GraphMemory:
                 for source in supporting_sources:
                     content = node_by_id[source["source_id"]].content
                     for field, prefix in (("doi", "doi:"), ("content_digest", "digest:"),
-                                          ("independence_group", "group:")):
+                                          ("text_digest", "text:"), ("independence_group", "group:")):
                         value = content.get(field)
                         if type(value) is str and value.strip():
                             fingerprints.setdefault(prefix + value.casefold().strip(), set()).add(
@@ -759,6 +759,14 @@ class GraphMemory:
 
             experiment_nodes = [node for node in nodes if node.node_type == "experiment"]
             experiment_by_id = {node.node_id: node for node in experiment_nodes}
+            experiment_input_digests: dict[str, set[str]] = {}
+            for edge in edges:
+                if edge["relation"] != "USES_INPUT" or edge["source_id"] not in experiment_by_id:
+                    continue
+                input_node = node_by_id.get(edge["target_id"])
+                digest = input_node.content.get("text_digest") if input_node else None
+                if type(digest) is str and re.fullmatch(r"[0-9a-f]{64}", digest):
+                    experiment_input_digests.setdefault(edge["source_id"], set()).add(digest)
             experiment_reports = []
             for experiment in experiment_nodes:
                 data = experiment.content
@@ -778,9 +786,11 @@ class GraphMemory:
                     original_data = original.content
                     if data.get("protocol_digest") != original_data.get("protocol_digest"):
                         issues.append("protocol_mismatch")
-                    current_inputs = set(data.get("inputs", []))
-                    original_inputs = set(original_data.get("inputs", []))
-                    if not current_inputs or not original_inputs or current_inputs & original_inputs:
+                    current_inputs = experiment_input_digests.get(experiment.node_id, set())
+                    original_inputs = experiment_input_digests.get(original.node_id, set())
+                    if not current_inputs or not original_inputs:
+                        issues.append("input_content_provenance_missing")
+                    elif current_inputs & original_inputs:
                         issues.append("independent_inputs_not_established")
                     if data.get("environment") == original_data.get("environment"):
                         issues.append("distinct_environment_not_established")
