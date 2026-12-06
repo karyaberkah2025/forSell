@@ -50,6 +50,14 @@ class IsolatedWorkerTests(unittest.TestCase):
             "temporary-worker-directory-only",
         )
         self.assertTrue(isolation["syscalls"]["network_syscalls_denied"])
+        self.assertEqual(
+            isolation["syscalls"]["profile"],
+            "repository_reviewed_default_deny_worker_allowlist",
+        )
+        self.assertEqual(isolation["syscalls"]["default_action"], "EPERM")
+        self.assertTrue(isolation["syscalls"]["executable_memory_denied"])
+        self.assertNotIn("socket", isolation["syscalls"]["allowed_syscalls"])
+        self.assertNotIn("connect", isolation["syscalls"]["allowed_syscalls"])
         self.assertGreaterEqual(isolation["resource_limits"]["cpu_seconds"], 1)
 
     def test_builtin_statistical_method_executes_inside_isolated_worker(self):
