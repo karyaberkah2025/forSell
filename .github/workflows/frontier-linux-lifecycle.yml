@@ -84,11 +84,16 @@ jobs:
         run: python -m compileall -q sandbox systemd policy polkit verification ci research tests engine forsell_control
       - name: Run independent Pyflakes gate with negative controls
         run: python ci/pyflakes_gate.py ci sandbox engine verification/independent_report_verifier.py forsell_control tests/test_*.py
+      - name: Prove delegated cgroup v2 CPU, memory and PID enforcement
+        run: |
+          set -euo pipefail
+          test -n "${FRONTIER_CGROUP_PARENT:-}"
+          python -m pytest -q -rs tests/test_lifecycle_resource_enforcement.py
       - name: Build and probe the native clone3 launcher
         run: python -m pytest -q tests/test_clone3_native_build.py
       - name: Run Lane P contracts and failure-path tests
         run: |
-          python -m pytest -q \
+          python -m pytest -q -rs \
             tests/test_lane_p_integration.py \
             tests/test_run_envelope_contract.py \
             tests/test_systemd_tcb_daemon.py \
@@ -113,7 +118,6 @@ jobs:
             tests/test_worker_credential_evidence.py \
             tests/test_lifecycle_full.py \
             tests/test_lifecycle_primitive.py \
-            tests/test_lifecycle_resource_enforcement.py \
             tests/test_sandbox_cleanup.py \
             tests/test_systemd_tcb_startup_recovery.py \
             tests/test_tcb_runtime_probe_cleanup.py
