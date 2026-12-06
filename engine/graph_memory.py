@@ -799,8 +799,16 @@ class GraphMemory:
                         issues.append("independent_inputs_not_established")
                     if data.get("environment") == original_data.get("environment"):
                         issues.append("distinct_environment_not_established")
-                    if not set(data.get("claim_ids", [])) & set(original_data.get("claim_ids", [])):
+                    shared_claim_ids = (
+                        set(data.get("claim_ids", [])) & set(original_data.get("claim_ids", []))
+                    )
+                    if not shared_claim_ids:
                         issues.append("no_shared_target_claim")
+                    elif any(
+                        claim_id not in node_by_id or node_by_id[claim_id].node_type != "claim"
+                        for claim_id in shared_claim_ids
+                    ):
+                        issues.append("target_claim_provenance_missing")
                     if not data.get("completed_at") or not original_data.get("completed_at"):
                         issues.append("experiment_completion_missing")
                 outcome = data.get("outcome")
