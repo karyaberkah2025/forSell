@@ -96,6 +96,10 @@ class GraphMemoryTests(unittest.TestCase):
             [("note-b", "note-c")],
         )
         self.assertEqual(
+            [edge.edge_id for edge in self.memory.neighbors("note-b", relation="LINKS_TO")],
+            ["edge-ab"],
+        )
+        self.assertEqual(
             [node.node_id for node in self.memory.traverse(
                 "note-a", max_depth=2, direction="outgoing"
             )],
