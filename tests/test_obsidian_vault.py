@@ -100,6 +100,76 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertTrue(any("duplicate node id" in item for item in errors))
         self.assertTrue(any("missing node" in item for item in errors))
 
+    def test_research_core_publishes_verified_result_as_linked_vault_notes(self):
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.core import (
+            ClaimDraft, EvidenceDraft, ResearchDraft, ResearchIntelligenceCore,
+            ResearchRequest, SourceMaterial,
+        )
+        from engine.domain import EvidenceRelation
+
+        class Provider:
+            def research(self, request):
+                return ResearchDraft(
+                    title="A tested research result",
+                    summary="A result published as native Markdown notes.",
+                    sources=(SourceMaterial(
+                        "https://example.org/paper", "text/plain",
+                        "2026-12-06T00:00:00Z", "The measured value is 23.",
+                    ),),
+                    claims=(ClaimDraft("The measured value is 23.", (
+                        EvidenceDraft(0, EvidenceRelation.SUPPORTS, "paragraph 1",
+                                      "The source states the value explicitly."),
+                    )),),
+                )
+
+        with ContentAddressedArtifactStore(Path(self.temp.name) / "artifacts") as store:
+            execution = ResearchIntelligenceCore(
+                store, graph_memory=self.memory, obsidian_vault=self.vault
+            ).run(
+                ResearchRequest("What value was measured?", "Single source", "test",
+                                "2026-12-06T00:00:00Z"),
+                Provider(),
+            )
+        result_path = "research/" + execution.bundle.result.result_id[:20] + ".md"
+        result_note = self.root / result_path
+        self.assertTrue(result_note.is_file())
+        self.assertIn("A native Markdown notes", result_note.read_text(encoding="utf-8"))
+        claim_path = "claims/" + execution.bundle.graph.claims[next(iter(
+            execution.bundle.graph.claims
+        ))].claim_id[:20] + ".md"
+        self.assertEqual([path for path, _ in self.vault.backlinks(claim_path)], [result_path])
+        source_path = "sources/" + execution.bundle.graph.sources[next(iter(
+            execution.bundle.graph.sources
+        ))].source_id[:20] + ".md"
+        source_backlinks = {path for path, _ in self.vault.backlinks(source_path)}
+        self.assertIn(claim_path, source_backlinks)
+        self.assertIn(result_path, source_backlinks)
+        self.assertEqual(self.memory.verify_event_chain(), ())
+
+    def test_obisidian_cli_sync_and_export_are_executable(self):
+        import contextlib
+        import io
+        from engine.obsidian_cli import main
+
+        graph_db = Path(self.temp.name) / "cli-graph.sqlite3"
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main([
+                "--vault", str(self.root), "--graph-db", str(graph_db), "sync"
+            ]), 0)
+        sync_report = json.loads(output.getvalue())
+        self.assertEqual(sync_report["scanned"], 3)
+        self.assertEqual(sync_report["event_chain_errors"], [])
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main([
+                "--vault", str(self.root), "--graph-db", str(graph_db),
+                "export-canvas", "exports/cli.canvas",
+            ]), 0)
+        self.assertTrue((self.root / "exports" / "cli.canvas").is_file())
+
     def test_path_escape_and_invalid_frontmatter_are_rejected(self):
         with self.assertRaises(VaultError):
             self.vault._safe_path("../outside.md")
