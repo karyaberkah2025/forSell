@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from decimal import Context, Decimal, InvalidOperation, localcontext
 from fractions import Fraction
-import heapq
 import math
 import re
 from typing import Any
