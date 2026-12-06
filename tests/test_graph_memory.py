@@ -30,6 +30,26 @@ class GraphMemoryTests(unittest.TestCase):
                              "A measured effect exists")
             self.assertEqual(reopened.verify_event_chain(), ())
 
+    def test_projection_audit_detects_tampering_while_event_chain_remains_valid(self):
+        self.memory.append_node("projection-node", "claim", {"statement": "original"})
+        self.memory._db.execute("DROP TRIGGER graph_nodes_no_update")
+        self.memory._db.execute(
+            "UPDATE graph_node_versions SET content_json=? WHERE node_id=? AND version=1",
+            (b'{"statement":"tampered"}', "projection-node"),
+        )
+        self.assertEqual(self.memory.verify_event_chain(), ())
+        errors = self.memory.verify_projection()
+        self.assertTrue(any("node projection mismatch projection-node" in item for item in errors))
+
+    def test_projection_audit_accepts_consistent_node_and_edge_events(self):
+        self.memory.append_node("projection-source", "source", {"title": "source"})
+        self.memory.append_node("projection-claim", "claim", {"statement": "claim"})
+        self.memory.append_edge(
+            "projection-edge", "projection-claim", "projection-source", "SUPPORTS",
+            {"locator": "p. 1"},
+        )
+        self.assertEqual(self.memory.verify_projection(), ())
+
     def test_concurrent_writers_use_serializable_event_chain(self):
         second = GraphMemory(self.path)
         errors = []
