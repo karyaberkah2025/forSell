@@ -287,7 +287,7 @@ class ObsidianVault:
                     candidate = source_path
                 else:
                     normalized = target.replace("\\", "/").lstrip("/")
-                    if not Path(normalized).suffix:
+                    if not normalized.lower().endswith(".md"):
                         normalized += ".md"
                     direct = by_path.get(normalized.casefold())
                     if direct:
@@ -525,8 +525,7 @@ class ObsidianVault:
 
     def export_canvas(self, destination: str | Path,
                       note_paths: Iterable[str] | None = None) -> Path:
-        if not self._notes:
-            self.scan()
+        self.scan()
         selected = set(note_paths) if note_paths is not None else set(self._notes)
         unknown = selected - set(self._notes)
         if unknown:
@@ -604,7 +603,7 @@ def validate_canvas(canvas: Any) -> tuple[str, ...]:
         else:
             ids.add(node_id)
         kind = node.get("type")
-        if kind not in node_types:
+        if type(kind) is not str or kind not in node_types:
             errors.append(f"nodes[{index}].type is unsupported")
         for key in ("x", "y", "width", "height"):
             if type(node.get(key)) is not int:
