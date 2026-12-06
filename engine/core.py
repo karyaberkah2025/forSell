@@ -34,6 +34,7 @@ class ResearchStage(str, Enum):
     EVIDENCE_GRAPH_BUILT = "evidence_graph_built"
     RESULT_ASSEMBLED = "result_assembled"
     VERIFIED = "verified"
+    KNOWLEDGE_VALIDATED = "knowledge_validated"
     PUBLISHED = "published"
 
 
@@ -485,6 +486,14 @@ class ResearchIntelligenceCore:
                     graph, result, tuple(experiments), verification.to_dict(),
                     request.knowledge_context,
                 )
+                validation_report = memory.validate_knowledge(persist=True)
+                events.append(StageEvent(
+                    ResearchStage.KNOWLEDGE_VALIDATED,
+                    "knowledge provenance audit persisted; "
+                    + f"claims={validation_report['summary']['claim_count']}, "
+                    + f"conflicts={validation_report['summary']['conflicted']}, "
+                    + f"insufficient={validation_report['summary']['insufficient_evidence']}",
+                ))
             except Exception as exc:
                 raise ResearchExecutionError(
                     ResearchStage.PUBLISHED,
