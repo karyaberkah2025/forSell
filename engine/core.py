@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from enum import Enum
+from decimal import Decimal, InvalidOperation
 import hashlib
 import re
 from typing import Any, Protocol
@@ -638,6 +639,17 @@ class ResearchIntelligenceCore:
                 raise ValueError("replication_of must be a SHA-256 experiment ID")
             if item.outcome is not None and type(item.outcome) is not dict:
                 raise ValueError("experiment outcome must be a dictionary or None")
-            if item.outcome is not None and not all(
-                    key in item.outcome for key in ("metric", "value", "unit")):
-                raise ValueError("experiment outcome requires metric, value, and unit")
+            if item.outcome is not None:
+                if not all(key in item.outcome for key in ("metric", "value", "unit")):
+                    raise ValueError("experiment outcome requires metric, value, and unit")
+                if (type(item.outcome["metric"]) is not str or not item.outcome["metric"].strip()
+                        or type(item.outcome["unit"]) is not str or not item.outcome["unit"].strip()):
+                    raise ValueError("experiment outcome metric and unit must be non-empty strings")
+                if type(item.outcome["value"]) not in (int, str):
+                    raise ValueError("experiment outcome value must be an integer or decimal string")
+                try:
+                    numeric_value = Decimal(str(item.outcome["value"]))
+                    if not numeric_value.is_finite():
+                        raise InvalidOperation
+                except (InvalidOperation, ValueError) as exc:
+                    raise ValueError("experiment outcome value must be a finite decimal") from exc
