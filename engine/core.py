@@ -286,6 +286,9 @@ class ResearchIntelligenceCore:
             "reason", "rendered_program", "abstract", "authors", "journal",
             "published_at", "doi", "provider", "record_id", "source_type",
             "peer_reviewed", "captured_at", "query", "total_hits",
+            "registry_status", "study_type", "phases", "conditions",
+            "interventions", "primary_outcomes", "start_date", "completion_date",
+            "lead_sponsor", "results_available",
             "source_artifact_id", "literature_search_id",
         )
         excerpt: dict[str, Any] = {}
