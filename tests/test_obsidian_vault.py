@@ -211,6 +211,52 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertIn(result_path, source_backlinks)
         self.assertEqual(self.memory.verify_event_chain(), ())
 
+    def test_research_core_pbe_is_persisted_and_linked_to_research(self):
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.core import ResearchIntelligenceCore
+        from engine.pbe import Example, SynthesisConfig
+
+        related_id = "r" * 64
+        self.memory.append_node(related_id, "research_result", {"title": "Existing research"})
+        research_note = "research/" + related_id[:20] + ".md"
+        self.vault._write_note(
+            research_note,
+            '---\\ntitle: "Existing research"\\n---\\nA prior research result.\\n',
+        )
+        self.vault.sync()
+
+        training = (
+            Example({"x": 1}, 2),
+            Example({"x": 2}, 4),
+            Example({"x": 3}, 6),
+        )
+        validation = (Example({"x": 7}, 14),)
+        with ContentAddressedArtifactStore(Path(self.temp.name) / "pbe-artifacts") as store:
+            core = ResearchIntelligenceCore(
+                store, graph_memory=self.memory, obsidian_vault=self.vault
+            )
+            execution = core.synthesize_program(
+                "double numeric input", training, validation,
+                SynthesisConfig(max_cost=3),
+                related_research_result_id=related_id,
+            )
+            artifact = store.get("pbe.synthesis", execution.artifact_id)
+
+        self.assertTrue(execution.result.verified, execution.result.reason)
+        self.assertTrue(artifact["verified"])
+        self.assertEqual(artifact["validation"], [{"input": {"x": 7}, "output": 14}])
+        synthesis_node = self.memory.get_node(execution.graph_node_id)
+        self.assertTrue(synthesis_node.content["verified"])
+        self.assertTrue(any(
+            edge.relation == "SYNTHESIZES_FOR"
+            for edge in self.memory.neighbors(execution.graph_node_id)
+        ))
+        self.assertTrue((self.root / execution.published_note_path).is_file())
+        self.assertEqual(
+            [path for path, _ in self.vault.backlinks(research_note)],
+            [execution.published_note_path],
+        )
+
     def test_obsidian_cli_sync_and_export_are_executable(self):
         import contextlib
         import io
