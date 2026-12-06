@@ -313,6 +313,9 @@ class HypothesisResearchEngine:
             if not callable(getattr(provider, method_name, None)):
                 raise TypeError("provider is missing required method: " + method_name)
 
+        from engine.research_domains import research_domain_context
+
+        domain_context = research_domain_context(request.question, request.scope)
         store = self._core.artifact_store
         memory = self._core.graph_memory
         available_methods = self._core.experiment_methods()
@@ -360,6 +363,7 @@ class HypothesisResearchEngine:
                 "run_id": run_id,
                 "question": request.question,
                 "scope": request.scope,
+                "domain_context": domain_context,
                 "created_at": request.created_at,
                 "status": "running",
                 "evidence_level": "computational",
@@ -640,6 +644,7 @@ class HypothesisResearchEngine:
             "run_id": run_id,
             "question": request.question,
             "scope": request.scope,
+            "domain_context": domain_context,
             "author": request.author,
             "created_at": request.created_at,
             "hypotheses": [
