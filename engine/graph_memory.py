@@ -884,12 +884,23 @@ class GraphMemory:
                         "outcome_assessment": "not_assessed",
                     })
                     continue
-                original = experiment_by_id.get(target_id)
+                original = experiment_by_id.get(target_id) if type(target_id) is str else None
                 issues = []
-                if original is None:
+                if type(target_id) is not str or not target_id:
+                    issues.append("invalid_original_experiment_reference")
+                elif original is None:
                     issues.append("original_experiment_missing")
                 else:
                     original_data = original.content
+                    for label, record in (("replica", data), ("original", original_data)):
+                        protocol = record.get("protocol")
+                        claimed_digest = record.get("protocol_digest")
+                        actual_digest = (
+                            hashlib.sha256(protocol.encode("utf-8")).hexdigest()
+                            if type(protocol) is str else None
+                        )
+                        if actual_digest is None or claimed_digest != actual_digest:
+                            issues.append(label + "_protocol_digest_invalid")
                     if data.get("protocol_digest") != original_data.get("protocol_digest"):
                         issues.append("protocol_mismatch")
                     current_inputs = experiment_input_digests.get(experiment.node_id, set())
@@ -900,9 +911,21 @@ class GraphMemory:
                         issues.append("independent_inputs_not_established")
                     if data.get("environment") == original_data.get("environment"):
                         issues.append("distinct_environment_not_established")
-                    shared_claim_ids = (
-                        set(data.get("claim_ids", [])) & set(original_data.get("claim_ids", []))
+                    current_claim_ids = data.get("claim_ids", [])
+                    original_claim_ids = original_data.get("claim_ids", [])
+                    valid_current_claims = (
+                        type(current_claim_ids) in (list, tuple)
+                        and all(type(item) is str and item for item in current_claim_ids)
                     )
+                    valid_original_claims = (
+                        type(original_claim_ids) in (list, tuple)
+                        and all(type(item) is str and item for item in original_claim_ids)
+                    )
+                    if not valid_current_claims or not valid_original_claims:
+                        issues.append("invalid_claim_ids")
+                        shared_claim_ids = set()
+                    else:
+                        shared_claim_ids = set(current_claim_ids) & set(original_claim_ids)
                     if not shared_claim_ids:
                         issues.append("no_shared_target_claim")
                     elif any(
@@ -921,6 +944,12 @@ class GraphMemory:
                 elif not all(key in outcome for key in ("metric", "value", "unit")) or not all(
                         key in original_outcome for key in ("metric", "value", "unit")):
                     issues.append("structured_outcome_incomplete")
+                    outcome_comparison = "not_comparable"
+                elif any(
+                    type(record.get(field)) is not str or not record[field].strip()
+                    for record in (outcome, original_outcome) for field in ("metric", "unit")
+                ):
+                    issues.append("outcome_metric_or_unit_invalid")
                     outcome_comparison = "not_comparable"
                 elif (outcome.get("metric") != original_outcome.get("metric")
                       or outcome.get("unit") != original_outcome.get("unit")):
