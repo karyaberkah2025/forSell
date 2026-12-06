@@ -493,8 +493,12 @@ class GraphMemory:
 
     def persist_research_bundle(self, graph: Any, result: Any,
                                 experiments: tuple[Any, ...],
-                                verification: dict[str, Any]) -> None:
-        """Persist a structurally verified research bundle atomically."""
+                                verification: dict[str, Any],
+                                knowledge_context: tuple[dict[str, Any], ...] = ()) -> None:
+        """Persist a structurally verified research bundle and its prior-memory links atomically."""
+        if type(knowledge_context) is not tuple or any(
+                type(item) is not dict for item in knowledge_context):
+            raise TypeError("knowledge_context must be a tuple of dictionaries")
         # One transaction prevents readers from observing a partial projection.
         with self._lock:
             self._db.execute("BEGIN IMMEDIATE")
@@ -522,6 +526,19 @@ class GraphMemory:
                 result_content = result.to_dict()
                 result_content["verification"] = verification
                 result_content["verification_scope"] = "structural_and_artifact_integrity_only"
+                prior_refs = []
+                for item in knowledge_context:
+                    node_id = item.get("node_id")
+                    version = item.get("version")
+                    if (type(node_id) is not str or not node_id.strip() or
+                            type(version) is not int or version < 1):
+                        raise ValueError("knowledge context requires node_id and positive version")
+                    self.get_node(node_id, version)
+                    prior_refs.append({
+                        "node_id": node_id, "version": version,
+                        "node_type": item.get("node_type"),
+                    })
+                result_content["prior_knowledge_refs"] = prior_refs
                 self.append_node(result.result_id, "research_result", result_content)
                 for claim_id in result.claim_ids:
                     edge_id = hashlib.sha256(
@@ -535,6 +552,19 @@ class GraphMemory:
                         canonicalize_to_bytes([result.result_id, source_id, "USES_SOURCE"])
                     ).hexdigest()
                     self.append_edge(edge_id, result.result_id, source_id, "USES_SOURCE")
+                for item in knowledge_context:
+                    node_id = item["node_id"]
+                    version = item["version"]
+                    edge_id = hashlib.sha256(
+                        b"RESEARCH-GRAPH-EDGE-1\\0" +
+                        canonicalize_to_bytes([
+                            result.result_id, node_id, version, "USES_PRIOR_KNOWLEDGE"
+                        ])
+                    ).hexdigest()
+                    self.append_edge(
+                        edge_id, result.result_id, node_id, "USES_PRIOR_KNOWLEDGE",
+                        {"context_version": version, "context_node_type": item.get("node_type")},
+                    )
                 for experiment in experiments:
                     edge_id = hashlib.sha256(
                         b"RESEARCH-GRAPH-EDGE-1\0" +
