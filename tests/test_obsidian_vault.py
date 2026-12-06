@@ -117,6 +117,37 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertEqual([path for path, _ in self.vault.backlinks("C.md")], ["A.md"])
         self.assertEqual(len(self.memory.history(self.vault._note_id("A.md"))), 2)
 
+    def test_superseded_note_content_leaves_search_index_but_remains_in_history(self):
+        self.vault.sync()
+        pointer_id = self.vault._note_id("B.md")
+        old_version_id = self.memory.get_node(pointer_id).content["current_version_node_id"]
+        self.assertEqual(
+            len(self.memory.search_nodes("destination note", node_type="obsidian_note_version")),
+            1,
+        )
+        (self.root / "B.md").write_text(
+            "# Beta\\n\\nRevised knowledge about enzymes.\\n", encoding="utf-8"
+        )
+        self.vault.sync()
+        current_version_id = self.memory.get_node(pointer_id).content["current_version_node_id"]
+        self.assertNotEqual(old_version_id, current_version_id)
+        self.assertEqual(
+            self.memory.search_nodes("destination note", node_type="obsidian_note_version"),
+            (),
+        )
+        history = self.memory.history(old_version_id)
+        self.assertIn("A destination note.", history[0].content["body"])
+        self.assertTrue(history[-1].content["superseded"])
+        self.assertEqual(history[-1].content["superseded_by"], current_version_id)
+        self.assertTrue(any(
+            edge.relation == "SUPERSEDES"
+            for edge in self.memory.neighbors(current_version_id)
+        ))
+        self.assertEqual(
+            [item.content["path"] for item in self.vault.search_notes("revised knowledge")],
+            ["B.md"],
+        )
+
     def test_link_resolution_changes_create_new_graph_version_and_remove_old_backlink(self):
         (self.root / "A.md").write_text("See [[Topic]].\n", encoding="utf-8")
         (self.root / "Topic.md").write_text("Root topic.\n", encoding="utf-8")
