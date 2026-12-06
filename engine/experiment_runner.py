@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import hashlib
 import math
 import platform
@@ -37,6 +38,111 @@ MAX_EXPERIMENT_PROTOCOL_BYTES = 16_384
 
 class ExperimentRequestError(ValueError):
     """An experiment specification violates the execution contract."""
+
+
+_EXPERIMENT_RESULT_SCHEMA = "FORESELL-EXPERIMENT-RESULT-1"
+
+
+def _decode_decimal_inputs(value: Any, *, depth: int = 0) -> Any:
+    """Decode explicit decimal-string atoms without weakening the canonical artifact format.
+
+    Fractional input values use {"$decimal": "12.345"} in JSON. They are converted to
+    IEEE-754 binary64 for the current numerical methods; the original exact decimal
+    string remains preserved in the immutable input artifact.
+    """
+    if depth > 64:
+        raise ExperimentRequestError("experiment input exceeds the decimal decoding depth limit")
+    if type(value) is dict:
+        if set(value) == {"$decimal"}:
+            raw = value["$decimal"]
+            if type(raw) is not str or not raw or len(raw) > 128:
+                raise ExperimentRequestError("$decimal must contain a decimal string of at most 128 characters")
+            try:
+                decimal_value = Decimal(raw)
+                numeric_value = float(decimal_value)
+            except (InvalidOperation, ValueError, OverflowError) as exc:
+                raise ExperimentRequestError("$decimal is not a valid finite decimal number") from exc
+            if not decimal_value.is_finite() or not math.isfinite(numeric_value):
+                raise ExperimentRequestError("$decimal must be finite and representable as binary64")
+            return numeric_value
+        return {key: _decode_decimal_inputs(item, depth=depth + 1)
+                for key, item in value.items()}
+    if type(value) is list:
+        return [_decode_decimal_inputs(item, depth=depth + 1) for item in value]
+    return value
+
+
+def _encode_result_value(value: Any) -> Any:
+    """Encode outputs into FRONTIER-CANON-1-compatible tagged values."""
+    if value is None:
+        return {"kind": "null"}
+    if type(value) is bool:
+        return {"kind": "boolean", "value": value}
+    if type(value) is int:
+        return {"kind": "integer", "value": value}
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("experiment results cannot contain NaN or infinity")
+        return {"kind": "float64", "decimal": repr(value)}
+    if type(value) is str:
+        return {"kind": "string", "value": value}
+    if type(value) is list:
+        return {"kind": "array", "items": [_encode_result_value(item) for item in value]}
+    if type(value) is dict:
+        if any(type(key) is not str for key in value):
+            raise TypeError("experiment result object keys must be strings")
+        return {
+            "kind": "object",
+            "items": [[key, _encode_result_value(item)] for key, item in sorted(value.items())],
+        }
+    raise TypeError(f"unsupported experiment result value: {type(value).__name__}")
+
+
+def encode_experiment_result(value: Any) -> dict[str, Any]:
+    """Return a deterministic typed envelope suitable for the strict artifact store."""
+    return {"schema": _EXPERIMENT_RESULT_SCHEMA, "value": _encode_result_value(value)}
+
+
+def _decode_result_value(value: Any) -> Any:
+    if type(value) is not dict or type(value.get("kind")) is not str:
+        raise ValueError("malformed typed experiment result")
+    kind = value["kind"]
+    if kind == "null" and set(value) == {"kind"}:
+        return None
+    if kind == "boolean" and set(value) == {"kind", "value"} and type(value["value"]) is bool:
+        return value["value"]
+    if kind == "integer" and set(value) == {"kind", "value"} and type(value["value"]) is int:
+        return value["value"]
+    if kind == "string" and set(value) == {"kind", "value"} and type(value["value"]) is str:
+        return value["value"]
+    if kind == "float64" and set(value) == {"kind", "decimal"} and type(value["decimal"]) is str:
+        try:
+            result = float(Decimal(value["decimal"]))
+        except (InvalidOperation, ValueError, OverflowError) as exc:
+            raise ValueError("invalid stored float64 result") from exc
+        if not math.isfinite(result) or repr(result) != value["decimal"]:
+            raise ValueError("stored float64 result is non-canonical or non-finite")
+        return result
+    if kind == "array" and set(value) == {"kind", "items"} and type(value["items"]) is list:
+        return [_decode_result_value(item) for item in value["items"]]
+    if kind == "object" and set(value) == {"kind", "items"} and type(value["items"]) is list:
+        result = {}
+        for item in value["items"]:
+            if (type(item) is not list or len(item) != 2 or type(item[0]) is not str
+                    or item[0] in result):
+                raise ValueError("malformed stored experiment result object")
+            result[item[0]] = _decode_result_value(item[1])
+        return result
+    raise ValueError(f"unknown or malformed experiment result kind: {kind}")
+
+
+def decode_experiment_result(payload: Any) -> Any:
+    """Decode a result artifact produced by encode_experiment_result()."""
+    if type(payload) is not dict or set(payload) != {"schema", "value"}:
+        raise ValueError("invalid experiment result envelope")
+    if payload["schema"] != _EXPERIMENT_RESULT_SCHEMA:
+        raise ValueError("unsupported experiment result schema")
+    return _decode_result_value(payload["value"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -556,13 +662,19 @@ class ExperimentRunner:
             if self._memory is not None:
                 self._validate_graph_references(request)
             inputs = tuple(
-                self._store.get(reference.artifact_kind, reference.artifact_id)
+                _decode_decimal_inputs(
+                    self._store.get(reference.artifact_kind, reference.artifact_id)
+                )
                 for reference in request.inputs
             )
-            result = method(inputs, protocol_snapshot["parameters"], request.seed)
-            # Serialize before publishing; NaN, infinity, unsupported objects and oversized
-            # outputs are rejected by the content-addressed artifact store.
-            result_artifact_id = self._store.put("experiment.result", canonicalize_to_bytes(result))
+            method_parameters = _decode_decimal_inputs(protocol_snapshot["parameters"])
+            result = method(inputs, method_parameters, request.seed)
+            # FRONTIER-CANON-1 intentionally rejects binary floats. Store an explicit
+            # typed numeric envelope so every binary64 output is round-trip recoverable.
+            result_artifact_id = self._store.put(
+                "experiment.result",
+                canonicalize_to_bytes(encode_experiment_result(result)),
+            )
         except Exception as exc:
             status = "failed"
             error = {
@@ -610,7 +722,7 @@ class ExperimentRunner:
             "error": error,
             "started_at": started_at,
             "completed_at": completed_at,
-            "elapsed_ms": elapsed_ms,
+            "elapsed_ms": repr(elapsed_ms),
             "environment": environment,
             "execution_policy": "registered_trusted_methods_only_no_user_source_execution",
             "scientific_status": (
@@ -646,13 +758,13 @@ class ExperimentRunner:
         if type(result) is not dict:
             return None
         if method == "statistics.descriptive.v1" and type(result.get("mean")) in (int, float):
-            return {"metric": "mean", "value": result["mean"], "unit": "unspecified"}
+            return {"metric": "mean", "value": str(result["mean"]), "unit": "unspecified"}
         if method == "statistics.linear_regression_ols.v1" and type(result.get("slope")) in (int, float):
-            return {"metric": "slope", "value": result["slope"], "unit": "response_per_predictor"}
+            return {"metric": "slope", "value": str(result["slope"]), "unit": "response_per_predictor"}
         if method == "statistics.permutation_mean_difference.v1":
             return {
                 "metric": "mean_difference",
-                "value": result["observed_mean_difference"],
+                "value": str(result["observed_mean_difference"]),
                 "unit": "unspecified",
             }
         return None

@@ -12,6 +12,7 @@ from engine.experiment_runner import (
     ArtifactReference,
     ExperimentRequest,
     ExperimentRunner,
+    decode_experiment_result,
 )
 from engine.graph_memory import GraphMemory
 
@@ -53,11 +54,35 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(execution.result["median"], 3.0)
         self.assertEqual(execution.result["variance_sample"], 2.5)
         receipt = self.store.get("experiment.execution", execution.execution_artifact_id)
-        result = self.store.get("experiment.result", execution.result_artifact_id)
+        result = decode_experiment_result(
+            self.store.get("experiment.result", execution.result_artifact_id)
+        )
         self.assertEqual(receipt["status"], "succeeded")
         self.assertEqual(receipt["method"], "statistics.descriptive.v1")
         self.assertEqual(result, execution.result)
         self.assertEqual(receipt["protocol_digest"], execution.protocol_digest)
+
+    def test_decimal_inputs_round_trip_without_weakening_canonical_json(self):
+        execution = self.request(
+            "statistics.descriptive.v1",
+            {"values": [
+                {"$decimal": "0.1"},
+                {"$decimal": "0.2"},
+                {"$decimal": "0.3"},
+            ]},
+        )
+        self.assertEqual(execution.status, "succeeded", execution.error)
+        self.assertAlmostEqual(execution.result["mean"], 0.2, places=15)
+        receipt = self.store.get("experiment.execution", execution.execution_artifact_id)
+        self.assertIsInstance(receipt["elapsed_ms"], str)
+        input_reference = receipt["input_artifacts"][0]
+        raw_input = self.store.get(
+            input_reference["artifact_kind"], input_reference["artifact_id"]
+        )
+        self.assertEqual(
+            raw_input["values"],
+            [{"$decimal": "0.1"}, {"$decimal": "0.2"}, {"$decimal": "0.3"}],
+        )
 
     def test_ols_regression_computes_slope_intercept_and_residuals(self):
         execution = self.request(
