@@ -104,11 +104,14 @@ def _install_landlock(write_directory: str) -> dict[str, Any]:
     make_block = 1 << 11
     make_sym = 1 << 12
     refer = (1 << 13) if version >= 2 else 0
+    truncate = (1 << 14) if version >= 3 else 0
+    ioctl_dev = (1 << 15) if version >= 5 else 0
 
     read_only = execute | read_file | read_dir
     write_capable = (
         read_only | write_file | remove_dir | remove_file | make_char |
-        make_dir | make_reg | make_sock | make_fifo | make_block | make_sym | refer
+        make_dir | make_reg | make_sock | make_fifo | make_block | make_sym |
+        refer | truncate | ioctl_dev
     )
     attr = RulesetAttr(write_capable)
     ruleset_fd = syscall(444, ctypes.byref(attr), ctypes.sizeof(attr), 0)
@@ -246,6 +249,7 @@ def _worker_main() -> int:
         "result": result_envelope,
         "isolation": {
             "profile": "linux_subprocess_landlock_seccomp_v1",
+            "isolated": True,
             "no_new_privs": True,
             "filesystem": filesystem_policy,
             "syscalls": syscall_policy,
@@ -382,6 +386,7 @@ def run_isolated_method(
     isolation = response["isolation"]
     if (type(isolation) is not dict
             or isolation.get("profile") != "linux_subprocess_landlock_seccomp_v1"
+            or isolation.get("isolated") is not True
             or isolation.get("no_new_privs") is not True
             or isolation.get("filesystem", {}).get("enabled") is not True
             or isolation.get("syscalls", {}).get("network_syscalls_denied") is not True):
