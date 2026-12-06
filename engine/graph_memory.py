@@ -12,6 +12,7 @@ from pathlib import Path
 import sqlite3
 import threading
 from typing import Any
+from contextlib import contextmanager
 
 from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
 
@@ -97,6 +98,21 @@ class GraphMemory:
     def close(self) -> None:
         with self._lock:
             self._db.close()
+
+    @contextmanager
+    def transaction(self):
+        """Group multiple graph writes into one atomic SQLite transaction."""
+        with self._lock:
+            if self._db.in_transaction:
+                raise RuntimeError("nested GraphMemory transactions are not supported")
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                yield self
+                self._db.execute("COMMIT")
+            except Exception:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     def __enter__(self) -> "GraphMemory":
         return self
