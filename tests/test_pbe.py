@@ -19,7 +19,8 @@ class ProgramByExampleTests(unittest.TestCase):
             Example({"quantity": 11}, 22),
         )
         result = synthesize(train, held_out, SynthesisConfig(max_cost=4))
-        self.assertTrue(result.verified, result.reason)
+        self.assertTrue(result.held_out_passed, result.reason)
+        self.assertFalse(result.verified, "search interpreter must not claim independent verification")
         self.assertIsNotNone(result.program)
         self.assertEqual(evaluate(result.program, {"quantity": 13}), 26)
         self.assertIn(render(result.program).split("(")[0], {"add", "mul"})
@@ -33,7 +34,8 @@ class ProgramByExampleTests(unittest.TestCase):
         )
         held_out = (Example({"quantity": 7}, 49),)
         result = synthesize(training, held_out, SynthesisConfig(max_cost=3))
-        self.assertTrue(result.verified, result.reason)
+        self.assertTrue(result.held_out_passed, result.reason)
+        self.assertFalse(result.verified, "search interpreter must not claim independent verification")
         self.assertEqual(evaluate(result.program, {"quantity": 11}), 77)
         self.assertIn("7", render(result.program))
 
@@ -44,7 +46,7 @@ class ProgramByExampleTests(unittest.TestCase):
         )
         adversarial_held_out = (Example({"x": 3}, 99),)
         result = synthesize(train, adversarial_held_out, SynthesisConfig(max_cost=3))
-        self.assertFalse(result.verified)
+        self.assertFalse(result.held_out_passed)
         self.assertIsNone(result.program)
         self.assertEqual(result.counterexamples, (0,))
 
@@ -56,7 +58,8 @@ class ProgramByExampleTests(unittest.TestCase):
         )
         held_out = (Example({"measurements": [5, 8, 13]}, 26),)
         result = synthesize(train, held_out, SynthesisConfig(max_cost=3))
-        self.assertTrue(result.verified, result.reason)
+        self.assertTrue(result.held_out_passed, result.reason)
+        self.assertFalse(result.verified, "search interpreter must not claim independent verification")
         self.assertEqual(evaluate(result.program, {"measurements": [4, 6]}), 10)
 
     def test_without_held_out_data_never_claims_verification(self):
@@ -66,7 +69,7 @@ class ProgramByExampleTests(unittest.TestCase):
             SynthesisConfig(max_cost=3),
         )
         self.assertIsNotNone(result.program)
-        self.assertFalse(result.verified)
+        self.assertFalse(result.held_out_passed)
         self.assertIn("held-out", result.reason)
 
     def test_lowest_cost_candidate_is_checked_before_budget_exhaustion(self):
@@ -75,7 +78,8 @@ class ProgramByExampleTests(unittest.TestCase):
             (Example({"x": 7}, 7),),
             SynthesisConfig(max_cost=4, max_candidates=1),
         )
-        self.assertTrue(result.verified, result.reason)
+        self.assertTrue(result.held_out_passed, result.reason)
+        self.assertFalse(result.verified, "search interpreter must not claim independent verification")
         self.assertEqual(result.explored_candidates, 1)
 
     def test_candidate_budget_counts_invalid_generated_terms(self):
