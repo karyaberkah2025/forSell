@@ -57,6 +57,22 @@ class ResearchCoreTests(unittest.TestCase):
         self.store.close()
         self.temp.cleanup()
 
+    def test_graph_memory_is_durable_by_default_across_core_restarts(self):
+        database = self.store.storage_dir / "graph-memory.sqlite3"
+        self.assertTrue(database.is_file())
+        self.core._graph_memory.append_node(
+            "persistent-workspace-knowledge",
+            "research_note",
+            {"title": "Durable Research Core memory", "statement": "persisted"},
+        )
+        self.core.close()
+
+        reopened = ResearchIntelligenceCore(self.store)
+        self.core = reopened
+        node = reopened._graph_memory.get_node("persistent-workspace-knowledge")
+        self.assertEqual(node.content["statement"], "persisted")
+        self.assertTrue(reopened._graph_memory.verify_event_chain() == ())
+
     def test_end_to_end_publishes_verified_bundle(self):
         provider = StaticProvider(sample_draft())
         execution = self.core.run(self.request, provider)
