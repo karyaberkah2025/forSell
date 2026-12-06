@@ -372,9 +372,10 @@ class OpenAIResponsesClient(_StructuredModelClient):
 
     @classmethod
     def from_environment(cls, **kwargs):
+        model = kwargs.pop("model", None) or _required_env("FORESELL_OPENAI_MODEL")
         return cls(
             api_key=_required_env("FORESELL_OPENAI_API_KEY"),
-            model=kwargs.pop("model", _required_env("FORESELL_OPENAI_MODEL")),
+            model=model,
             **kwargs,
         )
 
@@ -431,9 +432,10 @@ class AnthropicMessagesClient(_StructuredModelClient):
 
     @classmethod
     def from_environment(cls, **kwargs):
+        model = kwargs.pop("model", None) or _required_env("FORESELL_ANTHROPIC_MODEL")
         return cls(
             api_key=_required_env("FORESELL_ANTHROPIC_API_KEY"),
-            model=kwargs.pop("model", _required_env("FORESELL_ANTHROPIC_MODEL")),
+            model=model,
             **kwargs,
         )
 
@@ -628,3 +630,36 @@ class StructuredModelHypothesisProvider:
             predictions=tuple(item["predictions"]),
             falsification_conditions=tuple(item["falsification_conditions"]),
         ) for item in raw_items)
+
+
+
+def hypothesis_provider_from_environment(
+    *,
+    provider: str | None = None,
+    model: str | None = None,
+    max_output_tokens: int = 4_000,
+    timeout_seconds: int = 60,
+    opener=None,
+) -> StructuredModelHypothesisProvider:
+    """Construct the selected real API provider without storing credentials in source."""
+    selected = provider or os.environ.get("FORESELL_REASONING_PROVIDER")
+    if selected == "openai":
+        client = OpenAIResponsesClient.from_environment(
+            model=model,
+            max_output_tokens=max_output_tokens,
+            timeout_seconds=timeout_seconds,
+            opener=opener,
+        )
+    elif selected == "anthropic":
+        client = AnthropicMessagesClient.from_environment(
+            model=model,
+            max_output_tokens=max_output_tokens,
+            timeout_seconds=timeout_seconds,
+            opener=opener,
+        )
+    else:
+        raise ModelProviderError(
+            "set FORESELL_REASONING_PROVIDER to 'openai' or 'anthropic', "
+            "or pass an explicit provider"
+        )
+    return StructuredModelHypothesisProvider(client)
