@@ -17,6 +17,7 @@ from engine.literature_sources import (
     search_clinical_trials,
     search_europe_pmc,
     search_openalex,
+    search_pubchem_compound,
 )
 
 
@@ -228,6 +229,36 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
         self.assertEqual(record.authors, ("A. Researcher",))
         self.assertIsNone(record.peer_reviewed)
         self.assertEqual(record.source_metadata["peer_review_status"], "not_inferred")
+
+    def test_pubchem_resolves_compound_identity_without_claiming_efficacy(self):
+        payload = {
+            "PropertyTable": {
+                "Properties": [{
+                    "CID": 2244,
+                    "IUPACName": "2-acetoxybenzoic acid",
+                    "MolecularFormula": "C9H8O4",
+                    "MolecularWeight": "180.16",
+                    "CanonicalSMILES": "CC(=O)OC1=CC=CC=C1C(=O)O",
+                    "InChIKey": "BSYNRYMUTXBXSQ-UHFFFAOYSA-N",
+                }]
+            }
+        }
+        result = search_pubchem_compound(
+            "aspirin",
+            opener=lambda request, timeout: _Response(
+                json.dumps(payload).encode("utf-8")
+            ),
+        )
+        self.assertEqual(result.provider, "PubChem")
+        self.assertEqual(result.records[0].record_id, "2244")
+        self.assertEqual(
+            result.records[0].source_metadata["molecular_formula"], "C9H8O4"
+        )
+        self.assertIn(
+            "no pharmacological efficacy",
+            result.records[0].source_metadata["evidence_scope"],
+        )
+        self.assertIsNone(result.records[0].peer_reviewed)
 
     def test_query_and_limit_validation(self):
         with self.assertRaises(ValueError):
