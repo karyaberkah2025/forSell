@@ -110,6 +110,20 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(first.result["seed"], 2026)
         self.assertEqual(first.result["iterations"], 999)
 
+    def test_permutation_test_enforces_total_work_budget_before_execution(self):
+        payload = {
+            "group_a": list(range(1_000)),
+            "group_b": list(range(1_000, 2_000)),
+        }
+        execution = self.request(
+            "statistics.permutation_mean_difference.v1",
+            payload,
+            parameters={"iterations": 2_000},
+            seed=7,
+        )
+        self.assertEqual(execution.status, "failed")
+        self.assertIn("computation budget", execution.error["message"])
+
     def test_permutation_test_requires_explicit_seed(self):
         execution = self.request(
             "statistics.permutation_mean_difference.v1",
@@ -172,6 +186,21 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(execution.status, "succeeded", execution.error)
         self.assertEqual(execution.result["outputs"], [6, 15])
         self.assertFalse("verified" in execution.result)
+
+    def test_pbe_synthesis_enforces_candidate_example_work_budget(self):
+        training = [
+            {"input": {"value": index}, "output": index}
+            for index in range(20)
+        ]
+        execution = self.request(
+            "pbe.synthesize.v1",
+            {"training": training, "validation": [
+                {"input": {"value": 21}, "output": 21}
+            ]},
+            parameters={"config": {"max_cost": 1, "max_candidates": 250_000}},
+        )
+        self.assertEqual(execution.status, "failed")
+        self.assertIn("candidate-example evaluation budget", execution.error["message"])
 
     def test_pbe_synthesis_requires_independent_reference_and_held_out_pass(self):
         execution = self.request(

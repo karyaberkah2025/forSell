@@ -34,6 +34,8 @@ MAX_NUMERIC_ROWS = 100_000
 MAX_MATRIX_DIMENSION = 256
 MAX_MATRIX_MULTIPLICATIONS = 2_000_000
 MAX_EXPERIMENT_PROTOCOL_BYTES = 16_384
+MAX_EXPERIMENT_COMPUTATION_UNITS = 2_000_000
+MAX_PBE_SYNTHESIS_EXAMPLE_EVALUATIONS = 5_000_000
 
 
 class ExperimentRequestError(ValueError):
@@ -358,8 +360,13 @@ def _permutation_test(inputs: tuple[Any, ...], parameters: dict[str, Any],
     iterations = parameters.get("iterations", 9_999)
     if type(iterations) is not int or not 99 <= iterations <= 25_000:
         raise ExperimentRequestError("iterations must be an integer in [99, 25000]")
-    difference = math.fsum(group_a) / len(group_a) - math.fsum(group_b) / len(group_b)
     pooled = group_a + group_b
+    if iterations * len(pooled) > MAX_EXPERIMENT_COMPUTATION_UNITS:
+        raise ExperimentRequestError(
+            "permutation test exceeds the deterministic computation budget "
+            f"of {MAX_EXPERIMENT_COMPUTATION_UNITS} shuffled values"
+        )
+    difference = math.fsum(group_a) / len(group_a) - math.fsum(group_b) / len(group_b)
     rng = random.Random(seed)
     extreme = 0
     for _ in range(iterations):
@@ -511,6 +518,10 @@ def _parse_expression(raw: Any, *, depth: int = 0, counter: list[int] | None = N
     return Expr(op=op, args=parsed_args, value=value)
 
 
+def _expression_node_count(expression: Any) -> int:
+    return 1 + sum(_expression_node_count(child) for child in expression.args)
+
+
 def _pbe_apply(inputs: tuple[Any, ...], parameters: dict[str, Any],
                seed: int | None) -> Any:
     del seed
@@ -525,6 +536,12 @@ def _pbe_apply(inputs: tuple[Any, ...], parameters: dict[str, Any],
         raise ExperimentRequestError("PBE input must be a list of at most 100000 record objects")
     if any(type(item) is not dict for item in records):
         raise ExperimentRequestError("every PBE input record must be an object")
+    expression_nodes = _expression_node_count(expression)
+    evaluation_units = len(records) * expression_nodes
+    if evaluation_units > MAX_EXPERIMENT_COMPUTATION_UNITS:
+        raise ExperimentRequestError(
+            "PBE apply exceeds the deterministic expression evaluation budget"
+        )
     outputs = [evaluate(expression, item) for item in records]
     return {
         "method": "pbe.apply.v1",
@@ -562,6 +579,11 @@ def _pbe_synthesize(inputs: tuple[Any, ...], parameters: dict[str, Any],
     if type(config_data) is not dict:
         raise ExperimentRequestError("parameters.config must be an object")
     config = SynthesisConfig(**config_data)
+    example_count = len(training) + len(validation)
+    if example_count * config.max_candidates > MAX_PBE_SYNTHESIS_EXAMPLE_EVALUATIONS:
+        raise ExperimentRequestError(
+            "PBE synthesis exceeds the deterministic candidate-example evaluation budget"
+        )
     result = synthesize(training, validation, config)
     failures = verify_program(result.program, training + validation) if result.program is not None else ()
     verified = bool(result.program is not None and result.held_out_passed and not failures)
