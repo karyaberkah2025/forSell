@@ -131,8 +131,8 @@ class GraphMemoryTests(unittest.TestCase):
         vault_root = Path(self.temp.name) / "knowledge-vault"
         (vault_root / "literature").mkdir(parents=True)
         (vault_root / "literature" / "prior.md").write_text(
-            "# Graph Memory prior note\\n\\n"
-            "Graph memory stores prior knowledge for research retrieval.\\n",
+            "# Graph Memory prior note\n\n"
+            "Graph memory stores prior knowledge for research retrieval.\n",
             encoding="utf-8",
         )
         vault = ObsidianVault(vault_root, self.memory)
