@@ -231,14 +231,35 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
 
 
 def render(expr: Expr) -> str:
+    """Render only structurally valid DSL expressions."""
+    if type(expr) is not Expr or type(expr.op) is not str:
+        raise SynthesisError("expected a valid DSL expression")
+    unary = {"abs", "neg", "not", "len", "sum", "min", "max",
+             "sorted", "reverse", "unique", "lower", "upper", "strip"}
+    binary = {"add", "sub", "mul", "floordiv", "mod", "eq", "lt", "gt",
+              "and", "or", "concat", "contains", "starts_with"}
     if expr.op == "field":
+        if expr.args or type(expr.value) is not tuple or not expr.value or any(
+                type(part) is not str or not part for part in expr.value):
+            raise SynthesisError("malformed field expression")
         return ".".join(expr.value)
     if expr.op == "const":
+        if expr.args:
+            raise SynthesisError("constant expression cannot have arguments")
+        _canonical(expr.value)
         return repr(expr.value)
     if expr.op == "if":
+        if len(expr.args) != 3:
+            raise SynthesisError("if requires exactly three arguments")
         return f"if({render(expr.args[0])}, {render(expr.args[1])}, {render(expr.args[2])})"
-    if len(expr.args) == 1:
-        return f"{expr.op}({render(expr.args[0])})"
+    if expr.op in unary:
+        if len(expr.args) != 1:
+            raise SynthesisError(expr.op + " requires exactly one argument")
+    elif expr.op in binary:
+        if len(expr.args) != 2:
+            raise SynthesisError(expr.op + " requires exactly two arguments")
+    else:
+        raise SynthesisError("unknown DSL operation: " + expr.op)
     return f"{expr.op}(" + ", ".join(render(arg) for arg in expr.args) + ")"
 
 
