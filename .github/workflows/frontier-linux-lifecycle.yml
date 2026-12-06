@@ -60,7 +60,7 @@ jobs:
           printf 'FRONTIER_BWRAP_PACKAGE_VERSION=%s\n' "$package_version" >> "$GITHUB_ENV"
           printf 'FRONTIER_BWRAP_PACKAGE_ARCH=%s\n' "$package_arch" >> "$GITHUB_ENV"
           printf 'FRONTIER_BWRAP_ANCHOR_METHOD=apt-signed-index-extracted-deb-sha256-v1\n' >> "$GITHUB_ENV"
-          printf 'BWRAP_ANCHOR_PASS package=%s version=%s arch=%s sha256=%s\n' "$package_version" "$package_arch" "$sha256"
+          printf 'BWRAP_ANCHOR_PASS package=bubblewrap version=%s arch=%s sha256=%s\n' "$package_version" "$package_arch" "$sha256"
       - name: Provision a real delegated cgroup v2 parent for enforcement tests
         run: |
           set -euo pipefail
@@ -124,7 +124,8 @@ jobs:
         run: |
           sudo install -d -o root -g root -m 0755 /usr/libexec/frontier
           sudo install -o root -g root -m 0555 sandbox/worker_bootstrap.py /usr/libexec/frontier/worker_bootstrap.py
-          sudo stat -c '%U:%G %a %n' /usr/libexec/frontier/worker_bootstrap.py
+          sudo install -o root -g root -m 0555 sandbox/cgroup_exec.py /usr/libexec/frontier/cgroup_exec.py
+          sudo stat -c '%U:%G %a %n' /usr/libexec/frontier/worker_bootstrap.py /usr/libexec/frontier/cgroup_exec.py
       - name: Verify exact donor source pins
         run: python scripts/verify_source_pins.py
       - name: Compile Lane P, CI probes and test source
