@@ -218,7 +218,7 @@ class ObsidianVaultTests(unittest.TestCase):
         from engine.core import ResearchIntelligenceCore
         from engine.pbe import Example, SynthesisConfig
 
-        related_id = "r" * 64
+        related_id = "a" * 64
         self.memory.append_node(related_id, "research_result", {"title": "Existing research"})
         research_note = "research/" + related_id[:20] + ".md"
         self.vault._write_note(
