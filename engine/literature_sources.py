@@ -15,7 +15,7 @@ import threading
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 
@@ -611,6 +611,71 @@ def search_openalex(query: str, *, max_results: int = 12,
     )
 
 
+def search_pubchem_compound(name: str, *, timeout_seconds: int = 20,
+                             opener=None) -> LiteratureSearchResult:
+    """Resolve a named compound to PubChem identity and deposited properties.
+
+    These properties are chemical identity metadata, not evidence of therapeutic
+    efficacy, clinical safety, or a validated pharmacological mechanism.
+    """
+    if type(name) is not str or not name.strip() or len(name) > 200:
+        raise ValueError("compound name must be 1 to 200 characters")
+    normalized = name.strip()
+    properties = "IUPACName,MolecularFormula,MolecularWeight,CanonicalSMILES,InChIKey"
+    url = (
+        "https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/name/"
+        + quote(normalized, safe="")
+        + "/property/" + properties + "/JSON"
+    )
+    payload = json.loads(_http_get(
+        url,
+        timeout_seconds=timeout_seconds,
+        user_agent="forSell-ResearchCore/0.1",
+        opener=opener,
+    ).decode("utf-8"))
+    property_table = payload.get("PropertyTable", {}) if type(payload) is dict else {}
+    raw_records = property_table.get("Properties", []) if type(property_table) is dict else []
+    if type(raw_records) is not list:
+        raise LiteratureSourceError("PubChem returned an invalid property record list")
+    records = []
+    for raw in raw_records[:20]:
+        if type(raw) is not dict or type(raw.get("CID")) is not int:
+            continue
+        cid = raw["CID"]
+        records.append(LiteratureRecord(
+            provider="PubChem",
+            record_id=str(cid),
+            title="PubChem compound " + str(cid) + ": " + normalized,
+            abstract=None,
+            authors=(),
+            journal=None,
+            published_at=None,
+            doi=None,
+            uri="https://pubchem.ncbi.nlm.nih.gov/compound/" + str(cid),
+            source_type="chemical_identity_record",
+            peer_reviewed=None,
+            source_metadata={
+                "cid": cid,
+                "iupac_name": raw.get("IUPACName"),
+                "molecular_formula": raw.get("MolecularFormula"),
+                "molecular_weight": raw.get("MolecularWeight"),
+                "canonical_smiles": raw.get("CanonicalSMILES"),
+                "inchikey": raw.get("InChIKey"),
+                "evidence_scope": (
+                    "PubChem chemical identity/properties only; no pharmacological efficacy, "
+                    "clinical safety, dosage, or treatment conclusion"
+                ),
+            },
+        ))
+    return LiteratureSearchResult(
+        provider="PubChem",
+        query=normalized,
+        total_hits=len(records),
+        records=tuple(records),
+        captured_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class LiteratureAcquisitionReport:
     query: str
@@ -719,6 +784,24 @@ class LiteratureKnowledgeAcquirer:
                     "error_type": type(exc).__name__,
                     "message": str(exc)[:1_000],
                 })
+        from engine.research_domains import identify_research_domains
+        active_domains = set(identify_research_domains(normalized_query))
+        if "pharmacy" in active_domains:
+            import re as _re
+            compound_match = _re.search(
+                r"\\b(?:compound|drug):\\s*([A-Za-z0-9][A-Za-z0-9 -]{0,79})",
+                normalized_query,
+                flags=_re.IGNORECASE,
+            )
+            if compound_match:
+                compound_name = compound_match.group(1).strip().rstrip(" .,:;")
+                searches.append((
+                    "PubChem",
+                    lambda _query, **options: search_pubchem_compound(
+                        compound_name, **options,
+                    ),
+                    {"timeout_seconds": self.timeout_seconds},
+                ))
         for provider_name, search_function, options in searches:
             try:
                 search_query = normalized_query
