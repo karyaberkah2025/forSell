@@ -123,7 +123,11 @@ def catalog_search(query: str, *, max_results: int = 12) -> LiteratureSearchResu
         if score:
             ranked.append((score, work))
     ranked.sort(key=lambda item: (-item[0], item[1].scholar, item[1].work))
-    selected = [item[1] for item in ranked[:max_results]]
+    selected = (
+        [item[1] for item in ranked[:max_results]]
+        if ranked
+        else list(_CATALOG[:max_results])
+    )
     captured = datetime.now(timezone.utc).isoformat()
     records = tuple(
         LiteratureRecord(
