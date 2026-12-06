@@ -40,14 +40,14 @@ from forsell_control import control_daemon
 
 def test_start_request_cannot_choose_its_own_run_id():
     with pytest.raises(ControlError, match="unknown start fields"):
-        parse_request(b'{"op":"start","run_id":"run-0123456789abcdef01234567"}\\n')
+        parse_request(b'{"op":"start","run_id":"run-0123456789abcdef01234567"}\n')
 
 
 def test_read_request_accepts_one_bounded_frame():
     left, right = socket.socketpair()
     try:
-        right.sendall(b'{"op":"start"}\\n')
-        assert control_daemon._read_request(left) == b'{"op":"start"}\\n'
+        right.sendall(b'{"op":"start"}\n')
+        assert control_daemon._read_request(left) == b'{"op":"start"}\n'
     finally:
         left.close()
         right.close()
@@ -56,7 +56,7 @@ def test_read_request_accepts_one_bounded_frame():
 def test_read_request_rejects_multiple_frames_on_one_connection():
     left, right = socket.socketpair()
     try:
-        right.sendall(b'{"op":"start"}\\n{"op":"stop"}\\n')
+        right.sendall(b'{"op":"start"}\n{"op":"stop"}\n')
         with pytest.raises(ControlError, match="multiple requests"):
             control_daemon._read_request(left)
     finally:

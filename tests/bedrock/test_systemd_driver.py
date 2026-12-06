@@ -33,7 +33,7 @@ def test_invalid_run_name_never_reaches_launcher(tmp_path, monkeypatch):
 def test_paths_live_under_run_dir(tmp_path):
     vm = make(tmp_path)
     assert vm.log_path("a") == f"{tmp_path}/a/serial.log"
-    assert vm.sock_path("a") == f"{tmp_path}/a/control/b.sock"
+    assert vm.sock_path("a") == f"{tmp_path}/a/sock/b.sock"
 
 
 def test_failed_destroy_raises(tmp_path, monkeypatch):
