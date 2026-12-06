@@ -384,7 +384,7 @@ def _string_tuple(value: Any, *, key: str | None = None) -> tuple[str, ...]:
     for item in value:
         candidate = item.get(key) if key and type(item) is dict else item
         if type(candidate) is str and candidate.strip():
-            output.append(re.sub(r"\\s+", " ", candidate).strip())
+            output.append(re.sub(r"\s+", " ", candidate).strip())
     return tuple(output)
 
 
@@ -437,7 +437,7 @@ def _clinical_trial_record(raw: Any) -> LiteratureRecord:
     if type(brief_summary) is not str or not brief_summary.strip():
         brief_summary = None
     if brief_summary is not None:
-        brief_summary = re.sub(r"\\s+", " ", brief_summary).strip()
+        brief_summary = re.sub(r"\s+", " ", brief_summary).strip()
     has_results = raw.get("hasResults")
     if type(has_results) is not bool:
         has_results = None
@@ -445,7 +445,7 @@ def _clinical_trial_record(raw: Any) -> LiteratureRecord:
     return LiteratureRecord(
         provider="ClinicalTrials.gov",
         record_id=nct_id,
-        title=re.sub(r"\\s+", " ", title).strip(),
+        title=re.sub(r"\s+", " ", title).strip(),
         abstract=brief_summary,
         authors=(),
         journal=None,
