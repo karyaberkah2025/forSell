@@ -12,6 +12,7 @@ from engine.core import (
     ResearchIntelligenceCore, ResearchRequest, SourceMaterial,
 )
 from engine.domain import EvidenceRelation
+from engine.graph_memory import GraphMemory
 
 
 class InlineDraftProvider:
@@ -62,12 +63,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("job", type=Path, help="JSON file following FRONTIER-RESEARCH-JOB-1")
     parser.add_argument("--store", type=Path, default=Path(".frontier-artifacts"))
     parser.add_argument("--output", type=Path, default=Path("research-execution.json"))
+    parser.add_argument("--graph-db", type=Path, default=Path(".frontier-graph.sqlite3"))
     args = parser.parse_args(argv)
 
     try:
         request, draft = load_job(args.job)
-        with ContentAddressedArtifactStore(args.store) as store:
-            execution = ResearchIntelligenceCore(store).run(
+        with ContentAddressedArtifactStore(args.store) as store, GraphMemory(args.graph_db) as graph_memory:
+            execution = ResearchIntelligenceCore(store, graph_memory=graph_memory).run(
                 request, InlineDraftProvider(draft)
             )
         encoded = json.dumps(execution.to_dict(), ensure_ascii=False, indent=2) + "\n"
