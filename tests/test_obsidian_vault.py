@@ -139,6 +139,13 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertTrue(all(edge["fromNode"] in ids and edge["toNode"] in ids
                             for edge in canvas["edges"]))
 
+    def test_dotted_note_names_resolve_as_markdown_wikilinks(self):
+        (self.root / "A.md").write_text("See [[research.v2]].\\n", encoding="utf-8")
+        (self.root / "research.v2.md").write_text("# Version two\\n", encoding="utf-8")
+        report = self.vault.sync()
+        self.assertEqual(report.resolved_links, 1)
+        self.assertEqual([path for path, _ in self.vault.backlinks("research.v2.md")], ["A.md"])
+
     def test_canvas_validator_rejects_duplicate_ids_and_dangling_edges(self):
         invalid = {
             "nodes": [
@@ -152,6 +159,10 @@ class ObsidianVaultTests(unittest.TestCase):
         errors = validate_canvas(invalid)
         self.assertTrue(any("duplicate node id" in item for item in errors))
         self.assertTrue(any("missing node" in item for item in errors))
+        malformed_type = {"nodes": [{"id": "x", "type": [], "x": 0, "y": 0,
+                                              "width": 1, "height": 1}], "edges": []}
+        self.assertTrue(any("type is unsupported" in item
+                            for item in validate_canvas(malformed_type)))
 
     def test_research_core_publishes_verified_result_as_linked_vault_notes(self):
         from engine.artifact_store import ContentAddressedArtifactStore
