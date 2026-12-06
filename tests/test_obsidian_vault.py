@@ -92,6 +92,22 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertEqual([path for path, _ in self.vault.backlinks("C.md")], ["A.md"])
         self.assertEqual(len(self.memory.history(self.vault._note_id("A.md"))), 2)
 
+    def test_link_resolution_changes_create_new_graph_version_and_remove_old_backlink(self):
+        (self.root / "A.md").write_text("See [[Topic]].\\n", encoding="utf-8")
+        (self.root / "Topic.md").write_text("Root topic.\\n", encoding="utf-8")
+        (self.root / "Folder").mkdir()
+        (self.root / "Folder" / "Topic.md").write_text("Folder topic.\\n", encoding="utf-8")
+        self.vault.sync()
+        self.assertEqual([path for path, _ in self.vault.backlinks("Topic.md")], ["A.md"])
+
+        (self.root / "Topic.md").unlink()
+        report = self.vault.sync()
+        self.assertEqual(report.changed_versions, 1)
+        self.assertEqual(self.vault.backlinks("Topic.md"), ())
+        self.assertEqual(
+            [path for path, _ in self.vault.backlinks("Folder/Topic.md")], ["A.md"]
+        )
+
     def test_deleted_note_is_tombstoned_without_erasing_history(self):
         self.vault.sync()
         (self.root / "B.md").unlink()
