@@ -97,7 +97,13 @@ class LiteratureRecord:
             "results_available": self.results_available,
             "source_metadata": self.source_metadata,
             "content_scope": (
-                "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
+                self.source_metadata.get("content_scope")
+                if type(self.source_metadata) is dict
+                and type(self.source_metadata.get("content_scope")) is str
+                else self.source_metadata.get("evidence_scope")
+                if type(self.source_metadata) is dict
+                and type(self.source_metadata.get("evidence_scope")) is str
+                else "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
                 "registry metadata only; no full-text or independent trial result audit"
             ),
         }
