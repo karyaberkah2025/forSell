@@ -104,6 +104,32 @@ class ResearchCoreTests(unittest.TestCase):
         )
         second.close()
 
+    def test_scholar_opinion_is_persisted_with_unverified_interpretation_status(self):
+        result = self.core.add_scholar_opinion(
+            scholar="Named scholar",
+            work="Named tafsir",
+            position_summary="A bounded interpretation supplied for source review",
+            source_uri="https://example.org/tafsir",
+            edition="Verified edition metadata",
+            locator="vol. 1, p. 20",
+            disagreement_note="Other exegetes may differ",
+        )
+        self.assertTrue(result["graph_persisted"])
+        self.assertFalse(result["text_verified"])
+        self.assertEqual(
+            result["position_status"],
+            "user_attested_not_independently_verified",
+        )
+        node = self.core.graph_memory.get_node(result["graph_node_id"])
+        self.assertEqual(node.node_type, "islamic_scholarly_interpretation")
+        self.assertEqual(
+            self.store.get(
+                "research.islamic_scholar_opinion",
+                result["source_artifact_id"],
+            )["scholar"],
+            "Named scholar",
+        )
+
     def test_environment_factory_requires_explicit_durable_workspace(self):
         with mock.patch.dict("os.environ", {}, clear=True):
             with self.assertRaises(ValueError):
