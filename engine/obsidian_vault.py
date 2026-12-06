@@ -430,11 +430,13 @@ class ObsidianVault:
                 pass
             raise
 
-    def publish_research_execution(self, execution: Any) -> PublishedResearchNotes:
+    def publish_research_execution(
+        self, execution: Any, artifact_store: Any | None = None
+    ) -> PublishedResearchNotes:
         """Publish a verified Research Core execution as linked Markdown notes.
 
-        Source contents remain in the content-addressed artifact store; vault
-        source notes contain immutable source metadata and artifact references.
+        Small text snapshots are embedded in fenced blocks; full immutable
+        snapshots remain available in the content-addressed artifact store.
         """
         bundle = getattr(execution, "bundle", None)
         verification = getattr(execution, "verification", None)
@@ -447,20 +449,37 @@ class ObsidianVault:
         for source in bundle.graph.sources.values():
             relative = "sources/" + source.source_id[:20] + ".md"
             source_paths[source.source_id] = relative
+            captured_content = None
+            if artifact_store is not None:
+                snapshot = artifact_store.get("source.snapshot", source.content_artifact_id)
+                candidate = snapshot.get("content") if isinstance(snapshot, dict) else None
+                if (isinstance(candidate, str) and len(candidate.encode("utf-8")) <= 1024 * 1024
+                        and "\\x00" not in candidate):
+                    captured_content = candidate
+            content_section = ""
+            if captured_content is not None:
+                longest_ticks = max((len(match.group(0)) for match in
+                                     re.finditer(r"`+", captured_content)), default=0)
+                fence = "`" * max(3, longest_ticks + 1)
+                content_section = (
+                    "\\n## Captured source text\\n\\n" + fence + "text\\n" +
+                    captured_content + "\\n" + fence + "\\n"
+                )
             content = (
-                "---\n"
-                f"title: {self._yaml_string('Source ' + source.source_id[:12])}\n"
-                f"source_id: {self._yaml_string(source.source_id)}\n"
-                f"uri: {self._yaml_string(source.uri)}\n"
-                f"captured_at: {self._yaml_string(source.captured_at)}\n"
-                f"media_type: {self._yaml_string(source.media_type)}\n"
-                f"content_digest: {self._yaml_string(source.content_digest)}\n"
-                f"content_artifact_id: {self._yaml_string(source.content_artifact_id)}\n"
-                "tags:\n  - research-source\n---\n\n"
-                f"# Source {source.source_id[:12]}\n\n"
-                f"- URI: {source.uri}\n"
-                f"- Captured: {source.captured_at}\n"
-                f"- Content artifact: `{source.content_artifact_id}`\n"
+                "---\\n"
+                f"title: {self._yaml_string('Source ' + source.source_id[:12])}\\n"
+                f"source_id: {self._yaml_string(source.source_id)}\\n"
+                f"uri: {self._yaml_string(source.uri)}\\n"
+                f"captured_at: {self._yaml_string(source.captured_at)}\\n"
+                f"media_type: {self._yaml_string(source.media_type)}\\n"
+                f"content_digest: {self._yaml_string(source.content_digest)}\\n"
+                f"content_artifact_id: {self._yaml_string(source.content_artifact_id)}\\n"
+                "tags:\\n  - research-source\\n---\\n\\n"
+                f"# Source {source.source_id[:12]}\\n\\n"
+                f"- URI: {source.uri}\\n"
+                f"- Captured: {source.captured_at}\\n"
+                f"- Content artifact: `{source.content_artifact_id}`\\n"
+                + content_section
             )
             self._write_note(relative, content)
 
