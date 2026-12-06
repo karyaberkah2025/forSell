@@ -248,6 +248,51 @@ class GraphMemory:
                                row["relation"], parse_json_strict(bytes(row["properties_json"])),
                                row["created_at"]) for row in rows)
 
+    def backlinks(self, node_id: str, relation: str | None = None) -> tuple[GraphEdge, ...]:
+        """Return directed incoming edges, analogous to note backlinks."""
+        query = ("SELECT edge_id,source_id,target_id,relation,properties_json,created_at "
+                 "FROM graph_edges WHERE target_id=?")
+        args: tuple[Any, ...] = (node_id,)
+        if relation is not None:
+            query += " AND relation=?"
+            args += (relation,)
+        query += " ORDER BY edge_id"
+        rows = self._db.execute(query, args).fetchall()
+        return tuple(GraphEdge(row["edge_id"], row["source_id"], row["target_id"],
+                               row["relation"], parse_json_strict(bytes(row["properties_json"])),
+                               row["created_at"]) for row in rows)
+
+    def traverse(self, start_id: str, max_depth: int = 1,
+                 relation: str | None = None,
+                 direction: str = "both") -> tuple[GraphNode, ...]:
+        """Breadth-first graph traversal with explicit edge direction and depth."""
+        if type(max_depth) is not int or not 0 <= max_depth <= 20:
+            raise ValueError("max_depth must be an integer in [0, 20]")
+        if direction not in ("outgoing", "incoming", "both"):
+            raise ValueError("direction must be outgoing, incoming, or both")
+        start = self.get_node(start_id)
+        ordered = [start]
+        visited = {start_id}
+        frontier = [start_id]
+        for _ in range(max_depth):
+            next_frontier = []
+            for current_id in frontier:
+                for edge in self.neighbors(current_id, relation):
+                    if direction == "outgoing" and edge.source_id != current_id:
+                        continue
+                    if direction == "incoming" and edge.target_id != current_id:
+                        continue
+                    adjacent = edge.target_id if edge.source_id == current_id else edge.source_id
+                    if adjacent in visited:
+                        continue
+                    visited.add(adjacent)
+                    ordered.append(self.get_node(adjacent))
+                    next_frontier.append(adjacent)
+            frontier = next_frontier
+            if not frontier:
+                break
+        return tuple(ordered)
+
     def search_nodes(self, text: str, node_type: str | None = None,
                      limit: int = 50) -> tuple[GraphNode, ...]:
         if type(text) is not str or not text.strip():
