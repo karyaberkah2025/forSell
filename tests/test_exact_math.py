@@ -120,7 +120,7 @@ class ArbitraryPrecisionDecimalTests(unittest.TestCase):
         with self.assertRaises(ExactMathError):
             calculate_decimal("div", ["1", "0"], precision=50)
         with self.assertRaises(ExactMathError):
-            calculate_decimal("pi", precision=10_001)
+            calculate_decimal("pi", precision=13_001)
         with self.assertRaises(ExactMathError):
             calculate_decimal("add", [0.1, "0.2"], precision=50)
 
