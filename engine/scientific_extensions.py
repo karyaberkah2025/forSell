@@ -16,7 +16,6 @@ from typing import Any
 from engine.scientific_methods import ScientificMethodError
 from engine.exact_math import (
     ExactMathError,
-    _ONE_MONOMIAL,
     _poly_from_node,
     _poly_terms,
     _validate_node,
