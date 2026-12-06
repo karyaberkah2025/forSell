@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import hashlib
 from typing import Any
 
 from engine.literature_sources import LiteratureRecord, LiteratureSearchResult
@@ -127,7 +128,9 @@ def catalog_search(query: str, *, max_results: int = 12) -> LiteratureSearchResu
     records = tuple(
         LiteratureRecord(
             provider="forSell Islamic Scholarship Catalog",
-            record_id="islamic-work:" + str(index) + ":" + work.scholar.lower().replace(" ", "-"),
+            record_id="islamic-work:" + hashlib.sha256(
+                (work.scholar + "|" + work.work).encode("utf-8")
+            ).hexdigest(),
             title=work.work + " — " + work.scholar,
             abstract=None,
             authors=(work.scholar,),
@@ -150,7 +153,7 @@ def catalog_search(query: str, *, max_results: int = 12) -> LiteratureSearchResu
                 "edition_page_required": True,
             },
         )
-        for index, work in enumerate(selected)
+        for work in selected
     )
     return LiteratureSearchResult(
         provider="forSell Islamic Scholarship Catalog",
