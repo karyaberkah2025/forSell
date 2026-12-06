@@ -413,6 +413,10 @@ class ResearchIntelligenceCore:
             "interventions", "primary_outcomes", "start_date", "completion_date",
             "lead_sponsor", "results_available", "source_metadata",
             "source_artifact_id", "literature_search_id",
+            "scholar", "work", "position_summary", "source_uri", "edition",
+            "locator", "school_or_method", "disagreement_note", "evidence_type",
+            "text_verified", "source_locator_provided", "position_status",
+            "empirical_validation_status",
         )
         excerpt: dict[str, Any] = {}
         truncated = False
