@@ -62,6 +62,14 @@ class ProgramByExampleTests(unittest.TestCase):
         payload = "__import__('os').system('touch /tmp/pbe-should-not-exist')"
         self.assertEqual(evaluate(expression, {"payload": payload}), payload)
 
+    def test_conditional_evaluation_is_lazy(self):
+        positive = Expr("if", (
+            Expr("gt", (Expr("field", value=("x",)), Expr("const", value=0))),
+            Expr("field", value=("value",)),
+            Expr("floordiv", (Expr("const", value=1), Expr("const", value=0))),
+        ))
+        self.assertEqual(evaluate(positive, {"x": 1, "value": "accepted"}), "accepted")
+
     def test_nested_field_and_independent_verifier(self):
         program = Expr("add", (
             Expr("field", value=("record", "left")),
