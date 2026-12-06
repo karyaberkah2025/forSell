@@ -309,6 +309,26 @@ class GraphMemory:
                 break
         return tuple(ordered)
 
+    def list_nodes(self, node_type: str | None = None,
+                   limit: int = 10000) -> tuple[GraphNode, ...]:
+        """List the latest version of each node, optionally filtered by type."""
+        if type(limit) is not int or not 1 <= limit <= 100000:
+            raise ValueError("limit must be in [1, 100000]")
+        query = ("SELECT n.node_id,n.node_type,n.version,n.content_json,n.created_at "
+                 "FROM graph_node_versions n JOIN (SELECT node_id,MAX(version) v "
+                 "FROM graph_node_versions GROUP BY node_id) latest "
+                 "ON n.node_id=latest.node_id AND n.version=latest.v")
+        args: tuple[Any, ...] = ()
+        if node_type is not None:
+            query += " WHERE n.node_type=?"
+            args += (node_type,)
+        query += " ORDER BY n.node_id LIMIT ?"
+        args += (limit,)
+        rows = self._db.execute(query, args).fetchall()
+        return tuple(GraphNode(row["node_id"], row["node_type"], row["version"],
+                               parse_json_strict(bytes(row["content_json"])),
+                               row["created_at"]) for row in rows)
+
     def search_nodes(self, text: str, node_type: str | None = None,
                      limit: int = 50) -> tuple[GraphNode, ...]:
         if type(text) is not str or not text.strip():
