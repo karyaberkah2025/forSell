@@ -20,9 +20,7 @@ class DecimalLinearAlgebraError(ValueError):
     """Invalid Decimal matrix or exhausted numerical resource budget."""
 
 
-def _precision(parameters: dict[str, Any]) -> tuple[int, str]:
-    precision = parameters.get("precision", 80)
-    rounding = parameters.get("rounding", "ROUND_HALF_EVEN")
+def _precision_value(precision: Any, rounding: Any) -> tuple[int, str]:
     if type(precision) is not int or not 2 <= precision <= MAX_DECIMAL_PRECISION:
         raise DecimalLinearAlgebraError(
             f"precision must be an integer in [2, {MAX_DECIMAL_PRECISION}]"
@@ -30,6 +28,13 @@ def _precision(parameters: dict[str, Any]) -> tuple[int, str]:
     if type(rounding) is not str or rounding not in _ROUNDING_MODES:
         raise DecimalLinearAlgebraError("rounding must be a supported Decimal rounding mode")
     return precision, rounding
+
+
+def _precision(parameters: dict[str, Any]) -> tuple[int, str]:
+    return _precision_value(
+        parameters.get("precision", 80),
+        parameters.get("rounding", "ROUND_HALF_EVEN"),
+    )
 
 
 def _matrix(raw: Any, label: str) -> list[list[Decimal]]:
@@ -87,6 +92,7 @@ def decimal_matrix_multiply(payload: Any, *, precision: int = 80,
                             rounding: str = "ROUND_HALF_EVEN") -> dict[str, Any]:
     if type(payload) is not dict or set(payload) != {"left", "right"}:
         raise DecimalLinearAlgebraError("matrix multiply input requires exactly left and right")
+    precision, rounding = _precision_value(precision, rounding)
     left = _matrix(payload["left"], "left")
     right = _matrix(payload["right"], "right")
     if len(left[0]) != len(right):
@@ -126,6 +132,7 @@ def decimal_solve_linear_system(payload: Any, *, precision: int = 80,
         raise DecimalLinearAlgebraError(
             "linear solve input requires exactly matrix and vector"
         )
+    precision, rounding = _precision_value(precision, rounding)
     matrix = _matrix(payload["matrix"], "matrix")
     n = len(matrix)
     if any(len(row) != n for row in matrix):
@@ -137,7 +144,9 @@ def decimal_solve_linear_system(payload: Any, *, precision: int = 80,
     original_matrix = [row[:] for row in matrix]
     original_vector = vector[:]
 
-    with localcontext(_context(precision, rounding)):
+    # Guard digits reduce elimination-roundoff; results are rounded back to the
+    # caller's declared precision only after the solve is complete.
+    with localcontext(_context(min(MAX_DECIMAL_PRECISION, precision + 16), rounding)):
         a = [row[:] for row in matrix]
         b = vector[:]
         for column in range(n):
@@ -187,6 +196,9 @@ def decimal_solve_linear_system(payload: Any, *, precision: int = 80,
             solution[row_index] = _finite(
                 remainder / a[row_index][row_index], "linear solution",
             )
+
+        with localcontext(_context(precision, rounding)):
+            solution = [+value for value in solution]
 
         residual = []
         for i in range(n):
