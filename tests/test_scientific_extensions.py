@@ -52,6 +52,15 @@ class ExactLinearAlgebraExtensionTests(unittest.TestCase):
         self.assertEqual(result["domain"], "Q")
 
 
+    def test_exact_inverse_and_rank_reject_intermediate_rational_growth(self):
+        large = str(1 << 7_000)
+        matrix = [[large, "1"], ["1", large]]
+        with self.assertRaises(ScientificMethodError):
+            rational_inverse({"matrix": matrix})
+        with self.assertRaises(ScientificMethodError):
+            rational_rank({"matrix": matrix})
+
+
 class SymbolicPolynomialTests(unittest.TestCase):
     def expression(self):
         x_squared = binary("pow", var("x"), const("2"))
