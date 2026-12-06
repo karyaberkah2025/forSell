@@ -460,9 +460,9 @@ class ResearchIntelligenceCore:
             ResearchStage.VERIFIED,
             f"verifier PASS; warnings={len(verification.warnings)}",
         ))
-        if self._graph_memory is not None:
+        if memory is not None:
             try:
-                self._graph_memory.persist_research_bundle(
+                memory.persist_research_bundle(
                     graph, result, tuple(experiments), verification.to_dict(),
                     request.knowledge_context,
                 )
