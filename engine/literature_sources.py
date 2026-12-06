@@ -140,15 +140,24 @@ def _validate_query(query: Any) -> str:
 
 
 def _http_get(url: str, *, timeout_seconds: int, user_agent: str,
-              opener=None) -> bytes:
+              opener=None, headers: dict[str, str] | None = None) -> bytes:
     if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 60:
         raise ValueError("timeout_seconds must be in [1, 60]")
     if type(user_agent) is not str or not user_agent.strip() or len(user_agent) > 256:
         raise ValueError("user_agent must be a non-empty string up to 256 characters")
-    request = Request(url, headers={
+    request_headers = {
         "Accept": "application/json, application/atom+xml, application/xml",
         "User-Agent": user_agent,
-    }, method="GET")
+    }
+    if headers is not None:
+        if type(headers) is not dict or any(
+            type(key) is not str or type(value) is not str
+            or len(key) > 128 or len(value) > 4096
+            for key, value in headers.items()
+        ):
+            raise ValueError("headers must be a bounded string-to-string dictionary")
+        request_headers.update(headers)
+    request = Request(url, headers=request_headers, method="GET")
     open_url = opener or urlopen
     try:
         with open_url(request, timeout=timeout_seconds) as response:
