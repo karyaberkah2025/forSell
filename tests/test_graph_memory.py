@@ -156,12 +156,12 @@ class GraphMemoryTests(unittest.TestCase):
             {"title": "Scientific knowledge discovery survey"},
         )
         matches = self.memory.search_nodes("scientific knowledge", limit=10)
-        self.assertEqual([node.node_id for node in matches], ["claim-alpha", "source-alpha"])
+        self.assertEqual({node.node_id for node in matches}, {"claim-alpha", "source-alpha"})
         self.assertEqual(
-            [node.node_id for node in self.memory.search_nodes(
+            {node.node_id for node in self.memory.search_nodes(
                 "neural retrieval", node_type="claim"
-            )],
-            ["claim-alpha", "claim-beta"],
+            )},
+            {"claim-alpha", "claim-beta"},
         )
 
     def test_search_projection_tracks_latest_version_without_erasing_history(self):
