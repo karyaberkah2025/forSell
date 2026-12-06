@@ -534,23 +534,44 @@ def render_lean4_polynomial_theorem(left: Any, right: Any) -> str:
 
 
 class Lean4MathlibBackend:
-    """Optional Lean 4 + Mathlib proof backend; only generated polynomial theorems run."""
+    """Lean 4 + Mathlib proof backend; only generated polynomial theorems are executed."""
 
-    def __init__(self, *, timeout_seconds: int = 10):
+    def __init__(self, *, timeout_seconds: int = 20, project_dir: str | Path | None = None):
         if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= MAX_LEAN_TIMEOUT_SECONDS:
             raise ValueError("Lean proof timeout must be an integer between 1 and 30 seconds")
+        if project_dir is not None and (type(project_dir) not in (str, Path)):
+            raise TypeError("Lean project_dir must be a path string or Path")
         self.timeout_seconds = timeout_seconds
+        configured_project = (
+            str(project_dir) if project_dir is not None
+            else os.environ.get("FORESELL_LEAN_PROJECT_DIR")
+        )
+        default_project = Path(__file__).resolve().parents[1] / "formal"
+        self.project_dir = (
+            Path(configured_project).resolve() if configured_project
+            else default_project if default_project.is_dir()
+            else None
+        )
 
     @staticmethod
     def _environment() -> dict[str, str]:
-        allowed = ("PATH", "HOME", "ELAN_HOME", "LEAN_PATH", "LEAN_SRC_PATH")
-        return {key: os.environ[key] for key in allowed if key in os.environ}
+        allowed = (
+            "PATH", "HOME", "ELAN_HOME", "LEAN_PATH", "LEAN_SRC_PATH",
+            "LAKE_HOME", "LAKE_PACKAGES_DIR", "XDG_CACHE_HOME",
+        )
+        environment = {
+            key: os.environ[key] for key in allowed if key in os.environ
+        }
+        environment["LEAN_NUM_THREADS"] = "1"
+        return environment
 
     def verify(self, left: Any, right: Any) -> dict[str, Any]:
+        # The only source executed by Lean is generated from the validated AST.
+        # No user-provided Lean source, shell string, package, or tactic is accepted.
         source = render_lean4_polynomial_theorem(left, right)
         source_digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
-        executable = shutil.which("lean")
-        if executable is None:
+        lean_executable = shutil.which("lean")
+        if lean_executable is None:
             return {
                 "backend": "lean4_mathlib",
                 "status": "backend_unavailable",
@@ -558,15 +579,31 @@ class Lean4MathlibBackend:
                 "source_digest": source_digest,
                 "reason": "Lean 4 executable was not found on PATH",
             }
+
+        project_ready = bool(
+            self.project_dir is not None
+            and (self.project_dir / "lean-toolchain").is_file()
+            and (self.project_dir / "lakefile.lean").is_file()
+        )
+        lake_executable = shutil.which("lake") if project_ready else None
+        working_directory = str(self.project_dir) if project_ready else None
+        tool_command = (
+            [lake_executable, "env", lean_executable]
+            if lake_executable is not None
+            else [lean_executable]
+        )
+        tool_mode = "lake_env_lean" if lake_executable is not None else "lean_direct"
+
         try:
             version = subprocess.run(
-                [executable, "--version"],
+                [lean_executable, "--version"],
                 input="",
                 capture_output=True,
                 text=True,
                 timeout=min(self.timeout_seconds, 5),
                 check=False,
                 env=self._environment(),
+                cwd=working_directory,
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return {
@@ -575,6 +612,7 @@ class Lean4MathlibBackend:
                 "proved": False,
                 "source_digest": source_digest,
                 "reason": type(exc).__name__,
+                "tool_mode": tool_mode,
             }
         version_text = (version.stdout or version.stderr).strip()[:256]
         if version.returncode != 0 or not version_text.startswith("Lean (version 4."):
@@ -584,14 +622,16 @@ class Lean4MathlibBackend:
                 "proved": False,
                 "source_digest": source_digest,
                 "version": version_text,
+                "tool_mode": tool_mode,
             }
+
         try:
             with tempfile.TemporaryDirectory(prefix="forsell-lean-proof-") as directory:
                 source_path = Path(directory) / "GeneratedIdentity.lean"
                 source_path.write_text(source, encoding="utf-8")
                 completed = subprocess.run(
-                    [executable, source_path.name],
-                    cwd=directory,
+                    [*tool_command, str(source_path)],
+                    cwd=working_directory or directory,
                     input="",
                     capture_output=True,
                     text=True,
@@ -606,6 +646,7 @@ class Lean4MathlibBackend:
                 "proved": False,
                 "source_digest": source_digest,
                 "version": version_text,
+                "tool_mode": tool_mode,
             }
         except OSError as exc:
             return {
@@ -615,13 +656,17 @@ class Lean4MathlibBackend:
                 "source_digest": source_digest,
                 "version": version_text,
                 "reason": type(exc).__name__,
+                "tool_mode": tool_mode,
             }
-        diagnostic = (completed.stdout + "\n" + completed.stderr).strip()
+
+        diagnostic = (completed.stdout + "\\n" + completed.stderr).strip()
         lowered_diagnostic = diagnostic.lower()
         mathlib_missing = (
-            "unknown module prefix 'mathlib'" in lowered_diagnostic
-            or 'unknown module prefix "mathlib"' in lowered_diagnostic
-            or "mathlib.olean" in lowered_diagnostic and "does not exist" in lowered_diagnostic
+            "unknown module prefix" in lowered_diagnostic
+            or "unknown package 'mathlib'" in lowered_diagnostic
+            or "unknown package \\"mathlib\\"" in lowered_diagnostic
+            or ("mathlib" in lowered_diagnostic and "module" in lowered_diagnostic
+                and ("not found" in lowered_diagnostic or "does not exist" in lowered_diagnostic))
         )
         status = (
             "proved" if completed.returncode == 0
@@ -635,13 +680,15 @@ class Lean4MathlibBackend:
             "source_digest": source_digest,
             "version": version_text,
             "return_code": completed.returncode,
+            "tool_mode": tool_mode,
+            "project": self.project_dir.name if project_ready else None,
             "diagnostic": diagnostic[-4_000:],
             "verification_scope": (
                 "Lean 4 kernel checked a generated Mathlib ring proof for a polynomial "
                 "identity over rational numbers"
             ) if completed.returncode == 0 else (
-                "no proof was accepted; missing toolchain dependencies are distinguished "
-                "from a rejected theorem"
+                "no proof was accepted; absent Mathlib dependencies are classified as "
+                "backend_unavailable and failed theorem checks as rejected"
             ),
         }
 
