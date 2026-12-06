@@ -42,6 +42,11 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument("--max-source-age-days", type=int, default=3650, help="Age threshold for publication recency")
     validate.add_argument("--as-of", help="Timezone-aware ISO-8601 timestamp for deterministic audits")
     validate.add_argument("--verify-doi", action="store_true", help="Verify DOI registration metadata with Crossref")
+    validate.add_argument(
+        "--doi-verification-mode", choices=("strict", "permissive", "offline"),
+        default="strict",
+        help="strict fails when registry verification is incomplete; permissive only fails on definitive mismatches; offline skips registry access",
+    )
     args = parser.parse_args(argv)
 
     with GraphMemory(args.graph_db) as memory:
@@ -74,26 +79,44 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.command == "validate":
             from engine.source_verification import CrossrefDOIVerifier
+            verify_doi = args.verify_doi and args.doi_verification_mode != "offline"
             report = memory.validate_knowledge(
                 persist=True, max_source_age_days=args.max_source_age_days,
                 as_of=args.as_of,
-                source_verifier=CrossrefDOIVerifier() if args.verify_doi else None,
+                source_verifier=CrossrefDOIVerifier() if verify_doi else None,
             )
-            print(json.dumps(report, ensure_ascii=False, indent=2))
-            registry_failures = {
+            report["doi_verification_policy"] = (
+                args.doi_verification_mode if args.verify_doi else "not_requested"
+            )
+            registry_statuses = [
+                source.get("registry_verification", {}).get("status", "not_checked")
+                for source in report["sources"]
+            ]
+            definitive_registry_failures = {
                 "invalid_doi_format", "doi_not_registered", "registry_doi_mismatch",
                 "publisher_mismatch",
             }
-            has_registry_failure = any(
-                source.get("registry_verification", {}).get("status") in registry_failures
-                for source in report["sources"]
+            has_definitive_registry_failure = any(
+                status in definitive_registry_failures for status in registry_statuses
             )
+            has_incomplete_registry_verification = any(
+                status != "registry_match" for status in registry_statuses
+            )
+            registry_policy_failure = (
+                has_definitive_registry_failure
+                or (verify_doi and args.doi_verification_mode == "strict"
+                    and has_incomplete_registry_verification)
+            )
+            report["summary"]["registry_unverified_source_count"] = sum(
+                status != "registry_match" for status in registry_statuses
+            ) if verify_doi else 0
+            print(json.dumps(report, ensure_ascii=False, indent=2))
             return 3 if (
                 report["summary"]["event_chain_error_count"]
                 or report["summary"]["integrity_issue_count"]
                 or report["summary"]["invalid_provenance"]
                 or report["summary"]["invalid_sources"]
-                or has_registry_failure
+                or registry_policy_failure
             ) else 0
         if args.command == "search":
             query = " ".join(args.query)
