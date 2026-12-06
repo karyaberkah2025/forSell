@@ -29,3 +29,9 @@ def test_public_api_identity_cannot_invoke_privileged_launcher():
     assert "CapabilityBoundingSet=" in unit
     assert "RestrictSUIDSGID=yes" in unit
     assert "RestrictAddressFamilies=AF_UNIX AF_INET" in unit
+
+
+
+def test_monitor_sudo_preserves_its_explicit_per_run_group_vector():
+    policy = (ROOT / "integrations" / "forsell" / "deploy" / "bedrock-monitor-sudoers").read_text()
+    assert "Defaults:bedrock-mon preserve_groups" in policy

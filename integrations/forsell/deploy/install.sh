@@ -40,8 +40,10 @@ else
 fi
 [ -f "$BUILD" ] && [ ! -L "$BUILD" ] || fail "Rust build did not produce api/target/release/forsell-api"
 
-# Validate the donor's privileged command policy before installing it.
+# Validate both the pinned launcher command policy and the narrow group-vector
+# preservation rule required by the root launcher to clean per-run sockets.
 visudo -cf "$DONOR/sudoers-bedrock"
+visudo -cf "$INTEGRATION/bedrock-monitor-sudoers"
 
 # Do not replace code underneath a running service.
 systemctl stop forsell-api.service bedrock-control.service 2>/dev/null || true
@@ -78,6 +80,7 @@ install -d -o root -g bedrock -m 0750 /var/lib/bedrock/run
 install -d -o root -g root -m 0755 /var/lib/bedrock/img
 install -o root -g root -m 0755 "$DONOR/bedrock-launch" /usr/local/sbin/bedrock-launch
 install -o root -g root -m 0440 "$DONOR/sudoers-bedrock" /etc/sudoers.d/bedrock
+install -o root -g root -m 0440 "$INTEGRATION/bedrock-monitor-sudoers" /etc/sudoers.d/bedrock-monitor
 
 # Install the exact runtime packages used by the systemd control daemon.
 [ ! -L "$APP_ROOT" ] || fail "$APP_ROOT must not be a symlink"
