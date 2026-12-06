@@ -129,8 +129,9 @@ class ResearchExecutionError(RuntimeError):
 class ResearchIntelligenceCore:
     """Run one bounded research job and publish only a verified bundle."""
 
-    def __init__(self, artifact_store: ContentAddressedArtifactStore):
+    def __init__(self, artifact_store: ContentAddressedArtifactStore, graph_memory=None):
         self._store = artifact_store
+        self._graph_memory = graph_memory
 
     def run(self, request: ResearchRequest, provider: ResearchProvider) -> ResearchExecution:
         events = [StageEvent(ResearchStage.ACCEPTED, "request accepted")]
@@ -209,6 +210,14 @@ class ResearchIntelligenceCore:
             ResearchStage.EVIDENCE_GRAPH_BUILT,
             f"built graph with {len(graph.claims)} claims and {len(graph.links)} evidence links",
         ))
+        if self._graph_memory is not None:
+            try:
+                self._graph_memory.persist_evidence_graph(graph)
+            except Exception as exc:
+                raise ResearchExecutionError(
+                    ResearchStage.EVIDENCE_GRAPH_BUILT,
+                    f"persistent graph memory write failed: {type(exc).__name__}: {exc}",
+                ) from exc
 
         experiments: list[Experiment] = []
         for experiment_index, item in enumerate(draft.experiments):

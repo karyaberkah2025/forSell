@@ -9,12 +9,13 @@ from engine.domain import (
     SourceSnapshot, stable_id,
 )
 from engine.evidence import EvidenceGraph
+from engine.graph_memory import GraphEdge, GraphMemory, GraphNode
 from engine.research import ResearchBundle
 from engine.verifier import VerificationReport, verify_research_result
 
 __all__ = [
     "Claim", "ClaimDraft", "EvidenceDraft", "EvidenceLink", "EvidenceRelation",
-    "EvidenceGraph", "Experiment", "ExperimentDraft", "ResearchBundle",
+    "EvidenceGraph", "GraphEdge", "GraphMemory", "GraphNode", "Experiment", "ExperimentDraft", "ResearchBundle",
     "ResearchDraft", "ResearchExecution", "ResearchExecutionError",
     "ResearchIntelligenceCore", "ResearchRequest", "ResearchResult",
     "ResearchStage", "SourceMaterial", "SourceSnapshot",

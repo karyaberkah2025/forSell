@@ -1,0 +1,304 @@
+"""Persistent, append-only research graph memory backed by SQLite.
+
+The event log is the source of truth. Node versions and edges are immutable
+projections; corrections append a new node version instead of rewriting history.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import threading
+from typing import Any
+
+from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
+
+
+@dataclass(frozen=True, slots=True)
+class GraphNode:
+    node_id: str
+    node_type: str
+    version: int
+    content: dict[str, Any]
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class GraphEdge:
+    edge_id: str
+    source_id: str
+    target_id: str
+    relation: str
+    properties: dict[str, Any]
+    created_at: str
+
+
+class GraphMemory:
+    """Transactional SQLite graph with a tamper-evident append-only event chain."""
+
+    def __init__(self, database: str | Path):
+        path = Path(database)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(path, timeout=30, isolation_level=None,
+                                   check_same_thread=False)
+        self._db.row_factory = sqlite3.Row
+        self._lock = threading.RLock()
+        self._db.execute("PRAGMA foreign_keys=ON")
+        self._db.execute("PRAGMA journal_mode=WAL")
+        self._db.execute("PRAGMA synchronous=FULL")
+        self._db.execute("PRAGMA busy_timeout=30000")
+        self._db.executescript("""
+            CREATE TABLE IF NOT EXISTS graph_events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                entity_id TEXT NOT NULL,
+                payload BLOB NOT NULL,
+                previous_hash TEXT NOT NULL,
+                event_hash TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS graph_node_versions (
+                node_id TEXT NOT NULL,
+                version INTEGER NOT NULL CHECK(version > 0),
+                node_type TEXT NOT NULL,
+                content_json BLOB NOT NULL,
+                created_at TEXT NOT NULL,
+                event_sequence INTEGER NOT NULL REFERENCES graph_events(sequence),
+                PRIMARY KEY(node_id, version)
+            );
+            CREATE TABLE IF NOT EXISTS graph_edges (
+                edge_id TEXT PRIMARY KEY,
+                source_id TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                relation TEXT NOT NULL,
+                properties_json BLOB NOT NULL,
+                created_at TEXT NOT NULL,
+                event_sequence INTEGER NOT NULL REFERENCES graph_events(sequence)
+            );
+            CREATE INDEX IF NOT EXISTS idx_graph_node_type ON graph_node_versions(node_type);
+            CREATE INDEX IF NOT EXISTS idx_graph_edges_source ON graph_edges(source_id);
+            CREATE INDEX IF NOT EXISTS idx_graph_edges_target ON graph_edges(target_id);
+            CREATE TRIGGER IF NOT EXISTS graph_events_no_update
+            BEFORE UPDATE ON graph_events BEGIN SELECT RAISE(ABORT, 'event log is append-only'); END;
+            CREATE TRIGGER IF NOT EXISTS graph_events_no_delete
+            BEFORE DELETE ON graph_events BEGIN SELECT RAISE(ABORT, 'event log is append-only'); END;
+            CREATE TRIGGER IF NOT EXISTS graph_nodes_no_update
+            BEFORE UPDATE ON graph_node_versions BEGIN SELECT RAISE(ABORT, 'node versions are immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS graph_nodes_no_delete
+            BEFORE DELETE ON graph_node_versions BEGIN SELECT RAISE(ABORT, 'node versions are immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS graph_edges_no_update
+            BEFORE UPDATE ON graph_edges BEGIN SELECT RAISE(ABORT, 'graph edges are immutable'); END;
+            CREATE TRIGGER IF NOT EXISTS graph_edges_no_delete
+            BEFORE DELETE ON graph_edges BEGIN SELECT RAISE(ABORT, 'graph edges are immutable'); END;
+        """)
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    def __enter__(self) -> "GraphMemory":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+
+    def _append_event(self, event_type: str, entity_id: str,
+                      payload: dict[str, Any], created_at: str) -> int:
+        previous = self._db.execute(
+            "SELECT event_hash FROM graph_events ORDER BY sequence DESC LIMIT 1"
+        ).fetchone()
+        previous_hash = previous["event_hash"] if previous else "0" * 64
+        encoded = canonicalize_to_bytes(payload)
+        envelope = canonicalize_to_bytes({
+            "event_type": event_type, "entity_id": entity_id,
+            "payload": payload, "previous_hash": previous_hash,
+            "created_at": created_at,
+        })
+        event_hash = hashlib.sha256(b"RESEARCH-GRAPH-EVENT-1\0" + envelope).hexdigest()
+        cursor = self._db.execute(
+            "INSERT INTO graph_events(event_type,entity_id,payload,previous_hash,event_hash,created_at) "
+            "VALUES(?,?,?,?,?,?)",
+            (event_type, entity_id, encoded, previous_hash, event_hash, created_at),
+        )
+        return int(cursor.lastrowid)
+
+    def append_node(self, node_id: str, node_type: str,
+                    content: dict[str, Any]) -> GraphNode:
+        if type(node_id) is not str or not node_id.strip():
+            raise ValueError("node_id must be a non-empty string")
+        if type(node_type) is not str or not node_type.strip():
+            raise ValueError("node_type must be a non-empty string")
+        if type(content) is not dict:
+            raise TypeError("content must be an exact dict")
+        encoded = canonicalize_to_bytes(content)
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                latest = self._db.execute(
+                    "SELECT version,node_type,content_json,created_at FROM graph_node_versions "
+                    "WHERE node_id=? ORDER BY version DESC LIMIT 1", (node_id,)
+                ).fetchone()
+                if latest and latest["node_type"] == node_type and bytes(latest["content_json"]) == encoded:
+                    self._db.execute("COMMIT")
+                    return GraphNode(node_id, node_type, latest["version"],
+                                     parse_json_strict(encoded), latest["created_at"])
+                version = 1 if latest is None else latest["version"] + 1
+                created_at = self._now()
+                payload = {"node_id": node_id, "node_type": node_type,
+                           "version": version, "content": content}
+                sequence = self._append_event("NODE_VERSION_APPENDED", node_id,
+                                              payload, created_at)
+                self._db.execute(
+                    "INSERT INTO graph_node_versions(node_id,version,node_type,content_json,created_at,event_sequence) "
+                    "VALUES(?,?,?,?,?,?)",
+                    (node_id, version, node_type, encoded, created_at, sequence),
+                )
+                self._db.execute("COMMIT")
+                return GraphNode(node_id, node_type, version, content, created_at)
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def append_edge(self, edge_id: str, source_id: str, target_id: str,
+                    relation: str, properties: dict[str, Any] | None = None) -> GraphEdge:
+        if not all(type(x) is str and x.strip() for x in
+                   (edge_id, source_id, target_id, relation)):
+            raise ValueError("edge identifiers and relation must be non-empty strings")
+        properties = {} if properties is None else properties
+        if type(properties) is not dict:
+            raise TypeError("properties must be an exact dict")
+        encoded = canonicalize_to_bytes(properties)
+        with self._lock:
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                for node_id in (source_id, target_id):
+                    exists = self._db.execute(
+                        "SELECT 1 FROM graph_node_versions WHERE node_id=? LIMIT 1",
+                        (node_id,),
+                    ).fetchone()
+                    if not exists:
+                        raise KeyError(f"edge endpoint does not exist: {node_id}")
+                existing = self._db.execute(
+                    "SELECT source_id,target_id,relation,properties_json,created_at "
+                    "FROM graph_edges WHERE edge_id=?", (edge_id,)
+                ).fetchone()
+                if existing:
+                    if (existing["source_id"], existing["target_id"], existing["relation"],
+                        bytes(existing["properties_json"])) != (source_id, target_id, relation, encoded):
+                        raise ValueError("edge ID collision with different content")
+                    self._db.execute("COMMIT")
+                    return GraphEdge(edge_id, source_id, target_id, relation,
+                                     properties, existing["created_at"])
+                created_at = self._now()
+                payload = {"edge_id": edge_id, "source_id": source_id,
+                           "target_id": target_id, "relation": relation,
+                           "properties": properties}
+                sequence = self._append_event("EDGE_APPENDED", edge_id, payload, created_at)
+                self._db.execute(
+                    "INSERT INTO graph_edges(edge_id,source_id,target_id,relation,properties_json,created_at,event_sequence) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (edge_id, source_id, target_id, relation, encoded, created_at, sequence),
+                )
+                self._db.execute("COMMIT")
+                return GraphEdge(edge_id, source_id, target_id, relation, properties, created_at)
+            except Exception:
+                self._db.execute("ROLLBACK")
+                raise
+
+    def get_node(self, node_id: str, version: int | None = None) -> GraphNode:
+        query = ("SELECT node_id,node_type,version,content_json,created_at "
+                 "FROM graph_node_versions WHERE node_id=?")
+        args: tuple[Any, ...] = (node_id,)
+        if version is not None:
+            query += " AND version=?"
+            args += (version,)
+        query += " ORDER BY version DESC LIMIT 1"
+        row = self._db.execute(query, args).fetchone()
+        if row is None:
+            raise KeyError(node_id)
+        return GraphNode(row["node_id"], row["node_type"], row["version"],
+                         parse_json_strict(bytes(row["content_json"])), row["created_at"])
+
+    def neighbors(self, node_id: str, relation: str | None = None) -> tuple[GraphEdge, ...]:
+        query = ("SELECT edge_id,source_id,target_id,relation,properties_json,created_at "
+                 "FROM graph_edges WHERE source_id=? OR target_id=?")
+        args: tuple[Any, ...] = (node_id, node_id)
+        if relation is not None:
+            query += " AND relation=?"
+            args += (relation,)
+        query += " ORDER BY edge_id"
+        rows = self._db.execute(query, args).fetchall()
+        return tuple(GraphEdge(row["edge_id"], row["source_id"], row["target_id"],
+                               row["relation"], parse_json_strict(bytes(row["properties_json"])),
+                               row["created_at"]) for row in rows)
+
+    def search_nodes(self, text: str, node_type: str | None = None,
+                     limit: int = 50) -> tuple[GraphNode, ...]:
+        if type(text) is not str or not text.strip():
+            raise ValueError("search text must be non-empty")
+        if type(limit) is not int or not 1 <= limit <= 500:
+            raise ValueError("limit must be in [1, 500]")
+        query = ("SELECT n.node_id,n.node_type,n.version,n.content_json,n.created_at "
+                 "FROM graph_node_versions n JOIN (SELECT node_id,MAX(version) v "
+                 "FROM graph_node_versions GROUP BY node_id) latest "
+                 "ON n.node_id=latest.node_id AND n.version=latest.v "
+                 "WHERE CAST(n.content_json AS TEXT) LIKE ?")
+        args: tuple[Any, ...] = (f"%{text}%",)
+        if node_type is not None:
+            query += " AND n.node_type=?"
+            args += (node_type,)
+        query += " ORDER BY n.node_id LIMIT ?"
+        args += (limit,)
+        rows = self._db.execute(query, args).fetchall()
+        return tuple(GraphNode(row["node_id"], row["node_type"], row["version"],
+                               parse_json_strict(bytes(row["content_json"])),
+                               row["created_at"]) for row in rows)
+
+    def history(self, node_id: str) -> tuple[GraphNode, ...]:
+        rows = self._db.execute(
+            "SELECT node_id,node_type,version,content_json,created_at "
+            "FROM graph_node_versions WHERE node_id=? ORDER BY version", (node_id,)
+        ).fetchall()
+        return tuple(GraphNode(row["node_id"], row["node_type"], row["version"],
+                               parse_json_strict(bytes(row["content_json"])),
+                               row["created_at"]) for row in rows)
+
+    def verify_event_chain(self) -> tuple[str, ...]:
+        errors: list[str] = []
+        previous_hash = "0" * 64
+        rows = self._db.execute(
+            "SELECT sequence,event_type,entity_id,payload,previous_hash,event_hash,created_at "
+            "FROM graph_events ORDER BY sequence"
+        ).fetchall()
+        for row in rows:
+            if row["previous_hash"] != previous_hash:
+                errors.append(f"event {row['sequence']} previous hash mismatch")
+            payload = parse_json_strict(bytes(row["payload"]))
+            envelope = canonicalize_to_bytes({
+                "event_type": row["event_type"], "entity_id": row["entity_id"],
+                "payload": payload, "previous_hash": row["previous_hash"],
+                "created_at": row["created_at"],
+            })
+            actual = hashlib.sha256(b"RESEARCH-GRAPH-EVENT-1\0" + envelope).hexdigest()
+            if actual != row["event_hash"]:
+                errors.append(f"event {row['sequence']} hash mismatch")
+            previous_hash = row["event_hash"]
+        return tuple(errors)
+
+    def persist_evidence_graph(self, graph: Any) -> None:
+        """Idempotently project Lane L sources, claims and evidence links."""
+        for source in graph.sources.values():
+            self.append_node(source.source_id, "source", source.to_dict())
+        for claim in graph.claims.values():
+            self.append_node(claim.claim_id, "claim", claim.to_dict())
+        for link in graph.links.values():
+            self.append_edge(link.link_id, link.claim_id, link.source_id,
+                             link.relation.value,
+                             {"locator": link.locator, "rationale": link.rationale})
