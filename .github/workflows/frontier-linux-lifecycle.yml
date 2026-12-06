@@ -85,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           parent="$FRONTIER_CGROUP_PARENT"
-          probe="$parent/.frontier-delegate-probe-$"
+          probe="$parent/.frontier-delegate-probe-$(id -u)"
           mkdir "$probe"
           stat -c '%U:%G %a %n' "$probe" "$probe/cgroup.procs"
           python -c 'import os, sys; open(sys.argv[1], "w", encoding="ascii").write(str(os.getpid()) + "\\n")' "$probe/cgroup.procs"
