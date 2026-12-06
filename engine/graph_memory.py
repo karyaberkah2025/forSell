@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 import hashlib
 import re
 from pathlib import Path
@@ -766,17 +767,22 @@ class GraphMemory:
                     issues.append("structured_outcome_incomplete")
                     outcome_comparison = "not_comparable"
                 elif (outcome.get("metric") != original_outcome.get("metric")
-                      or outcome.get("unit") != original_outcome.get("unit")
-                      or type(outcome.get("value")) not in (int, float)
-                      or type(original_outcome.get("value")) not in (int, float)):
+                      or outcome.get("unit") != original_outcome.get("unit")):
                     issues.append("outcome_metrics_not_comparable")
                     outcome_comparison = "not_comparable"
                 else:
-                    outcome_comparison = (
-                        "exact_numeric_match"
-                        if outcome["value"] == original_outcome["value"]
-                        else "different_numeric_value"
-                    )
+                    try:
+                        current_value = Decimal(str(outcome["value"]))
+                        original_value = Decimal(str(original_outcome["value"]))
+                        if not current_value.is_finite() or not original_value.is_finite():
+                            raise InvalidOperation
+                        outcome_comparison = (
+                            "exact_numeric_match" if current_value == original_value
+                            else "different_numeric_value"
+                        )
+                    except (InvalidOperation, ValueError):
+                        issues.append("outcome_values_not_numeric")
+                        outcome_comparison = "not_comparable"
                 experiment_reports.append({
                     "experiment_id": experiment.node_id,
                     "replication_of": target_id,
