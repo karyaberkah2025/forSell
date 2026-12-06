@@ -41,6 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     validate = commands.add_parser("validate", help="Audit evidence, source provenance, recency and replication records")
     validate.add_argument("--max-source-age-days", type=int, default=3650, help="Age threshold for publication recency")
     validate.add_argument("--as-of", help="Timezone-aware ISO-8601 timestamp for deterministic audits")
+    validate.add_argument("--verify-doi", action="store_true", help="Verify DOI registration metadata with Crossref")
     args = parser.parse_args(argv)
 
     with GraphMemory(args.graph_db) as memory:
@@ -72,9 +73,11 @@ def main(argv: list[str] | None = None) -> int:
             ], ensure_ascii=False, indent=2))
             return 0
         if args.command == "validate":
+            from engine.source_verification import CrossrefDOIVerifier
             report = memory.validate_knowledge(
                 persist=True, max_source_age_days=args.max_source_age_days,
                 as_of=args.as_of,
+                source_verifier=CrossrefDOIVerifier() if args.verify_doi else None,
             )
             print(json.dumps(report, ensure_ascii=False, indent=2))
             return 3 if (
