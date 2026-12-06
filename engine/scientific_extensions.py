@@ -153,6 +153,12 @@ def rational_rank(payload: Any) -> dict[str, Any]:
                 ]
         pivot_columns.append(column)
         pivot_row += 1
+        if any(
+            value.numerator.bit_length() > _MAX_RATIONAL_BITS
+            or value.denominator.bit_length() > _MAX_RATIONAL_BITS
+            for row in work for value in row
+        ):
+            raise ScientificMethodError("row reduction exceeds the rational growth budget")
         if pivot_row == rows:
             break
     if any(
@@ -334,7 +340,8 @@ def _ode_eval(raw: Any, variables: dict[str, float], *, depth: int = 0,
             raise ScientificMethodError("ODE constants must be finite binary64 values")
         return value
     if operation == "var":
-        if set(raw) != {"op", "name"} or raw["name"] not in {"x", "t"}:
+        if (set(raw) != {"op", "name"} or type(raw["name"]) is not str
+                or raw["name"] not in {"x", "t"}):
             raise ScientificMethodError("ODE variables are limited to x (state) and t (time)")
         return variables[raw["name"]]
     if operation not in {"add", "sub", "mul", "div", "pow", "neg", "sin", "cos", "exp"}:
@@ -403,9 +410,12 @@ def _rk4(expression: Any, t_start: float, t_end: float, initial: float, steps: i
 
 def scalar_ode_rk4(payload: Any) -> dict[str, Any]:
     data = _object(payload, {"derivative", "initial_value", "time_start", "time_end", "steps"})
-    initial = float(_decimal(data["initial_value"], "initial_value"))
-    start = float(_decimal(data["time_start"], "time_start"))
-    end = float(_decimal(data["time_end"], "time_end"))
+    try:
+        initial = float(_decimal(data["initial_value"], "initial_value"))
+        start = float(_decimal(data["time_start"], "time_start"))
+        end = float(_decimal(data["time_end"], "time_end"))
+    except (OverflowError, ValueError) as exc:
+        raise ScientificMethodError("ODE initial state and time values must fit finite binary64") from exc
     steps = data["steps"]
     if (not all(math.isfinite(value) for value in (initial, start, end))
             or end <= start or type(steps) is not int or not 1 <= steps <= _MAX_ODE_STEPS):
@@ -433,7 +443,9 @@ def scalar_ode_rk4(payload: Any) -> dict[str, Any]:
     }
 
 
-def _directed_graph(payload: Any) -> tuple[list[str], dict[str, list[str]]]:
+def _directed_graph(
+    payload: Any,
+) -> tuple[list[str], dict[str, list[str]], dict[str, list[str]]]:
     data = _object(payload, {"nodes", "edges"})
     nodes, edges = data["nodes"], data["edges"]
     if type(nodes) is not list or not 1 <= len(nodes) <= _MAX_GRAPH_NODES:
@@ -457,13 +469,11 @@ def _directed_graph(payload: Any) -> tuple[list[str], dict[str, list[str]]]:
     for graph in (adjacency, reverse):
         for neighbors in graph.values():
             neighbors.sort()
-    return sorted(nodes), adjacency | {("__reverse__",): reverse}
+    return sorted(nodes), adjacency, reverse
 
 
 def strongly_connected_components(payload: Any) -> dict[str, Any]:
-    nodes, combined = _directed_graph(payload)
-    adjacency = {node: combined[node] for node in nodes}
-    reverse = combined[("__reverse__",)]
+    nodes, adjacency, reverse = _directed_graph(payload)
     visited: set[str] = set()
     finish_order: list[str] = []
     for root in nodes:
