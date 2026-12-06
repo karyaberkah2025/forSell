@@ -41,6 +41,8 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(self.memory.verify_event_chain(), ())
         errors = self.memory.verify_projection()
         self.assertTrue(any("node projection mismatch projection-node" in item for item in errors))
+        report = self.memory.validate_knowledge(persist=False)
+        self.assertGreater(report["summary"]["projection_error_count"], 0)
 
     def test_projection_audit_accepts_consistent_node_and_edge_events(self):
         self.memory.append_node("projection-source", "source", {"title": "source"})
