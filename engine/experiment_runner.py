@@ -27,6 +27,7 @@ from engine.artifact_store import (
     validate_artifact_kind,
 )
 from engine.domain import Experiment
+from engine.scientific_extensions import registered_extended_methods
 from engine.scientific_methods import registered_scientific_methods
 
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
@@ -686,7 +687,48 @@ EXACT_INPUT_METHODS = frozenset({
     "math.proof.polynomial_identity.v1",
     "math.proof.verify_certificate.v1",
     "math.proof.lean4_mathlib.v1",
+    "math.rational_inverse.v1",
+    "math.rational_rank.v1",
+    "math.polynomial.derivative.v1",
+    "math.polynomial.antiderivative.v1",
 })
+
+
+def _default_method_registry() -> dict[str, ExperimentMethod]:
+    """Construct the fixed application-owned registry used by parent and worker."""
+    return {
+        "statistics.descriptive.v1": _describe,
+        "statistics.linear_regression_ols.v1": _linear_regression,
+        "statistics.permutation_mean_difference.v1": _permutation_test,
+        "math.matrix_multiply.v1": _matrix_multiply,
+        "math.solve_linear_system.v1": _solve_linear_system,
+        "pbe.apply.v1": _pbe_apply,
+        "pbe.synthesize.v1": _pbe_synthesize,
+        "math.exact_rational.v1": _exact_rational,
+        "math.decimal.high_precision.v1": _high_precision_decimal,
+        "math.proof.polynomial_identity.v1": _polynomial_identity,
+        "math.proof.verify_certificate.v1": _verify_polynomial_certificate,
+        "math.proof.lean4_mathlib.v1": _lean4_mathlib_proof,
+        **registered_scientific_methods(),
+        **registered_extended_methods(),
+    }
+
+
+def execute_isolated_builtin(
+    method_name: str,
+    raw_inputs: list[Any],
+    raw_parameters: dict[str, Any],
+    seed: int | None,
+) -> dict[str, Any]:
+    """Worker entry: execute one built-in method and return its typed result envelope."""
+    method = _default_method_registry().get(method_name)
+    if method is None:
+        raise ExperimentRequestError("worker method is not in the fixed application registry")
+    decoder = (lambda payload: payload) if method_name in EXACT_INPUT_METHODS else _decode_decimal_inputs
+    inputs = tuple(decoder(item) for item in raw_inputs)
+    parameters = _decode_decimal_inputs(raw_parameters)
+    return encode_experiment_result(method(inputs, parameters, seed))
+
 
 def _exact_single_payload(inputs: tuple[Any, ...]) -> Any:
     return _single_input(inputs)
@@ -761,21 +803,8 @@ class ExperimentRunner:
             raise TypeError("artifact_store must be a ContentAddressedArtifactStore")
         self._store = artifact_store
         self._memory = graph_memory
-        self._methods: dict[str, ExperimentMethod] = {
-            "statistics.descriptive.v1": _describe,
-            "statistics.linear_regression_ols.v1": _linear_regression,
-            "statistics.permutation_mean_difference.v1": _permutation_test,
-            "math.matrix_multiply.v1": _matrix_multiply,
-            "math.solve_linear_system.v1": _solve_linear_system,
-            "pbe.apply.v1": _pbe_apply,
-            "pbe.synthesize.v1": _pbe_synthesize,
-            "math.exact_rational.v1": _exact_rational,
-            "math.decimal.high_precision.v1": _high_precision_decimal,
-            "math.proof.polynomial_identity.v1": _polynomial_identity,
-            "math.proof.verify_certificate.v1": _verify_polynomial_certificate,
-            "math.proof.lean4_mathlib.v1": _lean4_mathlib_proof,
-            **registered_scientific_methods(),
-        }
+        self._builtin_methods = _default_method_registry()
+        self._methods: dict[str, ExperimentMethod] = dict(self._builtin_methods)
 
     def methods(self) -> tuple[str, ...]:
         return tuple(sorted(self._methods))
@@ -811,6 +840,7 @@ class ExperimentRunner:
         result_artifact_id: str | None = None
         result: Any = None
         error: dict[str, str] | None = None
+        execution_isolation: dict[str, Any] = {"profile": "not_started", "isolated": False}
         status = "succeeded"
         try:
             method = self._methods.get(request.method)
@@ -818,17 +848,34 @@ class ExperimentRunner:
                 raise ExperimentRequestError("method is not registered; arbitrary imports and source execution are disabled")
             if self._memory is not None:
                 self._validate_graph_references(request)
-            input_decoder = (
-                (lambda payload: payload)
-                if request.method in EXACT_INPUT_METHODS
-                else _decode_decimal_inputs
-            )
-            inputs = tuple(
-                input_decoder(self._store.get(reference.artifact_kind, reference.artifact_id))
-                for reference in request.inputs
-            )
-            method_parameters = _decode_decimal_inputs(protocol_snapshot["parameters"])
-            result = method(inputs, method_parameters, request.seed)
+            if request.method in self._builtin_methods:
+                # The parent reads immutable artifacts; only the data snapshot and a
+                # built-in method ID cross the worker boundary. No callbacks or code.
+                raw_inputs = [
+                    self._store.get(reference.artifact_kind, reference.artifact_id)
+                    for reference in request.inputs
+                ]
+                from engine.isolated_worker import run_isolated_method
+                result, execution_isolation = run_isolated_method(
+                    request.method, raw_inputs, protocol_snapshot["parameters"], request.seed,
+                )
+            else:
+                # Programmatic extensions are trusted application code, not JSON plugins.
+                input_decoder = (
+                    (lambda payload: payload)
+                    if request.method in EXACT_INPUT_METHODS
+                    else _decode_decimal_inputs
+                )
+                inputs = tuple(
+                    input_decoder(self._store.get(reference.artifact_kind, reference.artifact_id))
+                    for reference in request.inputs
+                )
+                method_parameters = _decode_decimal_inputs(protocol_snapshot["parameters"])
+                result = method(inputs, method_parameters, request.seed)
+                execution_isolation = {
+                    "profile": "trusted_application_extension_in_process",
+                    "isolated": False,
+                }
             # FRONTIER-CANON-1 intentionally rejects binary floats. Store an explicit
             # typed numeric envelope so every binary64 output is round-trip recoverable.
             result_artifact_id = self._store.put(
@@ -884,7 +931,12 @@ class ExperimentRunner:
             "completed_at": completed_at,
             "elapsed_ms": repr(elapsed_ms),
             "environment": environment,
-            "execution_policy": "registered_trusted_methods_only_no_user_source_execution",
+            "execution_policy": (
+                "registered_builtin_methods_linux_subprocess_landlock_seccomp"
+                if execution_isolation.get("isolated") is True
+                else "registered_methods_trusted_application_extension_or_execution_failed"
+            ),
+            "worker_isolation": execution_isolation,
             "scientific_status": (
                 "computational_result_requires_domain_review"
                 if status == "succeeded" else "execution_failed"
