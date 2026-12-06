@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+import math
 from typing import Any, Iterable
 
 
@@ -287,11 +288,41 @@ def synthesize(
     target = tuple(_canonical(item.output) for item in train)
     paths = sorted({path for item in train for path in _field_paths(item.input)})
     constants: dict[str, Any] = {}
+    numeric_atoms: set[int | float] = set()
     for item in train:
-        for value in _scalar_leaves(item.input):
+        for value in (*_scalar_leaves(item.input), *_scalar_leaves(item.output)):
             constants.setdefault(_canonical(value), value)
+            if type(value) in (int, float):
+                numeric_atoms.add(value)
+    if len(paths) > 256:
+        raise SynthesisError("training examples expose more than 256 distinct field paths")
+    if len(numeric_atoms) > 64:
+        raise SynthesisError("training examples expose more than 64 distinct numeric atoms")
+    ordered_numbers = sorted(numeric_atoms)
+    # Derive small constants from training I/O relations (differences, exact
+    # quotients, and GCD). Held-out outputs are deliberately excluded.
+    derived: set[int | float] = set()
+    for left_index, left in enumerate(ordered_numbers):
+        for right in ordered_numbers[left_index + 1:]:
+            derived.add(left - right)
+            derived.add(right - left)
+            if type(left) is int and type(right) is int:
+                derived.add(math.gcd(abs(left), abs(right)))
+                if right and left % right == 0:
+                    derived.add(left // right)
+                if left and right % left == 0:
+                    derived.add(right // left)
+            else:
+                if right and (left / right).is_integer():
+                    derived.add(int(left / right))
+                if left and (right / left).is_integer():
+                    derived.add(int(right / left))
+    for value in derived:
+        constants.setdefault(_canonical(value), value)
     for value in (None, False, True, -1, 0, 1, ""):
         constants.setdefault(_canonical(value), value)
+    if len(constants) > 512:
+        raise SynthesisError("training examples produce more than 512 candidate constants")
 
     by_cost: dict[int, list[Expr]] = {1: []}
     for path in paths:
