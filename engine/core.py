@@ -186,7 +186,8 @@ class ResearchIntelligenceCore:
 
     def __init__(self, artifact_store: ContentAddressedArtifactStore, graph_memory=None,
                  obsidian_vault=None, experiment_runner=None, *,
-                 owns_artifact_store: bool = False, workspace_path=None):
+                 owns_artifact_store: bool = False, owns_graph_memory: bool = False,
+                 workspace_path=None):
         if not isinstance(artifact_store, ContentAddressedArtifactStore):
             raise TypeError("artifact_store must be a ContentAddressedArtifactStore")
         self._store = artifact_store
@@ -203,6 +204,7 @@ class ResearchIntelligenceCore:
             raise ValueError("GraphMemory and ObsidianVault must share the same memory instance")
         if graph_memory is not None:
             self._graph_memory = graph_memory
+            self._owns_graph_memory = owns_graph_memory
         elif vault_memory is not None:
             self._graph_memory = vault_memory
         else:
@@ -238,7 +240,7 @@ class ResearchIntelligenceCore:
         try:
             return cls(
                 store, graph_memory=memory, owns_artifact_store=True,
-                workspace_path=root,
+                owns_graph_memory=True, workspace_path=root,
             )
         except Exception:
             memory.close()
