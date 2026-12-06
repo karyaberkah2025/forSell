@@ -132,9 +132,9 @@ def rational_matrix_multiply(payload: Any) -> dict[str, Any]:
         raise ScientificMethodError("exact matrix product exceeds its operation budget")
     transposed = list(zip(*right))
     result = []
-    for row_index, row in enumerate(left):
+    for row in left:
         output_row = []
-        for column_index, column in enumerate(transposed):
+        for column in transposed:
             total = Fraction(0)
             for a, b in zip(row, column):
                 product = _bounded_rational(a * b, "matrix scalar product")
