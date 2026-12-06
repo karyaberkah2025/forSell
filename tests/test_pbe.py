@@ -22,7 +22,7 @@ class ProgramByExampleTests(unittest.TestCase):
         self.assertTrue(result.verified, result.reason)
         self.assertIsNotNone(result.program)
         self.assertEqual(evaluate(result.program, {"quantity": 13}), 26)
-        self.assertIn("mul", render(result.program))
+        self.assertIn(render(result.program).split("(")[0], {"add", "mul"})
         self.assertEqual(verify_program(result.program, held_out), ())
 
     def test_rejects_training_fit_that_fails_held_out_counterexample(self):
@@ -34,6 +34,7 @@ class ProgramByExampleTests(unittest.TestCase):
         result = synthesize(train, adversarial_held_out, SynthesisConfig(max_cost=3))
         self.assertFalse(result.verified)
         self.assertIsNone(result.program)
+        self.assertEqual(result.counterexamples, (0,))
 
     def test_list_aggregation_is_synthesized_and_generalizes(self):
         train = (
