@@ -18,6 +18,37 @@ from engine.literature_sources import (
 )
 
 
+def extract_hadith_references(query: str) -> tuple[str, ...]:
+    """Extract only explicit collection-number citations; never guess hadith numbers."""
+    import re
+
+    if type(query) is not str or len(query) > 20_000:
+        raise ValueError("query must be a string up to 20,000 characters")
+    aliases = {
+        "bukhari": "bukhari", "muslim": "muslim",
+        "abudawud": "abudawud", "abu dawud": "abudawud",
+        "tirmidhi": "tirmidhi", "at-tirmidhi": "tirmidhi",
+        "nasai": "nasai", "nasa'i": "nasai",
+        "ibnmajah": "ibnmajah", "ibn majah": "ibnmajah",
+        "malik": "malik", "ahmad": "ahmad", "darimi": "darimi",
+    }
+    pattern = re.compile(
+        r"\\b(bukhari|muslim|abudawud|abu\\s+dawud|tirmidhi|at-tirmidhi|"
+        r"nasai|nasa'i|ibn\\s*majah|ibnmajah|malik|ahmad|darimi)"
+        r"\\s*(?:hadith|hadis|no\\.?|number)?\\s*[:#-]?\\s*([0-9]+[a-z]?)",
+        re.IGNORECASE,
+    )
+    found = []
+    for match in pattern.finditer(query):
+        key = match.group(1).casefold()
+        key = key.replace("'", "")
+        if key == "abu dawud":
+            key = "abu dawud"
+        if key in aliases:
+            found.append(aliases[key] + ":" + match.group(2))
+    return tuple(dict.fromkeys(found))[:20]
+
+
 class SunnahComHadithSource:
     def __init__(self, api_key: str, *, timeout_seconds: int = 20, opener=None):
         if type(api_key) is not str or not api_key.strip() or len(api_key) > 2048:
