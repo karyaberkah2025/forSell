@@ -775,7 +775,13 @@ class LiteratureKnowledgeAcquirer:
             ),
         ]
         from engine.research_domains import identify_research_domains
-        if "quranic_studies" in identify_research_domains(normalized_query):
+        if {"quranic_studies", "hadith_studies", "islamic_scholarship"} & active_domains:
+            from engine.islamic_scholarship import catalog_search
+            searches.append((
+                "forSell Islamic Scholarship Catalog",
+                catalog_search,
+                {"max_results": min(self.max_results_per_provider, 12)},
+            ))
             try:
                 from engine.quran_sources import quran_search_from_environment
                 quran_client = quran_search_from_environment()
@@ -784,9 +790,36 @@ class LiteratureKnowledgeAcquirer:
                     quran_client.search,
                     {"max_results": self.max_results_per_provider},
                 ))
+                import re as _re
+                ayah_keys = tuple(dict.fromkeys(
+                    _re.findall(r"(?<![0-9])([1-9][0-9]{0,2}:[1-9][0-9]{0,2})(?![0-9])",
+                                normalized_query)
+                ))[:5]
+                for ayah_key in ayah_keys:
+                    if {"hadith_studies", "quranic_studies"} & active_domains:
+                        searches.append((
+                            "Quran Foundation Hadith",
+                            lambda _query, _ayah=ayah_key, **options:
+                                quran_client.hadiths_by_ayah(_ayah, **options),
+                            {"language": "en", "limit": 5},
+                        ))
+                    if "quranic_studies" in active_domains:
+                        import os as _os
+                        resource_ids = []
+                        for value in _os.environ.get("QF_TAFSIR_RESOURCE_IDS", "").split(","):
+                            value = value.strip()
+                            if value.isdigit() and int(value) > 0:
+                                resource_ids.append(int(value))
+                        for resource_id in tuple(dict.fromkeys(resource_ids))[:4]:
+                            searches.append((
+                                "Quran Foundation Tafsir",
+                                lambda _query, _ayah=ayah_key, _resource=resource_id, **options:
+                                    quran_client.tafsir_by_ayah(_ayah, _resource),
+                                {},
+                            ))
             except Exception as exc:
                 errors.append({
-                    "provider": "Quran Foundation",
+                    "provider": "Quran Foundation Content",
                     "error_type": type(exc).__name__,
                     "message": str(exc)[:1_000],
                 })
