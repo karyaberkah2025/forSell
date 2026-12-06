@@ -516,7 +516,18 @@ class GraphMemory:
         return tuple(errors)
 
     def verify_projection(self) -> tuple[str, ...]:
-        """Compare materialized node/edge tables with their authoritative append-only events."""
+        """Compare node/edge projections with events from one consistent SQLite snapshot."""
+        with self._lock:
+            owns_transaction = not self._db.in_transaction
+            if owns_transaction:
+                self._db.execute("BEGIN")
+            try:
+                return self._verify_projection_snapshot()
+            finally:
+                if owns_transaction and self._db.in_transaction:
+                    self._db.execute("COMMIT")
+
+    def _verify_projection_snapshot(self) -> tuple[str, ...]:
         errors: list[str] = []
         expected_nodes: dict[tuple[str, int], tuple[str, bytes, str, int]] = {}
         expected_edges: dict[str, tuple[str, str, str, bytes, str, int]] = {}
