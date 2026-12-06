@@ -185,6 +185,9 @@ class Experiment:
     environment: str
     started_at: str
     completed_at: str | None = None
+    claim_ids: tuple[str, ...] = ()
+    replication_of: str | None = None
+    outcome: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         _id(self.experiment_id, "experiment_id")
@@ -198,22 +201,38 @@ class Experiment:
             raise ValueError("inputs must be a tuple of artifact IDs")
         for item in self.inputs:
             _id(item, "experiment input")
+        if type(self.claim_ids) is not tuple:
+            raise ValueError("claim_ids must be a tuple")
+        for item in self.claim_ids:
+            _id(item, "experiment claim")
+        if self.replication_of is not None:
+            _id(self.replication_of, "replication_of")
+        if self.outcome is not None and type(self.outcome) is not dict:
+            raise ValueError("outcome must be a dictionary or None")
 
     @classmethod
     def create(cls, *, name: str, protocol: str, inputs: tuple[str, ...],
                environment: str, started_at: str,
-               completed_at: str | None = None) -> "Experiment":
+               completed_at: str | None = None, claim_ids: tuple[str, ...] = (),
+               replication_of: str | None = None,
+               outcome: dict[str, Any] | None = None) -> "Experiment":
         body = {"name": name, "protocol": protocol, "inputs": list(inputs),
                 "environment": environment, "started_at": started_at,
-                "completed_at": completed_at}
+                "completed_at": completed_at, "claim_ids": list(claim_ids),
+                "replication_of": replication_of, "outcome": outcome}
         return cls(stable_id("experiment", body), name, protocol, inputs,
-                   environment, started_at, completed_at)
+                   environment, started_at, completed_at, claim_ids,
+                   replication_of, outcome)
 
     def to_dict(self) -> dict[str, Any]:
         return {"experiment_id": self.experiment_id, "name": self.name,
-                "protocol": self.protocol, "inputs": list(self.inputs),
-                "environment": self.environment, "started_at": self.started_at,
-                "completed_at": self.completed_at}
+                "protocol": self.protocol, "protocol_digest": hashlib.sha256(
+                    self.protocol.encode("utf-8")
+                ).hexdigest(),
+                "inputs": list(self.inputs), "environment": self.environment,
+                "started_at": self.started_at, "completed_at": self.completed_at,
+                "claim_ids": list(self.claim_ids), "replication_of": self.replication_of,
+                "outcome": self.outcome}
 
 
 @dataclass(frozen=True, slots=True)
