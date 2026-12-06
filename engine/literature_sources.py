@@ -331,3 +331,152 @@ def search_arxiv(
         records=records,
         captured_at=datetime.now(timezone.utc).isoformat(),
     )
+
+
+@dataclass(frozen=True, slots=True)
+class LiteratureAcquisitionReport:
+    query: str
+    search_node_ids: tuple[str, ...]
+    source_node_ids: tuple[str, ...]
+    total_hits: int
+    errors: tuple[dict[str, str], ...]
+    captured_at: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": "FORESELL-LITERATURE-ACQUISITION-1",
+            "query": self.query,
+            "search_node_ids": list(self.search_node_ids),
+            "source_node_ids": list(self.source_node_ids),
+            "source_count": len(self.source_node_ids),
+            "total_hits": self.total_hits,
+            "errors": list(self.errors),
+            "captured_at": self.captured_at,
+            "content_scope": "bibliographic metadata and abstracts/preprint summaries only",
+        }
+
+
+class LiteratureKnowledgeAcquirer:
+    """Search Europe PMC and arXiv, then persist immutable source records in Graph Memory."""
+
+    def __init__(
+        self,
+        *,
+        max_results_per_provider: int = 12,
+        timeout_seconds: int = 20,
+        europe_pmc_search=None,
+        arxiv_search=None,
+    ):
+        if type(max_results_per_provider) is not int or not 1 <= max_results_per_provider <= 100:
+            raise ValueError("max_results_per_provider must be in [1, 100]")
+        if type(timeout_seconds) is not int or not 5 <= timeout_seconds <= 60:
+            raise ValueError("literature timeout_seconds must be in [5, 60]")
+        self.max_results_per_provider = max_results_per_provider
+        self.timeout_seconds = timeout_seconds
+        self._europe_pmc_search = europe_pmc_search or search_europe_pmc
+        self._arxiv_search = arxiv_search or search_arxiv
+
+    @staticmethod
+    def _edge_id(source_id: str, target_id: str, relation: str) -> str:
+        import hashlib
+
+        payload = canonicalize_to_bytes([source_id, target_id, relation])
+        return hashlib.sha256(b"FORESELL-LITERATURE-GRAPH-EDGE-1\0" + payload).hexdigest()
+
+    def acquire(self, query: str, *, artifact_store, graph_memory) -> LiteratureAcquisitionReport:
+        """Search both research indexes; isolate provider errors and preserve every successful result."""
+        normalized_query = _validate_query(query)
+        captured_at = datetime.now(timezone.utc).isoformat()
+        search_node_ids: list[str] = []
+        source_node_ids: list[str] = []
+        total_hits = 0
+        errors: list[dict[str, str]] = []
+
+        searches = (
+            (
+                "Europe PMC",
+                self._europe_pmc_search,
+                {"max_results": self.max_results_per_provider,
+                 "sort_by_date": True, "timeout_seconds": self.timeout_seconds},
+            ),
+            (
+                "arXiv",
+                self._arxiv_search,
+                {"max_results": self.max_results_per_provider,
+                 "sort_by_date": True, "timeout_seconds": max(20, self.timeout_seconds)},
+            ),
+        )
+        for provider_name, search_function, options in searches:
+            try:
+                result = search_function(normalized_query, **options)
+            except Exception as exc:
+                errors.append({
+                    "provider": provider_name,
+                    "error_type": type(exc).__name__,
+                    "message": str(exc)[:1_000],
+                })
+                continue
+
+            search_payload = {
+                "schema": "FORESELL-LITERATURE-SEARCH-1",
+                "provider": result.provider,
+                "query": result.query,
+                "total_hits": result.total_hits,
+                "record_count": len(result.records),
+                "captured_at": result.captured_at,
+                "source_scope": "metadata_and_abstract",
+            }
+            search_artifact_id = artifact_store.put(
+                "research.literature_search", canonicalize_to_bytes(search_payload)
+            )
+            search_node_id = "literature-search:" + search_artifact_id
+            with graph_memory.transaction():
+                graph_memory.append_node(
+                    search_node_id, "literature_search",
+                    {**search_payload, "artifact_id": search_artifact_id},
+                )
+            search_node_ids.append(search_node_id)
+            total_hits += result.total_hits
+
+            for record in result.records:
+                record_payload = {
+                    "schema": "FORESELL-LITERATURE-RECORD-1",
+                    "provider": record.provider,
+                    "record_id": record.record_id,
+                    "title": record.title,
+                    "abstract": record.abstract,
+                    "authors": list(record.authors),
+                    "journal": record.journal,
+                    "published_at": record.published_at,
+                    "doi": record.doi,
+                    "uri": record.uri,
+                    "source_type": record.source_type,
+                    "peer_reviewed": record.peer_reviewed,
+                    "captured_at": result.captured_at,
+                    "query": normalized_query,
+                    "content_scope": "bibliographic metadata and abstract/preprint summary only",
+                }
+                record_bytes = canonicalize_to_bytes(record_payload)
+                artifact_id = artifact_store.put("research.literature_record", record_bytes)
+                source_node_id = artifact_id
+                with graph_memory.transaction():
+                    graph_memory.append_node(
+                        source_node_id, "literature_source",
+                        {**record_payload, "source_artifact_id": artifact_id,
+                         "literature_search_id": search_node_id},
+                    )
+                    graph_memory.append_edge(
+                        self._edge_id(search_node_id, source_node_id, "RETURNS_SOURCE"),
+                        search_node_id, source_node_id, "RETURNS_SOURCE",
+                        {"artifact_id": artifact_id, "provider": provider_name},
+                    )
+                source_node_ids.append(source_node_id)
+
+        return LiteratureAcquisitionReport(
+            query=normalized_query,
+            search_node_ids=tuple(search_node_ids),
+            source_node_ids=tuple(source_node_ids),
+            total_hits=total_hits,
+            errors=tuple(errors),
+            captured_at=captured_at,
+        )
