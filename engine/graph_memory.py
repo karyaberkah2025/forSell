@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import hashlib
+import re
 from pathlib import Path
 import sqlite3
 import threading
@@ -50,6 +51,7 @@ class GraphMemory:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("PRAGMA busy_timeout=30000")
+        self._fts_available = False
         self._db.executescript("""
             CREATE TABLE IF NOT EXISTS graph_events (
                 sequence INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -94,6 +96,29 @@ class GraphMemory:
             CREATE TRIGGER IF NOT EXISTS graph_edges_no_delete
             BEFORE DELETE ON graph_edges BEGIN SELECT RAISE(ABORT, 'graph edges are immutable'); END;
         """)
+        try:
+            self._db.execute(
+                "CREATE VIRTUAL TABLE IF NOT EXISTS graph_node_fts USING fts5("
+                "node_id UNINDEXED, version UNINDEXED, node_type UNINDEXED, content, "
+                "tokenize='unicode61 remove_diacritics 2')"
+            )
+            self._fts_available = True
+            # The FTS table is a rebuildable projection, never the source of truth.
+            self._db.execute("DELETE FROM graph_node_fts")
+            latest_rows = self._db.execute(
+                "SELECT n.node_id,n.version,n.node_type,n.content_json "
+                "FROM graph_node_versions n JOIN ("
+                "SELECT node_id,MAX(version) version FROM graph_node_versions GROUP BY node_id"
+                ") latest ON n.node_id=latest.node_id AND n.version=latest.version"
+            ).fetchall()
+            self._db.executemany(
+                "INSERT INTO graph_node_fts(node_id,version,node_type,content) VALUES(?,?,?,?)",
+                [(row["node_id"], row["version"], row["node_type"],
+                  bytes(row["content_json"]).decode("utf-8")) for row in latest_rows],
+            )
+        except sqlite3.OperationalError:
+            # SQLite builds without FTS5 retain the portable LIKE fallback.
+            self._fts_available = False
 
     def close(self) -> None:
         with self._lock:
@@ -178,6 +203,13 @@ class GraphMemory:
                     "VALUES(?,?,?,?,?,?)",
                     (node_id, version, node_type, encoded, created_at, sequence),
                 )
+                if self._fts_available:
+                    self._db.execute("DELETE FROM graph_node_fts WHERE node_id=?", (node_id,))
+                    self._db.execute(
+                        "INSERT INTO graph_node_fts(node_id,version,node_type,content) "
+                        "VALUES(?,?,?,?)",
+                        (node_id, version, node_type, encoded.decode("utf-8")),
+                    )
                 if owns_transaction:
                     self._db.execute("COMMIT")
                 return GraphNode(node_id, node_type, version, content, created_at)
@@ -331,25 +363,75 @@ class GraphMemory:
 
     def search_nodes(self, text: str, node_type: str | None = None,
                      limit: int = 50) -> tuple[GraphNode, ...]:
+        """Search current node versions by all query terms, ranked with SQLite FTS5."""
         if type(text) is not str or not text.strip():
             raise ValueError("search text must be non-empty")
         if type(limit) is not int or not 1 <= limit <= 500:
             raise ValueError("limit must be in [1, 500]")
-        query = ("SELECT n.node_id,n.node_type,n.version,n.content_json,n.created_at "
-                 "FROM graph_node_versions n JOIN (SELECT node_id,MAX(version) v "
-                 "FROM graph_node_versions GROUP BY node_id) latest "
-                 "ON n.node_id=latest.node_id AND n.version=latest.v "
-                 "WHERE CAST(n.content_json AS TEXT) LIKE ?")
-        args: tuple[Any, ...] = (f"%{text}%",)
-        if node_type is not None:
-            query += " AND n.node_type=?"
-            args += (node_type,)
-        query += " ORDER BY n.node_id LIMIT ?"
-        args += (limit,)
-        rows = self._db.execute(query, args).fetchall()
+        tokens = re.findall(r"[^\\W_]+", text.casefold(), flags=re.UNICODE)
+        if not tokens:
+            raise ValueError("search text must contain at least one searchable term")
+        with self._lock:
+            if self._fts_available:
+                match_query = " AND ".join('"' + token.replace('"', '""') + '"' for token in tokens)
+                query = (
+                    "SELECT n.node_id,n.node_type,n.version,n.content_json,n.created_at "
+                    "FROM graph_node_fts f JOIN graph_node_versions n "
+                    "ON n.node_id=f.node_id AND n.version=CAST(f.version AS INTEGER) "
+                    "WHERE graph_node_fts MATCH ?"
+                )
+                args: tuple[Any, ...] = (match_query,)
+                if node_type is not None:
+                    query += " AND n.node_type=?"
+                    args += (node_type,)
+                query += " ORDER BY bm25(graph_node_fts),n.node_id LIMIT ?"
+                args += (limit,)
+            else:
+                query = (
+                    "SELECT n.node_id,n.node_type,n.version,n.content_json,n.created_at "
+                    "FROM graph_node_versions n JOIN (SELECT node_id,MAX(version) v "
+                    "FROM graph_node_versions GROUP BY node_id) latest "
+                    "ON n.node_id=latest.node_id AND n.version=latest.v "
+                    "WHERE CAST(n.content_json AS TEXT) LIKE ?"
+                )
+                args = (f"%{text}%",)
+                if node_type is not None:
+                    query += " AND n.node_type=?"
+                    args += (node_type,)
+                query += " ORDER BY n.node_id LIMIT ?"
+                args += (limit,)
+            rows = self._db.execute(query, args).fetchall()
         return tuple(GraphNode(row["node_id"], row["node_type"], row["version"],
                                parse_json_strict(bytes(row["content_json"])),
                                row["created_at"]) for row in rows)
+
+    def retrieve_context(self, text: str, limit: int = 10,
+                         max_depth: int = 1,
+                         relation: str | None = None) -> tuple[GraphNode, ...]:
+        """Retrieve ranked matches first, then provenance/knowledge neighbors by BFS."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise ValueError("limit must be in [1, 100]")
+        if type(max_depth) is not int or not 0 <= max_depth <= 5:
+            raise ValueError("max_depth must be in [0, 5]")
+        matches = self.search_nodes(text, limit=limit)
+        ordered: list[GraphNode] = []
+        seen: set[str] = set()
+        for match in matches:
+            if match.node_id not in seen:
+                ordered.append(match)
+                seen.add(match.node_id)
+        for match in matches:
+            if len(ordered) >= limit * 4:
+                break
+            for related in self.traverse(match.node_id, max_depth=max_depth,
+                                          relation=relation, direction="both"):
+                if related.node_id in seen:
+                    continue
+                ordered.append(related)
+                seen.add(related.node_id)
+                if len(ordered) >= limit * 4:
+                    break
+        return tuple(ordered)
 
     def history(self, node_id: str) -> tuple[GraphNode, ...]:
         rows = self._db.execute(
