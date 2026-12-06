@@ -140,8 +140,8 @@ class ObsidianVaultTests(unittest.TestCase):
                             for edge in canvas["edges"]))
 
     def test_dotted_note_names_resolve_as_markdown_wikilinks(self):
-        (self.root / "A.md").write_text("See [[research.v2]].\\n", encoding="utf-8")
-        (self.root / "research.v2.md").write_text("# Version two\\n", encoding="utf-8")
+        (self.root / "A.md").write_text("See [[research.v2]].\n", encoding="utf-8")
+        (self.root / "research.v2.md").write_text("# Version two\n", encoding="utf-8")
         report = self.vault.sync()
         self.assertEqual(report.resolved_links, 1)
         self.assertEqual([path for path, _ in self.vault.backlinks("research.v2.md")], ["A.md"])
