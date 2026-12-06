@@ -11,7 +11,7 @@ import json
 import os
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 
@@ -53,6 +53,7 @@ class QuranFoundationSearch:
             self._api_base = "https://apis.quran.foundation"
         self._token: str | None = None
         self._token_expiry = 0.0
+        self._content_tokens: dict[str, tuple[str, float]] = {}
 
     def _request(self, request: Request) -> dict[str, Any]:
         try:
@@ -108,6 +109,190 @@ class QuranFoundationSearch:
         self._token = token
         self._token_expiry = time.time() + expires
         return token
+
+    def _content_access_token(self, scope: str) -> str:
+        import time
+
+        allowed_scopes = {
+            "content.hadith.read",
+            "content.tafsirs.read",
+            "content.metadata.read",
+        }
+        if scope not in allowed_scopes:
+            raise ValueError("unsupported Quran Foundation Content scope")
+        cached = self._content_tokens.get(scope)
+        if cached and time.time() < cached[1] - 60:
+            return cached[0]
+        credentials = base64.b64encode(
+            (self.client_id + ":" + self._client_secret).encode("utf-8")
+        ).decode("ascii")
+        body = urlencode({
+            "grant_type": "client_credentials",
+            "scope": scope,
+        }).encode("ascii")
+        request = Request(
+            self._oauth_base + "/oauth2/token",
+            data=body,
+            headers={
+                "Authorization": "Basic " + credentials,
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Accept": "application/json",
+                "User-Agent": "forSell-ResearchCore/0.1",
+            },
+            method="POST",
+        )
+        payload = self._request(request)
+        token = payload.get("access_token")
+        expires = payload.get("expires_in", 3600)
+        if type(token) is not str or not token or type(expires) is not int or expires < 60:
+            raise QuranSourceError("Quran Foundation returned an invalid Content API token")
+        self._content_tokens[scope] = (token, time.time() + expires)
+        return token
+
+    def _content_get(self, path: str, scope: str, parameters: dict[str, str]) -> dict[str, Any]:
+        token = self._content_access_token(scope)
+        url = self._api_base + "/content/api/v4/" + path
+        if parameters:
+            url += "?" + urlencode(parameters)
+        request = Request(
+            url,
+            headers={
+                "x-auth-token": token,
+                "x-client-id": self.client_id,
+                "Accept": "application/json",
+                "User-Agent": "forSell-ResearchCore/0.1",
+            },
+            method="GET",
+        )
+        return self._request(request)
+
+    def hadiths_by_ayah(self, ayah_key: str, *, language: str = "en",
+                        page: int = 1, limit: int = 5):
+        import re
+        from engine.literature_sources import LiteratureRecord, LiteratureSearchResult
+
+        if type(ayah_key) is not str or not re.fullmatch(r"[1-9][0-9]{0,2}:[1-9][0-9]{0,2}", ayah_key):
+            raise ValueError("ayah_key must use chapter:verse format")
+        if language not in {"ar", "en"}:
+            raise ValueError("language must be ar or en")
+        if type(page) is not int or page < 1 or type(limit) is not int or not 1 <= limit <= 5:
+            raise ValueError("page must be positive and limit must be in [1, 5]")
+        payload = self._content_get(
+            "hadith_references/by_ayah/" + ayah_key + "/hadiths",
+            "content.hadith.read",
+            {"language": language, "page": str(page), "limit": str(limit)},
+        )
+        raw_hadiths = payload.get("hadiths", [])
+        if type(raw_hadiths) is not list:
+            raise QuranSourceError("Quran Foundation returned an invalid hadith list")
+        records = []
+        for item in raw_hadiths:
+            if type(item) is not dict or type(item.get("urn")) is not int:
+                continue
+            collection = item.get("collection")
+            collection = collection if type(collection) is str else "unknown"
+            collection_name = item.get("name")
+            collection_name = collection_name if type(collection_name) is str else collection
+            texts = item.get("hadith", [])
+            if type(texts) is not list:
+                texts = []
+            for text_item in texts:
+                if type(text_item) is not dict:
+                    continue
+                grades = text_item.get("grades", [])
+                if type(grades) is not list:
+                    grades = []
+                grade_records = [
+                    {"graded_by": grade.get("graded_by"), "grade": grade.get("grade")}
+                    for grade in grades if type(grade) is dict
+                ]
+                urn = text_item.get("urn", item["urn"])
+                records.append(LiteratureRecord(
+                    provider="Quran Foundation",
+                    record_id="hadith:" + str(urn),
+                    title=collection_name + " " + str(item.get("hadithNumber", "")),
+                    abstract=text_item.get("body") if type(text_item.get("body")) is str else None,
+                    authors=(),
+                    journal=None,
+                    published_at=None,
+                    doi=None,
+                    uri="https://quran.com/" + ayah_key,
+                    source_type="hadith_primary_text",
+                    peer_reviewed=None,
+                    source_metadata={
+                        "ayah_key": ayah_key,
+                        "collection": collection,
+                        "collection_name": collection_name,
+                        "book_number": item.get("bookNumber"),
+                        "chapter_id": item.get("chapterId"),
+                        "hadith_number": item.get("hadithNumber"),
+                        "hadith_urn": urn,
+                        "chapter_title": text_item.get("chapterTitle"),
+                        "language": text_item.get("lang"),
+                        "grades": grade_records,
+                        "grade_scope": "transcribed source-provided gradings; not independently adjudicated",
+                        "source_scope": "Quran Foundation hadith references linked to ayah",
+                    },
+                ))
+        return LiteratureSearchResult(
+            provider="Quran Foundation",
+            query="Hadith linked to Qur'an " + ayah_key,
+            total_hits=len(records),
+            records=tuple(records),
+            captured_at=datetime.now(timezone.utc).isoformat(),
+        )
+
+    def tafsir_by_ayah(self, ayah_key: str, resource_id: int):
+        import re
+        from engine.literature_sources import LiteratureRecord, LiteratureSearchResult
+
+        if type(ayah_key) is not str or not re.fullmatch(r"[1-9][0-9]{0,2}:[1-9][0-9]{0,2}", ayah_key):
+            raise ValueError("ayah_key must use chapter:verse format")
+        if type(resource_id) is not int or resource_id < 1:
+            raise ValueError("resource_id must be a positive integer")
+        payload = self._content_get(
+            "tafsirs/" + str(resource_id) + "/by_ayah/" + ayah_key,
+            "content.tafsirs.read",
+            {"fields": "resource_name,language_name,id"},
+        )
+        raw = payload.get("tafsir", {})
+        if type(raw) is not dict:
+            raise QuranSourceError("Quran Foundation returned an invalid tafsir payload")
+        name = raw.get("resource_name")
+        body = raw.get("text")
+        if type(name) is not str or type(body) is not str:
+            raise QuranSourceError("Quran Foundation tafsir response lacks resource name or text")
+        record = LiteratureRecord(
+            provider="Quran Foundation",
+            record_id="tafsir:" + str(resource_id) + ":" + ayah_key,
+            title=name + " on Qur'an " + ayah_key,
+            abstract=body,
+            authors=(),
+            journal=None,
+            published_at=None,
+            doi=None,
+            uri="https://quran.com/" + ayah_key,
+            source_type="tafsir_secondary_interpretation",
+            peer_reviewed=None,
+            source_metadata={
+                "ayah_key": ayah_key,
+                "resource_id": resource_id,
+                "resource_name": name,
+                "slug": raw.get("slug"),
+                "language": (
+                    raw.get("translated_name", {}).get("language_name")
+                    if type(raw.get("translated_name")) is dict else None
+                ),
+                "source_scope": "named tafsir resource; interpretation, not empirical evidence",
+            },
+        )
+        return LiteratureSearchResult(
+            provider="Quran Foundation",
+            query=name + " on " + ayah_key,
+            total_hits=1,
+            records=(record,),
+            captured_at=datetime.now(timezone.utc).isoformat(),
+        )
 
     def search(self, query: str, *, max_results: int = 20,
                translation_ids: tuple[int, ...] = ()) -> dict[str, Any]:
