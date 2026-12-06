@@ -18,6 +18,8 @@ on:
     paths:
       - "api/**"
       - "bedrock/**"
+      - "forsell_control/**"
+      - "integrations/forsell/deploy/**"
       - "deploy/**"
       - "spec/**"
       - "tests/bedrock/**"
@@ -44,6 +46,8 @@ jobs:
         run: python -m pytest -v -rs tests/bedrock
 
   vm-tests:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -116,21 +120,41 @@ jobs:
           EOF
           chmod +x init
           find . | sudo cpio -o -H newc -R 0:0 2>/dev/null | gzip > /tmp/initramfs.gz
-      - name: Install privileged launcher
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build, install and smoke-test the integrated host runtime
         run: |
           set -e
           sudo sh integrations/forsell/deploy/install.sh
+          sudo test -x /usr/local/bin/forsell-api
+          sudo test -r /opt/forsell/forsell_control/control_daemon.py
+          sudo test -r /opt/forsell/bedrock/monitor.py
+          sudo test -r /opt/forsell/engine/artifact_store.py
           sudo install -m 0644 -o root -g root /tmp/vmlinuz /var/lib/bedrock/img/vmlinuz
           sudo install -m 0644 -o root -g root /tmp/initramfs.gz /var/lib/bedrock/img/initramfs.gz
           sudo usermod -aG bedrock,bedrock-ctl runner
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build and install Rust API
+      - name: Preserve resolved Rust dependency lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: forSell-api-Cargo-lock
+          path: api/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7
+      - name: Commit generated Cargo.lock on same-repository PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BRANCH: ${{ github.head_ref }}
         run: |
-          cargo build --release --manifest-path api/Cargo.toml
-          sudo install -o root -g root -m 0755 api/target/release/forsell-api /usr/local/bin/forsell-api
-          sudo install -d -o root -g root -m 0755 /opt/forsell
-          sudo cp -a "$GITHUB_WORKSPACE"/. /opt/forsell/
-          sudo chown -R root:root /opt/forsell
+          cp api/Cargo.lock /tmp/forSell-api-Cargo.lock
+          git fetch origin "${BRANCH}"
+          git checkout -B "${BRANCH}" "origin/${BRANCH}"
+          install -m 0644 /tmp/forSell-api-Cargo.lock api/Cargo.lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add api/Cargo.lock
+          if ! git diff --cached --quiet; then
+            git commit -m "Lock Rust API dependency graph"
+            git push origin "HEAD:${BRANCH}"
+          fi
       - name: Provision test-only service credentials
         run: |
           set -e

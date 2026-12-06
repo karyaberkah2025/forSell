@@ -21,6 +21,13 @@ from engine.evidence import EvidenceGraph
 from engine.research import ResearchBundle
 from engine.verifier import VerificationReport
 
+MAX_DRAFT_SOURCES = 64
+MAX_DRAFT_CLAIMS = 256
+MAX_DRAFT_EVIDENCE_LINKS = 2048
+MAX_DRAFT_EXPERIMENTS = 64
+MAX_SOURCE_CONTENT_BYTES = 2 * 1024 * 1024
+MAX_TOTAL_DRAFT_TEXT_BYTES = 8 * 1024 * 1024
+
 
 class ResearchStage(str, Enum):
     ACCEPTED = "accepted"
@@ -275,38 +282,115 @@ class ResearchIntelligenceCore:
     def _validate_request(request: ResearchRequest) -> None:
         if not isinstance(request, ResearchRequest):
             raise TypeError("request must be a ResearchRequest")
-        for name in ("question", "scope", "author", "created_at"):
+        limits = {"question": 16384, "scope": 1024, "author": 256, "created_at": 64}
+        for name, max_length in limits.items():
             value = getattr(request, name)
             if type(value) is not str or not value.strip():
                 raise ValueError(f"request.{name} must be a non-empty string")
+            if len(value) > max_length:
+                raise ValueError(f"request.{name} exceeds {max_length} characters")
 
     @staticmethod
     def _validate_draft(draft: ResearchDraft) -> None:
+        """Validate provider output and resource bounds before writing any artifacts."""
         if not isinstance(draft, ResearchDraft):
             raise TypeError("provider must return a ResearchDraft")
-        if not draft.sources:
-            raise ValueError("research draft must contain at least one source")
-        if not draft.claims:
-            raise ValueError("research draft must contain at least one claim")
-        if not draft.title.strip() or not draft.summary.strip():
-            raise ValueError("research draft title and summary are required")
+        if type(draft.sources) is not tuple or not draft.sources:
+            raise ValueError("research draft must contain a non-empty source tuple")
+        if type(draft.claims) is not tuple or not draft.claims:
+            raise ValueError("research draft must contain a non-empty claim tuple")
+        if type(draft.experiments) is not tuple:
+            raise ValueError("research draft experiments must be a tuple")
+        if type(draft.limitations) is not tuple:
+            raise ValueError("research draft limitations must be a tuple")
+        if len(draft.sources) > MAX_DRAFT_SOURCES:
+            raise ValueError(f"research draft exceeds {MAX_DRAFT_SOURCES} sources")
+        if len(draft.claims) > MAX_DRAFT_CLAIMS:
+            raise ValueError(f"research draft exceeds {MAX_DRAFT_CLAIMS} claims")
+        if len(draft.experiments) > MAX_DRAFT_EXPERIMENTS:
+            raise ValueError(f"research draft exceeds {MAX_DRAFT_EXPERIMENTS} experiments")
+        if type(draft.title) is not str or not draft.title.strip() or len(draft.title) > 512:
+            raise ValueError("research draft title must be non-empty and at most 512 characters")
+        if type(draft.summary) is not str or not draft.summary.strip() or len(draft.summary) > 16384:
+            raise ValueError("research draft summary must be non-empty and at most 16384 characters")
+
+        total_text_bytes = 0
+
+        def account_text(value: str, field: str, max_chars: int) -> int:
+            nonlocal total_text_bytes
+            if type(value) is not str or not value.strip():
+                raise ValueError(f"{field} must be a non-empty string")
+            if len(value) > max_chars:
+                raise ValueError(f"{field} exceeds {max_chars} characters")
+            try:
+                size = len(value.encode("utf-8", errors="strict"))
+            except UnicodeEncodeError as exc:
+                raise ValueError(f"{field} contains invalid Unicode") from exc
+            total_text_bytes += size
+            if total_text_bytes > MAX_TOTAL_DRAFT_TEXT_BYTES:
+                raise ValueError(
+                    f"research draft text exceeds {MAX_TOTAL_DRAFT_TEXT_BYTES} UTF-8 bytes"
+                )
+            return size
+
+        account_text(draft.title, "draft.title", 512)
+        account_text(draft.summary, "draft.summary", 16384)
+
         for index, source in enumerate(draft.sources):
-            for field_name in ("uri", "media_type", "captured_at", "content"):
-                value = getattr(source, field_name)
-                if type(value) is not str or not value.strip():
-                    raise ValueError(f"source {index}.{field_name} must be non-empty")
+            if not isinstance(source, SourceMaterial):
+                raise ValueError(f"source {index} must be SourceMaterial")
+            account_text(source.uri, f"source {index}.uri", 4096)
+            account_text(source.media_type, f"source {index}.media_type", 255)
+            account_text(source.captured_at, f"source {index}.captured_at", 64)
+            content_size = account_text(
+                source.content, f"source {index}.content", MAX_SOURCE_CONTENT_BYTES
+            )
+            if content_size > MAX_SOURCE_CONTENT_BYTES:
+                raise ValueError(
+                    f"source {index}.content exceeds {MAX_SOURCE_CONTENT_BYTES} UTF-8 bytes"
+                )
+
+        evidence_count = 0
         for index, claim in enumerate(draft.claims):
-            if not claim.statement.strip():
-                raise ValueError(f"claim {index}.statement must be non-empty")
-            if not claim.evidence:
-                raise ValueError(f"claim {index} must have explicit evidence")
+            if not isinstance(claim, ClaimDraft):
+                raise ValueError(f"claim {index} must be ClaimDraft")
+            account_text(claim.statement, f"claim {index}.statement", 16384)
+            if type(claim.evidence) is not tuple or not claim.evidence:
+                raise ValueError(f"claim {index} must contain explicit evidence links")
+            evidence_count += len(claim.evidence)
+            if evidence_count > MAX_DRAFT_EVIDENCE_LINKS:
+                raise ValueError(
+                    f"research draft exceeds {MAX_DRAFT_EVIDENCE_LINKS} evidence links"
+                )
             for evidence in claim.evidence:
-                if type(evidence.source_index) is not int or evidence.source_index < 0:
-                    raise ValueError("evidence source_index must be a non-negative integer")
+                if not isinstance(evidence, EvidenceDraft):
+                    raise ValueError("claim evidence entries must be EvidenceDraft")
+                if type(evidence.source_index) is not int or not 0 <= evidence.source_index < len(draft.sources):
+                    raise ValueError("evidence source_index references no supplied source")
                 if not isinstance(evidence.relation, EvidenceRelation):
                     raise ValueError("evidence relation must be an EvidenceRelation")
-                if not evidence.locator.strip() or not evidence.rationale.strip():
-                    raise ValueError("evidence locator and rationale are required")
-        for item in draft.experiments:
-            if any(type(index) is not int or index < 0 for index in item.source_indices):
-                raise ValueError("experiment source indices must be non-negative integers")
+                account_text(evidence.locator, "evidence locator", 4096)
+                account_text(evidence.rationale, "evidence rationale", 4096)
+
+        for index, item in enumerate(draft.experiments):
+            if not isinstance(item, ExperimentDraft):
+                raise ValueError(f"experiment {index} must be ExperimentDraft")
+            account_text(item.name, f"experiment {index}.name", 512)
+            account_text(item.protocol, f"experiment {index}.protocol", 16384)
+            account_text(item.environment, f"experiment {index}.environment", 4096)
+            account_text(item.started_at, f"experiment {index}.started_at", 64)
+            if item.completed_at is not None:
+                account_text(item.completed_at, f"experiment {index}.completed_at", 64)
+            if type(item.source_indices) is not tuple:
+                raise ValueError("experiment source_indices must be a tuple")
+            if len(item.source_indices) > MAX_DRAFT_SOURCES:
+                raise ValueError("experiment source_indices exceeds the source limit")
+            if any(
+                type(source_index) is not int
+                or not 0 <= source_index < len(draft.sources)
+                for source_index in item.source_indices
+            ):
+                raise ValueError("experiment source indices must reference supplied sources")
+
+        for index, limitation in enumerate(draft.limitations):
+            account_text(limitation, f"limitation {index}", 16384)
