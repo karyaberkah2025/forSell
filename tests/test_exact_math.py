@@ -218,7 +218,8 @@ class Lean4AdapterTests(unittest.TestCase):
         self.assertNotIn("eval", source)
 
     def test_lean_adapter_reports_missing_toolchain_without_claiming_proof(self):
-        backend = Lean4MathlibBackend(timeout_seconds=2)
+        timeout_seconds = 20 if os.environ.get("FORESELL_REQUIRE_LEAN") == "1" else 2
+        backend = Lean4MathlibBackend(timeout_seconds=timeout_seconds)
         result = backend.verify(
             binary("add", variable("x"), constant("1")),
             binary("add", constant("1"), variable("x")),
