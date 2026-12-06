@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from engine.artifact_store import ContentAddressedArtifactStore
+from engine.core import ResearchIntelligenceCore
 from engine.graph_memory import GraphMemory
 from engine.literature_sources import (
     LiteratureKnowledgeAcquirer,
@@ -344,6 +345,26 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     self.assertEqual(node.content["registry_status"], "COMPLETED")
                     self.assertEqual(node.content["phases"], ["PHASE2"])
                     self.assertEqual(node.content["peer_reviewed"], None)
+                    context = ResearchIntelligenceCore._knowledge_context_record(node)
+                    self.assertEqual(
+                        context["content"]["registry_status"], "COMPLETED"
+                    )
+                    self.assertEqual(context["content"]["conditions"], ["Condition A"])
+                    self.assertEqual(
+                        context["content"]["primary_outcomes"],
+                        ["Primary outcome measure"],
+                    )
+                    search_nodes = [
+                        memory.get_node(item) for item in report.search_node_ids
+                    ]
+                    clinical_search = next(
+                        item for item in search_nodes
+                        if item.content["provider"] == "ClinicalTrials.gov"
+                    )
+                    self.assertEqual(
+                        clinical_search.content["source_scope"],
+                        "clinical_trial_registry_metadata",
+                    )
                     stored = store.get(
                         "research.literature_record",
                         node.content["source_artifact_id"],
