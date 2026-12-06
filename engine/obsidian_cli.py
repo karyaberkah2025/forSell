@@ -25,15 +25,16 @@ def main(argv: list[str] | None = None) -> int:
         vault = ObsidianVault(args.vault, memory)
         if args.command == "sync":
             report = vault.sync()
+            chain_errors = memory.verify_event_chain()
             print(json.dumps({
                 "scanned": report.scanned,
                 "changed_versions": report.changed_versions,
                 "resolved_links": report.resolved_links,
                 "unresolved_links": report.unresolved_links,
                 "deleted_notes": report.deleted_notes,
-                "event_chain_errors": list(memory.verify_event_chain()),
+                "event_chain_errors": list(chain_errors),
             }, ensure_ascii=False, indent=2))
-            return 0
+            return 3 if chain_errors else 0
         if args.command == "export-canvas":
             vault.scan()
             path = vault.export_canvas(args.destination)
