@@ -729,8 +729,8 @@ class GraphMemory:
                     if node_by_id[item["source_id"]].content.get("publisher")
                 }
                 candidate_independence = (
-                    len(related_sources) >= 2
-                    and len(unique_dois) == len(related_sources)
+                    len(supporting_sources) >= 2
+                    and len(unique_dois) == len(supporting_sources)
                     and len(publishers) >= 2
                     and all(
                         type(node_by_id[item["source_id"]].content.get("doi")) is str
