@@ -174,7 +174,7 @@ jobs:
             tests/test_lifecycle_full.py \
             tests/test_lifecycle_primitive.py \
             tests/test_sandbox_cleanup.py \
-            tests/test_systemd_tcb_startup_recovery.py \
+            tests/test_systemd_tcb_startup_recovery.py
       - name: Stop delegated cgroup v2 test service
         if: always()
         run: |
