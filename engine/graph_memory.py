@@ -790,6 +790,21 @@ class GraphMemory:
                                      {"locator": link.locator, "rationale": link.rationale})
                 for experiment in experiments:
                     self.append_node(experiment.experiment_id, "experiment", experiment.to_dict())
+                    for claim_id in experiment.claim_ids:
+                        edge_id = hashlib.sha256(
+                            b"RESEARCH-GRAPH-EDGE-1\\0" +
+                            canonicalize_to_bytes([experiment.experiment_id, claim_id, "TESTS_CLAIM"])
+                        ).hexdigest()
+                        self.append_edge(edge_id, experiment.experiment_id, claim_id, "TESTS_CLAIM")
+                    if experiment.replication_of is not None:
+                        edge_id = hashlib.sha256(
+                            b"RESEARCH-GRAPH-EDGE-1\\0" +
+                            canonicalize_to_bytes([
+                                experiment.experiment_id, experiment.replication_of, "REPLICATES"
+                            ])
+                        ).hexdigest()
+                        self.append_edge(edge_id, experiment.experiment_id,
+                                         experiment.replication_of, "REPLICATES")
                     for artifact_id in experiment.inputs:
                         source = next((item for item in graph.sources.values()
                                        if item.content_artifact_id == artifact_id), None)
