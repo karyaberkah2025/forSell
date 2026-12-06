@@ -216,6 +216,30 @@ class ResearchIntelligenceCore:
     def __exit__(self, *_: object) -> None:
         self.close()
 
+    @property
+    def artifact_store(self):
+        """The content-addressed store used by this durable research workspace."""
+        return self._store
+
+    @property
+    def graph_memory(self):
+        """The workspace's persistent append-only research graph."""
+        return self._graph_memory
+
+    def experiment_methods(self) -> tuple[str, ...]:
+        """Return the fixed built-in execution method identifiers."""
+        if self._experiment_runner is None:
+            from engine.experiment_runner import ExperimentRunner
+            self._experiment_runner = ExperimentRunner(self._store, self._graph_memory)
+        return self._experiment_runner.methods()
+
+    def run_hypothesis_research(self, request, provider, *, max_iterations: int = 3):
+        """Run the multi-stage falsifiable hypothesis workflow against this workspace."""
+        from engine.hypothesis_engine import HypothesisResearchEngine
+        return HypothesisResearchEngine(self).run(
+            request, provider, max_iterations=max_iterations
+        )
+
     def run_experiment(self, request):
         """Execute a registered computational method and persist its run provenance."""
         if self._experiment_runner is None:
