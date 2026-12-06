@@ -52,15 +52,15 @@ jobs:
           cmp -s "$anchor_binary" /usr/bin/bwrap
           sha256="$(sha256sum "$anchor_binary" | cut -d' ' -f1)"
           read -r device inode < <(stat -c '%d %i' /usr/bin/bwrap)
-          printf 'FRONTIER_BWRAP_PATH=/usr/bin/bwrap\\n' >> "$GITHUB_ENV"
-          printf 'FRONTIER_BWRAP_SHA256=%s\\n' "$sha256" >> "$GITHUB_ENV"
-          printf 'FRONTIER_BWRAP_ST_DEV=%s\\n' "$device" >> "$GITHUB_ENV"
-          printf 'FRONTIER_BWRAP_ST_INO=%s\\n' "$inode" >> "$GITHUB_ENV"
-          printf 'FRONTIER_BWRAP_PACKAGE=bubblewrap\\n' >> "$GITHUB_ENV"
-          printf 'FRONTIER_BWRAP_PACKAGE_VERSION=%s\\n' "$package_version" >> "$GITHUB_ENV"
-          printf 'FRONTIER_BWRAP_PACKAGE_ARCH=%s\\n' "$package_arch" >> "$GITHUB_ENV"
-          printf 'FRONTIER_BWRAP_ANCHOR_METHOD=apt-signed-index-extracted-deb-sha256-v1\\n' >> "$GITHUB_ENV"
-          printf 'BWRAP_ANCHOR_PASS package=%s version=%s arch=%s sha256=%s\\n' "$package_version" "$package_arch" "$sha256"
+          printf 'FRONTIER_BWRAP_PATH=/usr/bin/bwrap\n' >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_SHA256=%s\n' "$sha256" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ST_DEV=%s\n' "$device" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ST_INO=%s\n' "$inode" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE=bubblewrap\n' >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE_VERSION=%s\n' "$package_version" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE_ARCH=%s\n' "$package_arch" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ANCHOR_METHOD=apt-signed-index-extracted-deb-sha256-v1\n' >> "$GITHUB_ENV"
+          printf 'BWRAP_ANCHOR_PASS package=%s version=%s arch=%s sha256=%s\n' "$package_version" "$package_arch" "$sha256"
       - name: Provision a real delegated cgroup v2 parent for enforcement tests
         run: |
           set -euo pipefail
