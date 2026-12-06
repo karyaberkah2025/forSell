@@ -102,7 +102,7 @@ class GraphMemoryTests(unittest.TestCase):
 
         artifact_path = Path(self.temp.name) / "artifacts"
         with ContentAddressedArtifactStore(artifact_path) as store:
-            execution = ResearchIntelligenceCore(store, self.memory, vault).run(
+            execution = ResearchIntelligenceCore(store, self.memory).run(
                 ResearchRequest("What result?", "One source", "test", "2026-12-06T00:00:00Z"),
                 Provider(),
             )
