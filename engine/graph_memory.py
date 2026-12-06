@@ -833,9 +833,12 @@ class GraphMemory:
                 ),
             }
             if persist:
+                audit_identity = dict(report)
+                audit_identity["recency_policy"] = dict(report["recency_policy"])
+                audit_identity["recency_policy"].pop("as_of", None)
                 audit_id = hashlib.sha256(
                     b"GRAPH-MEMORY-KNOWLEDGE-VALIDATION-1\\0" +
-                    canonicalize_to_bytes(report)
+                    canonicalize_to_bytes(audit_identity)
                 ).hexdigest()
                 self.append_node("knowledge-validation:" + audit_id,
                                  "knowledge_validation", report)
