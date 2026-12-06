@@ -424,7 +424,7 @@ class ResearchIntelligenceCore:
         )
         if self._obsidian_vault is not None:
             try:
-                self._obsidian_vault.publish_research_execution(execution)
+                self._obsidian_vault.publish_research_execution(execution, self._store)
             except Exception as exc:
                 raise ResearchExecutionError(
                     ResearchStage.PUBLISHED,
