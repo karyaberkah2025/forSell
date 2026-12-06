@@ -201,6 +201,25 @@ jobs:
             sudo journalctl -u bedrock-control.service -n 100 --no-pager || true
             sudo systemctl status "bedrock-run-$run_id.service" --no-pager || true
             sudo journalctl -u "bedrock-run-$run_id.service" -n 100 --no-pager || true
+            sock="/var/lib/bedrock/run/$run_id/sock/b.sock"
+            sudo systemctl show bedrock-control.service -p User -p Group -p SupplementaryGroups || true
+            pid=$(sudo systemctl show -p MainPID --value bedrock-control.service || true)
+            if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
+              sudo awk '/^(Uid|Gid|Groups):/' "/proc/$pid/status" || true
+            fi
+            sudo id bedrock-mon || true
+            sudo getent group bedrock || true
+            sudo namei -l "$sock" || true
+            sudo stat -c '%A %a %u:%g %U:%G %n' \
+              /var/lib/bedrock /var/lib/bedrock/run \
+              "/var/lib/bedrock/run/$run_id" \
+              "/var/lib/bedrock/run/$run_id/sock" "$sock" || true
+            sudo -u bedrock-mon test -x "/var/lib/bedrock/run/$run_id/sock" \
+              && echo "BEDROCK_MON_SOCKET_DIR_SEARCH=PASS" \
+              || echo "BEDROCK_MON_SOCKET_DIR_SEARCH=FAIL"
+            sudo -u bedrock-mon test -w "$sock" \
+              && echo "BEDROCK_MON_SOCKET_WRITE=PASS" \
+              || echo "BEDROCK_MON_SOCKET_WRITE=FAIL"
             sudo find "/var/lib/bedrock/run/$run_id" -maxdepth 3 -type f -ls || true
             sudo cat "$log" || true
             exit 1

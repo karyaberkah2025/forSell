@@ -8,13 +8,18 @@ def test_control_daemon_can_use_only_the_capability_subset_needed_by_launcher():
     unit = (ROOT / "integrations" / "forsell" / "deploy" / "bedrock-control.service").read_text()
     assert "User=bedrock-mon" in unit
     assert "Group=bedrock-api" in unit
-    assert "SupplementaryGroups=bedrock-ctl bedrock" in unit
+    groups = next(line.split("=", 1)[1].split() for line in unit.splitlines() if line.startswith("SupplementaryGroups="))
+    assert {"bedrock-ctl", "bedrock"} <= set(groups)
+    assert {f"bedrock-vm{i}" for i in range(128)} <= set(groups)
+    assert "CAP_DAC_OVERRIDE" not in unit
+    assert "CAP_DAC_READ_SEARCH" not in unit
     assert "CAP_CHOWN" in unit
     assert "CAP_SETUID" in unit
     assert "CAP_SETGID" in unit
     # The controller must invoke a narrowly sudoers-authorized setuid launcher.
     assert "NoNewPrivileges=yes" not in unit
     assert "RestrictSUIDSGID=yes" not in unit
+    # Never grant DAC bypass to the monitor; per-run access is through named groups.
 
 
 def test_public_api_identity_cannot_invoke_privileged_launcher():

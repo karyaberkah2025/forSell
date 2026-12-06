@@ -1,0 +1,79 @@
+name: FRONTIER Linux lifecycle — Lane P contracts
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  lane-p-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+      - name: Install hash-pinned TCB, test and static-analysis dependencies
+        run: |
+          python -m pip install --require-hashes \
+            -r requirements-ci-tests.txt \
+            -r requirements-tcb-crypto.txt \
+            -r requirements-tcb-dbus.txt \
+            -r requirements-ci-static.txt
+      - name: Install kernel-enforced worker test prerequisites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bubblewrap apparmor apparmor-utils libapparmor1 libseccomp2 libseccomp-dev
+          command -v bwrap
+          command -v aa-exec
+          command -v apparmor_parser
+          test -e /sys/kernel/security/apparmor/features/domain/stack
+          sudo apparmor_parser -r -W policy/frontier-ci-userns.apparmor
+          sudo apparmor_parser -Q -W policy/frontier-ci-userns.apparmor
+          sudo grep -F "frontier-ci-bwrap (enforce)" /sys/kernel/security/apparmor/profiles
+      - name: Install digest-pinned root-owned worker bootstrap fixture
+        run: |
+          sudo install -d -o root -g root -m 0755 /usr/libexec/frontier
+          sudo install -o root -g root -m 0555 sandbox/worker_bootstrap.py /usr/libexec/frontier/worker_bootstrap.py
+          sudo stat -c '%U:%G %a %n' /usr/libexec/frontier/worker_bootstrap.py
+      - name: Verify exact donor source pins
+        run: python scripts/verify_source_pins.py
+      - name: Compile Lane P, CI probes and test source
+        run: python -m compileall -q sandbox systemd policy polkit verification ci research tests engine forsell_control
+      - name: Run independent Pyflakes gate with negative controls
+        run: python ci/pyflakes_gate.py ci sandbox engine verification/independent_report_verifier.py forsell_control tests/test_*.py
+      - name: Build and probe the native clone3 launcher
+        run: python -m pytest -q tests/test_clone3_native_build.py
+      - name: Run Lane P contracts and failure-path tests
+        run: |
+          python -m pytest -q \
+            tests/test_lane_p_integration.py \
+            tests/test_run_envelope_contract.py \
+            tests/test_systemd_tcb_daemon.py \
+            tests/test_systemd_tcb_controller.py \
+            tests/test_tcb_stop_recovery.py \
+            tests/test_tcb_state_wal.py \
+            tests/test_worker_process_identity.py \
+            tests/test_clone3_enrollment.py \
+            tests/test_execution_backend_host_probes.py \
+            tests/test_worker_seccomp_bpf.py \
+            tests/test_tcb_ed25519.py \
+            tests/test_tcb_attestation.py \
+            tests/test_tcb_receipt_model.py \
+            tests/test_tcb_payload_binding.py \
+            tests/test_cgroup_finalization.py \
+            tests/test_systemd_job_events.py \
+            tests/test_systemd_unit_pin.py \
+            tests/test_sandbox_security_contracts.py \
+            tests/test_policy_manifest.py \
+            tests/test_fd_hygiene.py \
+            tests/test_worker_bootstrap_gate.py \
+            tests/test_worker_credential_evidence.py \
+            tests/test_lifecycle_full.py \
+            tests/test_lifecycle_primitive.py \
+            tests/test_lifecycle_resource_enforcement.py \
+            tests/test_sandbox_cleanup.py \
+            tests/test_systemd_tcb_startup_recovery.py \
+            tests/test_tcb_runtime_probe_cleanup.py

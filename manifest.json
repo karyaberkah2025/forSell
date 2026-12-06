@@ -93,6 +93,14 @@
       "tests": [
         "tests/test_lane_p_integration.py"
       ]
+    },
+    "runtime_socket_access": {
+      "control_service_user": "bedrock-mon",
+      "access_model": "SupplementaryGroups includes bedrock, bedrock-ctl and bedrock-vm0..bedrock-vm127",
+      "pool_size": 128,
+      "dac_bypass_capabilities": false,
+      "peer_authentication": "SO_PEERCRED UID must equal the allocated VM UID",
+      "installer_order": "Create every bedrock-vmN group/user before adding bedrock-mon to those groups"
     }
   },
   "hardening": {
@@ -113,7 +121,7 @@
     "source_pins": "CI pending",
     "lane_l_golden_vectors": "CI pending",
     "lane_p_contracts": "CI pending",
-    "bedrock_qemu_runtime": "CI pending on this integrated commit",
+    "bedrock_qemu_runtime": "CI rerun required after socket permission fix; previous run reached service start but failed AF_UNIX connect with EACCES",
     "host_kernel_acceptance": "NOT_CLAIMED",
     "scientific_correctness": "NOT_CLAIMED",
     "lane_l_to_lane_p_adapter": "CI pending"
