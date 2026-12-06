@@ -118,6 +118,16 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertTrue(deleted.content["deleted"])
         self.assertGreaterEqual(len(self.memory.history(deleted.node_id)), 2)
 
+    def test_recreated_note_restores_current_version_after_tombstone(self):
+        self.vault.sync()
+        (self.root / "B.md").unlink()
+        self.vault.sync()
+        (self.root / "B.md").write_text("# Beta\\n\\nA destination note.\\n", encoding="utf-8")
+        report = self.vault.sync()
+        self.assertEqual(report.changed_versions, 1)
+        self.assertFalse(self.memory.get_node(self.vault._note_id("B.md")).content["deleted"])
+        self.assertEqual([path for path, _ in self.vault.backlinks("B.md")], ["A.md"])
+
     def test_json_canvas_export_is_spec_valid_and_edges_resolve(self):
         self.vault.scan()
         path = self.vault.export_canvas("exports/research.canvas")
