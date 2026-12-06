@@ -141,6 +141,11 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertIsNotNone(fts_row)
         self.assertIn("Revised", fts_row["content"])
         self.assertTrue(self.memory._fts_available)
+        direct_fts = self.memory._db.execute(
+            "SELECT node_id FROM graph_node_fts WHERE graph_node_fts MATCH ?",
+            ('"revised"',),
+        ).fetchall()
+        self.assertIn(current_version_id, [row["node_id"] for row in direct_fts])
         self.assertTrue(self.memory.search_nodes(
             "revised", node_type="obsidian_note_version"
         ))
