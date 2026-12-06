@@ -126,7 +126,8 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with ContentAddressedArtifactStore(root / "artifacts") as store:
-                with GraphMemory(root / "graph.sqlite3") as memory:
+                memory = GraphMemory(root / "graph.sqlite3")
+                try:
                     record = LiteratureRecord(
                         provider="Europe PMC",
                         record_id="MED:98765",
@@ -184,6 +185,8 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     self.assertEqual(edges[0].target_id, report.source_node_ids[0])
                     self.assertEqual(memory.verify_event_chain(), ())
                     self.assertEqual(memory.verify_projection(), ())
+                finally:
+                    memory.close()
 
 
 if __name__ == "__main__":
