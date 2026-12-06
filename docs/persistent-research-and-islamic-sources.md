@@ -45,6 +45,12 @@ Tafsir resource IDs default to the documented resources 169 (Tafsir Ibn Kathir) 
 
 Hadith retrieval is intentionally ayah-linked because that is the supported Quran Foundation endpoint. It preserves collection, book/chapter, hadith number/URN and every grading attribution returned by the provider. A database's grading is not silently promoted to forSell's independent authenticity ruling.
 
+## Hadith source configuration
+
+For exact references such as `Sahih al-Bukhari 5688` or `Sahih Muslim 2200`, set the backend-only `SUNNAH_COM_API_KEY` after requesting access through the official Sunnah.com API project. The adapter calls the documented `/hadiths/refs` endpoint; it does not claim that Sunnah.com offers general full-text search. Hadiths linked to an explicit Qur'an ayah can also be retrieved through Quran Foundation's `content.hadith.read` endpoint.
+
+The two adapters preserve collection identifiers, book/chapter/hadith number, URN, language, and each source-supplied grader attribution. A grade is stored with the name of its grader. forSell does not independently authenticate the hadith merely by importing a provider record.
+
 ## Islamic scholarly bibliography and opinions
 
 The built-in catalogue is a discovery index for classical and modern tafsir, hadith commentary, comparative fiqh and maqasid works. A catalogue entry is metadata only: it is not a retrieved quotation, a page-verified position, an ijma claim, or an empirical result.
