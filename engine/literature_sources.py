@@ -789,7 +789,7 @@ class LiteratureKnowledgeAcquirer:
         if "pharmacy" in active_domains:
             import re as _re
             compound_match = _re.search(
-                r"\\b(?:compound|drug):\\s*([A-Za-z0-9][A-Za-z0-9 -]{0,79})",
+                r"\b(?:compound|drug):\s*([A-Za-z0-9][A-Za-z0-9 -]{0,79})",
                 normalized_query,
                 flags=_re.IGNORECASE,
             )
