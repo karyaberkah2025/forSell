@@ -10,7 +10,6 @@ from engine.domain import (
 )
 from engine.evidence import EvidenceGraph
 from engine.graph_memory import GraphEdge, GraphMemory, GraphNode
-from engine.pbe import Example, PBEEngine, Program, SynthesisResult
 from engine.research import ResearchBundle
 from engine.verifier import VerificationReport, verify_research_result
 
