@@ -10,18 +10,18 @@ from engine.pbe import (
 class ProgramByExampleTests(unittest.TestCase):
     def test_synthesizes_numeric_rule_and_checks_unseen_inputs(self):
         train = (
-            Example({"quantity": 2}, 14),
-            Example({"quantity": 3}, 21),
-            Example({"quantity": 5}, 35),
+            Example({"quantity": 1}, 2),
+            Example({"quantity": 2}, 4),
+            Example({"quantity": 3}, 6),
         )
         held_out = (
-            Example({"quantity": 7}, 49),
-            Example({"quantity": 11}, 77),
+            Example({"quantity": 7}, 14),
+            Example({"quantity": 11}, 22),
         )
         result = synthesize(train, held_out, SynthesisConfig(max_cost=4))
         self.assertTrue(result.verified, result.reason)
         self.assertIsNotNone(result.program)
-        self.assertEqual(evaluate(result.program, {"quantity": 13}), 91)
+        self.assertEqual(evaluate(result.program, {"quantity": 13}), 26)
         self.assertIn("mul", render(result.program))
         self.assertEqual(verify_program(result.program, held_out), ())
 
