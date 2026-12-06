@@ -2,7 +2,7 @@
 
 The launcher needs write permission on each run's socket directory. The
 directory is group-owned by "bedrock", so invoke the fixed root-owned launcher
-with primary group bedrock. This avoids granting CAP_DAC_OVERRIDE.
+as root with primary group bedrock. This avoids granting CAP_DAC_OVERRIDE.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from bedrock.drivers import SystemdQemuVM as _SystemdQemuVM
 class SystemdQemuVM(_SystemdQemuVM):
     def _run(self, *args):
         return subprocess.run(
-            ["sudo", "-n", "-g", "bedrock", self.launcher, *args],
+            ["sudo", "-n", "-u", "root", "-g", "bedrock", self.launcher, *args],
             capture_output=True,
             text=True,
             timeout=60,

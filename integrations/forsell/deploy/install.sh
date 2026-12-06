@@ -83,6 +83,16 @@ install -o root -g root -m 0755 "$DONOR/bedrock-launch" /usr/local/sbin/bedrock-
 install -o root -g root -m 0440 "$DONOR/sudoers-bedrock" /etc/sudoers.d/bedrock
 install -o root -g root -m 0440 "$INTEGRATION/bedrock-monitor-sudoers" /etc/sudoers.d/bedrock-monitor
 
+# Exercise sudo policy resolution before starting any service. The launcher
+# must execute as root with the bedrock primary GID; an invalid run ID exits
+# from the launcher with status 2 and cannot create or destroy a VM.
+set +e
+sudo -u bedrock-mon sudo -n -u root -g bedrock \
+  /usr/local/sbin/bedrock-launch prep invalid! >/dev/null 2>&1
+sudo_probe_status=$?
+set -e
+[ "$sudo_probe_status" -eq 2 ] || fail "bedrock-mon cannot invoke the fixed launcher as root:bedrock (status=$sudo_probe_status)"
+
 # Install the exact runtime packages used by the systemd control daemon.
 [ ! -L "$APP_ROOT" ] || fail "$APP_ROOT must not be a symlink"
 install -d -o root -g root -m 0755 "$APP_ROOT"
