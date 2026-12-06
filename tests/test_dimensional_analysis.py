@@ -108,6 +108,7 @@ class DimensionalAnalysisRunnerTests(unittest.TestCase):
                         name="exact SI conversion",
                         method="science.quantity.evaluate.v1",
                         inputs=(ArtifactReference("experiment.input", input_id),),
+                        parameters={},
                     ))
                     self.assertEqual(execution.status, "succeeded", execution.error)
                     self.assertEqual(execution.result["value_si"], Fraction(1250))
