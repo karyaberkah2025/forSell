@@ -233,11 +233,32 @@ class ResearchIntelligenceCore:
             self._experiment_runner = ExperimentRunner(self._store, self._graph_memory)
         return self._experiment_runner.methods()
 
-    def run_hypothesis_research(self, request, provider, *, max_iterations: int = 3):
+    def run_hypothesis_research(
+        self, request, provider, *, max_iterations: int = 3, literature_acquirer=None,
+    ):
         """Run the multi-stage falsifiable hypothesis workflow against this workspace."""
         from engine.hypothesis_engine import HypothesisResearchEngine
-        return HypothesisResearchEngine(self).run(
-            request, provider, max_iterations=max_iterations
+        return HypothesisResearchEngine(
+            self, literature_acquirer=literature_acquirer,
+        ).run(request, provider, max_iterations=max_iterations)
+
+    def run_hypothesis_research_from_environment(
+        self, request, *, provider_name: str | None = None,
+        model: str | None = None, max_iterations: int = 3,
+        acquire_literature: bool = True,
+    ):
+        """Run with a real OpenAI/Anthropic API provider configured via environment."""
+        from engine.model_providers import hypothesis_provider_from_environment
+        provider = hypothesis_provider_from_environment(
+            provider=provider_name, model=model,
+        )
+        acquirer = None
+        if acquire_literature:
+            from engine.literature_sources import LiteratureKnowledgeAcquirer
+            acquirer = LiteratureKnowledgeAcquirer()
+        return self.run_hypothesis_research(
+            request, provider, max_iterations=max_iterations,
+            literature_acquirer=acquirer,
         )
 
     def run_experiment(self, request):
