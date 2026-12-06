@@ -346,7 +346,11 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                         )["record_id"],
                         "MED:98765",
                     )
-                    edges = memory.neighbors(report.search_node_ids[0], "RETURNS_SOURCE")
+                    epmc_search_node = next(
+                        node_id for node_id in report.search_node_ids
+                        if memory.get_node(node_id).content["provider"] == "Europe PMC"
+                    )
+                    edges = memory.neighbors(epmc_search_node, "RETURNS_SOURCE")
                     self.assertEqual(len(edges), 1)
                     self.assertEqual(edges[0].target_id, report.source_node_ids[0])
                     self.assertEqual(memory.verify_event_chain(), ())
