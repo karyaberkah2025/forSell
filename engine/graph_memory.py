@@ -324,7 +324,7 @@ class GraphMemory:
                                        if item.content_artifact_id == artifact_id), None)
                         if source is not None:
                             edge_id = hashlib.sha256(
-                                b"RESEARCH-GRAPH-EDGE-1\\0" +
+                                b"RESEARCH-GRAPH-EDGE-1\0" +
                                 canonicalize_to_bytes([experiment.experiment_id, source.source_id, "USES_INPUT"])
                             ).hexdigest()
                             self.append_edge(edge_id, experiment.experiment_id, source.source_id,
@@ -335,19 +335,19 @@ class GraphMemory:
                 self.append_node(result.result_id, "research_result", result_content)
                 for claim_id in result.claim_ids:
                     edge_id = hashlib.sha256(
-                        b"RESEARCH-GRAPH-EDGE-1\\0" +
+                        b"RESEARCH-GRAPH-EDGE-1\0" +
                         canonicalize_to_bytes([result.result_id, claim_id, "CONTAINS_CLAIM"])
                     ).hexdigest()
                     self.append_edge(edge_id, result.result_id, claim_id, "CONTAINS_CLAIM")
                 for source_id in result.source_ids:
                     edge_id = hashlib.sha256(
-                        b"RESEARCH-GRAPH-EDGE-1\\0" +
+                        b"RESEARCH-GRAPH-EDGE-1\0" +
                         canonicalize_to_bytes([result.result_id, source_id, "USES_SOURCE"])
                     ).hexdigest()
                     self.append_edge(edge_id, result.result_id, source_id, "USES_SOURCE")
                 for experiment in experiments:
                     edge_id = hashlib.sha256(
-                        b"RESEARCH-GRAPH-EDGE-1\\0" +
+                        b"RESEARCH-GRAPH-EDGE-1\0" +
                         canonicalize_to_bytes([result.result_id, experiment.experiment_id, "INCLUDES_EXPERIMENT"])
                     ).hexdigest()
                     self.append_edge(edge_id, result.result_id, experiment.experiment_id,
