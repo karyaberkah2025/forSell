@@ -33,7 +33,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "computer_science", "Computer science",
-        ("computer science", "software", "algorithm", "complexity", "compiler", "programming", "distributed", "database", "cryptography", "machine learning", "neural network", "agent", "formal verification", "security", "protocol"),
+        ("computer science", "ilmu komputer", "komputer", "software", "algorithm", "complexity", "compiler", "programming", "distributed", "database", "cryptography", "machine learning", "neural network", "agent", "formal verification", "security", "protocol"),
         (
             "State the computational model, input-size assumptions, invariants, and threat model.",
             "Compare against explicit baselines and prior algorithms; include asymptotic and measured complexity separately.",
@@ -44,7 +44,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "pharmacy", "Pharmacy and pharmaceutical sciences",
-        ("pharmacy", "pharmaceutical", "drug", "medicine", "medicinal", "pharmacology", "pharmacokinetic", "pharmacodynamic", "dose", "formulation", "bioavailability", "toxicity", "adverse event", "drug interaction", "herbal", "honey", "black seed", "nigella"),
+        ("pharmacy", "farmasi", "obat", "pharmaceutical", "drug", "medicine", "medicinal", "pharmacology", "pharmacokinetic", "pharmacodynamic", "dose", "formulation", "bioavailability", "toxicity", "adverse event", "drug interaction", "herbal", "honey", "black seed", "nigella"),
         (
             "Separate identity, purity, formulation, route, dose, exposure, pharmacokinetics, pharmacodynamics, efficacy, toxicity, and clinical outcomes.",
             "Never infer clinical efficacy from in-vitro, animal, docking, mechanistic, traditional-use, or computational evidence alone.",
@@ -56,7 +56,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "physics", "Physics",
-        ("physics", "quantum", "relativity", "mechanics", "thermodynamic", "electromagnetic", "electromagnetism", "optics", "fluid", "plasma", "particle", "cosmology", "astrophysics", "gravity", "wave", "energy", "momentum"),
+        ("physics", "fisika", "quantum", "relativity", "mechanics", "thermodynamic", "electromagnetic", "electromagnetism", "optics", "fluid", "plasma", "particle", "cosmology", "astrophysics", "gravity", "wave", "energy", "momentum"),
         (
             "Declare the physical system, reference frame, boundary and initial conditions, and regime of validity.",
             "Check dimensional homogeneity, conservation laws, symmetries and limiting cases before interpreting numerical output.",
@@ -68,7 +68,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "biology", "Biology and life sciences",
-        ("biology", "biological", "organism", "microorganism", "microbe", "bacteria", "virus", "gene", "genome", "protein", "enzyme", "cell", "organ", "tissue", "ecology", "evolution", "dna", "rna"),
+        ("biology", "biologi", "biological", "organism", "microorganism", "microbe", "bacteria", "virus", "gene", "genome", "protein", "enzyme", "cell", "organ", "tissue", "ecology", "evolution", "dna", "rna"),
         (
             "Specify organism, strain, tissue/cell type, biological context, sample size and experimental unit.",
             "Distinguish sequence association, expression, biochemical activity, mechanism, phenotype and organism-level effect.",
@@ -79,7 +79,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "chemistry", "Chemistry",
-        ("chemistry", "chemical", "molecule", "reaction", "compound", "catalyst", "stoichiometry", "synthesis", "solvent", "spectroscopy", "electrochemistry", "material", "materials science"),
+        ("chemistry", "kimia", "chemical", "molecule", "reaction", "compound", "catalyst", "stoichiometry", "synthesis", "solvent", "spectroscopy", "electrochemistry", "material", "materials science"),
         (
             "Balance reactions and verify atom, charge and mass conservation.",
             "Declare temperature, pressure, solvent, concentration, catalyst, purity and reaction conditions.",
@@ -90,7 +90,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "mathematics", "Mathematics",
-        ("math", "mathematics", "theorem", "proof", "conjecture", "algebra", "calculus", "number theory", "topology", "geometry", "fibonacci", "prime", "equation"),
+        ("math", "matematika", "mathematics", "theorem", "proof", "conjecture", "algebra", "calculus", "number theory", "topology", "geometry", "fibonacci", "prime", "equation"),
         (
             "Distinguish conjecture, numerical evidence, proof sketch, formal proof and machine-checked proof.",
             "State definitions, assumptions, quantifiers and domains precisely.",
@@ -101,7 +101,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "environment", "Environmental and Earth sciences",
-        ("environment", "water", "climate", "ecosystem", "soil", "ocean", "river", "pollution", "hydrology", "weather", "geology", "biodiversity"),
+        ("environment", "lingkungan", "air", "water", "climate", "ecosystem", "soil", "ocean", "river", "pollution", "hydrology", "weather", "geology", "biodiversity"),
         (
             "Record location, spatial/temporal resolution, sampling design, detection limits and environmental covariates.",
             "Separate correlation, causal attribution, model projection and direct observation.",
@@ -111,7 +111,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "astronomy", "Astronomy and space science",
-        ("astronomy", "astronomical", "planet", "exoplanet", "star", "galaxy", "cosmos", "telescope", "orbit", "lunar", "moon", "solar", "astrophysics"),
+        ("astronomy", "astronomi", "astronomical", "planet", "exoplanet", "star", "galaxy", "cosmos", "telescope", "orbit", "lunar", "moon", "solar", "astrophysics"),
         (
             "Use source catalogue identifiers, coordinate frames, epochs, units and uncertainty.",
             "Separate detections, candidates, confirmed objects and model-derived parameters.",
