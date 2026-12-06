@@ -653,3 +653,18 @@ class ResearchIntelligenceCore:
                         raise InvalidOperation
                 except (InvalidOperation, ValueError) as exc:
                     raise ValueError("experiment outcome value must be a finite decimal") from exc
+                has_error = "standard_error" in item.outcome
+                has_n = "sample_size" in item.outcome
+                if has_error != has_n:
+                    raise ValueError("standard_error and sample_size must be provided together")
+                if has_error:
+                    if type(item.outcome["sample_size"]) is not int or item.outcome["sample_size"] < 2:
+                        raise ValueError("experiment sample_size must be an integer >= 2")
+                    if type(item.outcome["standard_error"]) not in (int, str):
+                        raise ValueError("standard_error must be an integer or decimal string")
+                    try:
+                        standard_error = Decimal(str(item.outcome["standard_error"]))
+                        if not standard_error.is_finite() or standard_error <= 0:
+                            raise InvalidOperation
+                    except (InvalidOperation, ValueError) as exc:
+                        raise ValueError("standard_error must be a positive finite decimal") from exc
