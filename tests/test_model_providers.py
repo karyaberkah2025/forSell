@@ -73,7 +73,10 @@ class OpenAIResponsesProviderTests(unittest.TestCase):
         )
         provider = StructuredModelHypothesisProvider(client)
         result = provider.propose_hypotheses(
-            type("Request", (), {"question": "Test question", "scope": "Finite vector"})(),
+            type("Request", (), {
+                "question": "Compare a pharmacy drug hypothesis with a physics model",
+                "scope": "Pharmacology and theoretical physics",
+            })(),
             (),
         )
         self.assertEqual(len(result), 1)
@@ -85,6 +88,12 @@ class OpenAIResponsesProviderTests(unittest.TestCase):
         self.assertEqual(body["text"]["format"]["type"], "json_schema")
         self.assertTrue(body["text"]["format"]["strict"])
         self.assertFalse(body["store"])
+        self.assertEqual(
+            {item["domain_id"] for item in json.loads(body["input"])["domain_context"]["domains"]},
+            {"pharmacy", "physics"},
+        )
+        self.assertIn("Pharmacy and pharmaceutical sciences standards", body["instructions"])
+        self.assertIn("Physics standards", body["instructions"])
         self.assertEqual(request.get_header("Authorization"), "Bearer unit-test-key")
 
     def test_openai_refusal_and_incomplete_responses_are_not_accepted(self):
