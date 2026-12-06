@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
         independent_verification_passed = (
             result.program is not None and not independent_failures
         )
-        verified = result.verified and independent_verification_passed
+        verified = result.held_out_passed and independent_verification_passed
         output = {
             "schema": "FRONTIER-PBE-RESULT-1",
             "verified": verified,
