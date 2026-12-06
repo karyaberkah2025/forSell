@@ -532,6 +532,7 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(replica["scientific_replication_conclusion"], "not_determined")
 
     def test_experiment_replication_rejects_shared_inputs_and_protocol_mismatch(self):
+        self.memory.append_node("claim-exp", "claim", {"statement": "Test claim."})
         self.memory.append_node("replication-shared-source", "source", {
             "uri": "https://example.org/shared", "content_digest": "a" * 64,
             "content_artifact_id": "d" * 64, "text_digest": "3" * 64,
@@ -628,6 +629,7 @@ class GraphMemoryTests(unittest.TestCase):
 
 
     def test_replication_uses_reported_standard_errors_without_claiming_equivalence(self):
+        self.memory.append_node("claim-stat", "claim", {"statement": "Statistical test claim."})
         self.memory.append_node("stat-source-base", "source", {
             "uri": "https://example.org/stat-base", "content_digest": "a" * 64,
             "content_artifact_id": "b" * 64, "text_digest": "4" * 64,
