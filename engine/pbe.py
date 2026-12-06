@@ -102,6 +102,11 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
         return _get_field(record, expr.value)
     if op == "const":
         return expr.value
+    if op == "if":
+        condition = evaluate(expr.args[0], record)
+        if type(condition) is not bool:
+            raise TypeError("if condition must be boolean")
+        return evaluate(expr.args[1] if condition else expr.args[2], record)
     values = [evaluate(arg, record) for arg in expr.args]
 
     if op == "add":
@@ -138,10 +143,6 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
         if type(values[0]) is not bool:
             raise TypeError("not requires a boolean")
         return not values[0]
-    if op == "if":
-        if type(values[0]) is not bool:
-            raise TypeError("if condition must be boolean")
-        return values[1] if values[0] else values[2]
     if op == "concat":
         if type(values[0]) is not str or type(values[1]) is not str:
             raise TypeError("concat requires strings")
