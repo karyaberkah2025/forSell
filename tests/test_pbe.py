@@ -25,6 +25,18 @@ class ProgramByExampleTests(unittest.TestCase):
         self.assertIn(render(result.program).split("(")[0], {"add", "mul"})
         self.assertEqual(verify_program(result.program, held_out), ())
 
+    def test_derives_numeric_constants_from_training_input_output_relations(self):
+        training = (
+            Example({"quantity": 2}, 14),
+            Example({"quantity": 3}, 21),
+            Example({"quantity": 5}, 35),
+        )
+        held_out = (Example({"quantity": 7}, 49),)
+        result = synthesize(training, held_out, SynthesisConfig(max_cost=3))
+        self.assertTrue(result.verified, result.reason)
+        self.assertEqual(evaluate(result.program, {"quantity": 11}), 77)
+        self.assertIn("7", render(result.program))
+
     def test_rejects_training_fit_that_fails_held_out_counterexample(self):
         train = (
             Example({"x": 1}, 2),
