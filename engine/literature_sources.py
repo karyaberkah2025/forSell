@@ -520,6 +520,97 @@ def search_clinical_trials(
     )
 
 
+def search_openalex(query: str, *, max_results: int = 12,
+                    timeout_seconds: int = 20, opener=None) -> LiteratureSearchResult:
+    """Search OpenAlex scholarly works and reconstruct available inverted-index abstracts."""
+    normalized = _validate_query(query)
+    if type(max_results) is not int or not 1 <= max_results <= 100:
+        raise ValueError("max_results must be in [1, 100]")
+    parameters = urlencode({
+        "search": normalized,
+        "per-page": max_results,
+        "select": (
+            "id,doi,title,publication_year,type,authorships,primary_location,"
+            "open_access,cited_by_count,abstract_inverted_index"
+        ),
+    })
+    payload = json.loads(_http_get(
+        "https://api.openalex.org/works?" + parameters,
+        timeout_seconds=timeout_seconds,
+        user_agent="forSell-ResearchCore/0.1",
+        opener=opener,
+    ).decode("utf-8"))
+    if type(payload) is not dict or type(payload.get("results")) is not list:
+        raise LiteratureSourceError("OpenAlex returned an invalid works response")
+    records = []
+    for raw in payload["results"]:
+        if type(raw) is not dict:
+            continue
+        work_id = raw.get("id")
+        title = raw.get("title")
+        if type(work_id) is not str or not work_id.startswith("https://openalex.org/"):
+            continue
+        if type(title) is not str or not title.strip():
+            continue
+        inverted = raw.get("abstract_inverted_index")
+        abstract = None
+        if type(inverted) is dict:
+            positions = {}
+            for token, indexes in inverted.items():
+                if type(token) is not str or type(indexes) is not list:
+                    continue
+                for position in indexes:
+                    if type(position) is int and 0 <= position <= 100_000:
+                        positions[position] = token
+            if positions:
+                abstract = " ".join(positions[index] for index in sorted(positions))
+        authorships = raw.get("authorships", [])
+        authors = tuple(
+            item.get("author", {}).get("display_name")
+            for item in authorships[:100]
+            if type(item) is dict
+            and type(item.get("author")) is dict
+            and type(item["author"].get("display_name")) is str
+        ) if type(authorships) is list else ()
+        doi = raw.get("doi")
+        if type(doi) is not str:
+            doi = None
+        year = raw.get("publication_year")
+        published = str(year) if type(year) is int and 1000 <= year <= 9999 else None
+        records.append(LiteratureRecord(
+            provider="OpenAlex",
+            record_id=work_id.rsplit("/", 1)[-1],
+            title=title.strip(),
+            abstract=abstract,
+            authors=authors,
+            journal=None,
+            published_at=published,
+            doi=doi,
+            uri=work_id,
+            source_type="scholarly_work_metadata",
+            peer_reviewed=None,
+            source_metadata={
+                "openalex_id": work_id,
+                "work_type": raw.get("type"),
+                "cited_by_count": raw.get("cited_by_count"),
+                "open_access": raw.get("open_access"),
+                "primary_location": raw.get("primary_location"),
+                "peer_review_status": "not_inferred",
+            },
+        ))
+    meta = payload.get("meta", {})
+    total_hits = meta.get("count", len(records)) if type(meta) is dict else len(records)
+    if type(total_hits) is not int or total_hits < 0:
+        total_hits = len(records)
+    return LiteratureSearchResult(
+        provider="OpenAlex",
+        query=normalized,
+        total_hits=total_hits,
+        records=tuple(records),
+        captured_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class LiteratureAcquisitionReport:
     query: str
@@ -585,6 +676,12 @@ class LiteratureKnowledgeAcquirer:
         errors: list[dict[str, str]] = []
 
         searches = [
+            (
+                "OpenAlex",
+                search_openalex,
+                {"max_results": self.max_results_per_provider,
+                 "timeout_seconds": self.timeout_seconds},
+            ),
             (
                 "Europe PMC",
                 self._europe_pmc_search,
