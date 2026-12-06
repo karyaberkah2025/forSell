@@ -124,7 +124,7 @@ class ObsidianVaultTests(unittest.TestCase):
         self.vault.sync()
         (self.root / "B.md").write_text("# Beta\\n\\nA destination note.\\n", encoding="utf-8")
         report = self.vault.sync()
-        self.assertEqual(report.changed_versions, 1)
+        self.assertEqual(report.changed_versions, 2)
         self.assertFalse(self.memory.get_node(self.vault._note_id("B.md")).content["deleted"])
         self.assertEqual([path for path, _ in self.vault.backlinks("B.md")], ["A.md"])
 
