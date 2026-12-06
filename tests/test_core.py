@@ -91,8 +91,9 @@ class ResearchCoreTests(unittest.TestCase):
                 locator="line 1", rationale="No such source.",
             ),)),),
         )
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "references no supplied source"):
             self.core.run(self.request, StaticProvider(draft))
+        self.assertEqual(os.listdir(self.temp.name), [])
 
     def test_provider_failure_is_attributed_to_acquisition_stage(self):
         class BrokenProvider:
@@ -124,19 +125,6 @@ class ResearchCoreTests(unittest.TestCase):
             ),),
         )
         with self.assertRaisesRegex(ValueError, "exceeds"):
-            self.core.run(self.request, StaticProvider(draft))
-        self.assertEqual(os.listdir(self.temp.name), [])
-
-    def test_invalid_source_reference_is_rejected_before_artifact_write(self):
-        draft = ResearchDraft(
-            title="Invalid", summary="Bad source index.",
-            sources=sample_draft().sources,
-            claims=(ClaimDraft(statement="Claim.", evidence=(EvidenceDraft(
-                source_index=7, relation=EvidenceRelation.SUPPORTS,
-                locator="line 1", rationale="No such source.",
-            ),)),),
-        )
-        with self.assertRaisesRegex(ValueError, "references no supplied source"):
             self.core.run(self.request, StaticProvider(draft))
         self.assertEqual(os.listdir(self.temp.name), [])
 
