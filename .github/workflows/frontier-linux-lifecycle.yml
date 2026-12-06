@@ -44,18 +44,30 @@ jobs:
             --property=TasksMax=infinity \
             --property=KillMode=control-group \
             --uid="$runner_uid" --gid="$runner_gid" \
-            /bin/bash -c 'set -eu; mkdir init; printf "%s\n" "$" > init/cgroup.procs; printf "+cpu +memory +pids\n" > cgroup.subtree_control; exec sleep infinity'
+            /bin/bash -c 'set -eux; mkdir init; printf "%s\n" "$" > init/cgroup.procs; printf "+cpu +memory +pids\n" > cgroup.subtree_control; exec sleep infinity'
           for attempt in $(seq 1 20); do
-            relative="$(systemctl show --property=ControlGroup --value "$unit")"
-            if [ -n "$relative" ] && [ -d "/sys/fs/cgroup$relative" ]; then break; fi
+            state="$(systemctl is-active "$unit" 2>/dev/null || true)"
+            relative="$(systemctl show --property=ControlGroup --value "$unit" 2>/dev/null || true)"
+            if [ "$state" = active ] && [ -n "$relative" ] && [ -d "/sys/fs/cgroup$relative" ]; then break; fi
             sleep 0.25
           done
-          test -n "$relative"
+          if [ "$state" != active ]; then
+            sudo systemctl status "$unit" --no-pager || true
+            sudo journalctl -u "$unit" --no-pager -n 80 || true
+            exit 1
+          fi
           parent="/sys/fs/cgroup$relative"
-          test -d "$parent"
+          stat -c '%U:%G %a %n' "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
+          printf 'CONTROLLERS_AVAILABLE='; cat "$parent/cgroup.controllers"
+          printf 'CONTROLLERS_ENABLED='; cat "$parent/cgroup.subtree_control"
+          printf 'PARENT_PROCESSES='; cat "$parent/cgroup.procs"
           test ! -s "$parent/cgroup.procs"
           for controller in cpu memory pids; do
-            grep -qw "$controller" "$parent/cgroup.subtree_control"
+            grep -qw "$controller" "$parent/cgroup.subtree_control" || {
+              sudo journalctl -u "$unit" --no-pager -n 80 || true
+              echo "required controller was not enabled: $controller" >&2
+              exit 1
+            }
           done
           printf 'FRONTIER_CGROUP_PARENT=%s\n' "$parent" >> "$GITHUB_ENV"
           printf 'DELEGATED_CGROUP_PARENT=%s\n' "$parent"
