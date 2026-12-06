@@ -556,7 +556,7 @@ class GraphMemory:
                     node_id = item["node_id"]
                     version = item["version"]
                     edge_id = hashlib.sha256(
-                        b"RESEARCH-GRAPH-EDGE-1\\0" +
+                        b"RESEARCH-GRAPH-EDGE-1\0" +
                         canonicalize_to_bytes([
                             result.result_id, node_id, version, "USES_PRIOR_KNOWLEDGE"
                         ])
