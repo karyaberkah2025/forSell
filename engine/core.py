@@ -43,6 +43,7 @@ class ResearchRequest:
     scope: str
     author: str
     created_at: str
+    knowledge_context: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +180,52 @@ class ResearchIntelligenceCore:
                 getattr(obsidian_vault, "memory", None) is not graph_memory):
             raise ValueError("GraphMemory and ObsidianVault must share the same memory instance")
 
+    def retrieve_knowledge(self, query: str, limit: int = 10,
+                          max_depth: int = 1) -> tuple[Any, ...]:
+        """Retrieve persisted knowledge and provenance neighbors for a Research Core task."""
+        memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
+        if memory is None:
+            raise RuntimeError("Research Core has no persistent GraphMemory configured")
+        return memory.retrieve_context(query, limit=limit, max_depth=max_depth)
+
+    @staticmethod
+    def _knowledge_context_record(node: Any) -> dict[str, Any]:
+        """Create a bounded, version-pinned excerpt for the research provider."""
+        allowed = (
+            "title", "statement", "summary", "body", "text", "path", "uri",
+            "content_artifact_id", "digest", "tags", "verification_scope",
+            "reason", "rendered_program",
+        )
+        excerpt: dict[str, Any] = {}
+        truncated = False
+        for key in allowed:
+            if key not in node.content:
+                continue
+            value = node.content[key]
+            if type(value) is str:
+                encoded = value.encode("utf-8")
+                if len(encoded) > 6000:
+                    value = encoded[:6000].decode("utf-8", errors="ignore")
+                    truncated = True
+                excerpt[key] = value
+            elif type(value) in (int, bool) or value is None:
+                excerpt[key] = value
+            elif type(value) is list:
+                excerpt[key] = [
+                    (item.encode("utf-8")[:512].decode("utf-8", errors="ignore")
+                     if type(item) is str else item)
+                    for item in value[:32]
+                    if type(item) in (str, int, bool) or item is None
+                ]
+                truncated = truncated or len(value) > 32
+        return {
+            "node_id": node.node_id,
+            "node_type": node.node_type,
+            "version": node.version,
+            "content": excerpt,
+            "truncated": truncated,
+        }
+
     def synthesize_program(
         self,
         name: str,
@@ -285,6 +332,19 @@ class ResearchIntelligenceCore:
     def run(self, request: ResearchRequest, provider: ResearchProvider) -> ResearchExecution:
         events = [StageEvent(ResearchStage.ACCEPTED, "request accepted")]
         self._validate_request(request)
+        memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
+        if memory is not None and not request.knowledge_context and re.search(
+                r"[^\\W_]", request.question, flags=re.UNICODE):
+            try:
+                prior_nodes = memory.retrieve_context(request.question, limit=6, max_depth=1)
+            except ValueError:
+                prior_nodes = ()
+            request = replace(
+                request,
+                knowledge_context=tuple(
+                    self._knowledge_context_record(node) for node in prior_nodes
+                ),
+            )
 
         try:
             draft = provider.research(request)
@@ -403,7 +463,8 @@ class ResearchIntelligenceCore:
         if self._graph_memory is not None:
             try:
                 self._graph_memory.persist_research_bundle(
-                    graph, result, tuple(experiments), verification.to_dict()
+                    graph, result, tuple(experiments), verification.to_dict(),
+                    request.knowledge_context,
                 )
             except Exception as exc:
                 raise ResearchExecutionError(
@@ -447,6 +508,9 @@ class ResearchIntelligenceCore:
             value = getattr(request, name)
             if type(value) is not str or not value.strip():
                 raise ValueError(f"request.{name} must be a non-empty string")
+        if (type(request.knowledge_context) is not tuple or
+                any(type(item) is not dict for item in request.knowledge_context)):
+            raise ValueError("request.knowledge_context must be a tuple of dictionaries")
 
     @staticmethod
     def _validate_draft(draft: ResearchDraft) -> None:
