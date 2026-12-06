@@ -53,6 +53,7 @@ class HypothesisDraft:
     rationale: str
     predictions: tuple[str, ...]
     falsification_conditions: tuple[str, ...]
+    source_ids: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("title", "statement", "rationale"):
@@ -66,6 +67,12 @@ class HypothesisDraft:
                     or any(type(item) is not str or not item.strip() or len(item) > 4_096
                            for item in values)):
                 raise ValueError(f"hypothesis {name} must contain 1 to 32 non-empty strings")
+        if (type(self.source_ids) is not tuple or len(self.source_ids) > 64
+                or any(type(item) is not str or len(item) != 64
+                       or any(char not in "0123456789abcdef" for char in item)
+                       for item in self.source_ids)
+                or len(set(self.source_ids)) != len(self.source_ids)):
+            raise ValueError("hypothesis source_ids must be unique SHA-256 identifiers")
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +263,7 @@ def _hypothesis_record(draft: HypothesisDraft) -> dict[str, Any]:
         "rationale": draft.rationale,
         "predictions": list(draft.predictions),
         "falsification_conditions": list(draft.falsification_conditions),
+        "source_ids": list(draft.source_ids),
     }
 
 
@@ -335,6 +343,7 @@ class HypothesisResearchEngine:
                 "evidence_level": "computational",
             })
 
+        self._validate_hypothesis_sources(current_drafts)
         hypotheses: dict[str, dict[str, Any]] = {}
         for draft in current_drafts:
             record = _hypothesis_record(draft)
@@ -352,6 +361,11 @@ class HypothesisResearchEngine:
                     memory, run_id, "RESEARCHES_HYPOTHESIS",
                     "research-run:" + run_id, hypothesis_id,
                 )
+                for source_id in draft.source_ids:
+                    self._append_edge(
+                        memory, run_id, "CITES_SOURCE_RECORD",
+                        hypothesis_id, source_id,
+                    )
         observations: list[dict[str, Any]] = []
         final_assessments: tuple[HypothesisAssessment, ...] = ()
         final_critiques: tuple[HypothesisCritique, ...] = ()
@@ -578,6 +592,8 @@ class HypothesisResearchEngine:
             if not new_items:
                 termination_reason = "no_new_falsifiable_hypotheses"
                 break
+            if new_items:
+                self._validate_hypothesis_sources(tuple(item[1] for item in new_items))
             for hypothesis_id, draft in new_items:
                 record = _hypothesis_record(draft)
                 hypotheses[hypothesis_id] = record
@@ -591,6 +607,11 @@ class HypothesisResearchEngine:
                         memory, run_id, "REVISES_HYPOTHESIS",
                         "research-run:" + run_id, hypothesis_id,
                     )
+                    for source_id in draft.source_ids:
+                        self._append_edge(
+                            memory, run_id, "CITES_SOURCE_RECORD",
+                            hypothesis_id, source_id,
+                        )
 
         summary = {
             "schema": "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1",
@@ -642,6 +663,27 @@ class HypothesisResearchEngine:
             critiques=final_critiques,
             termination_reason=termination_reason,
         )
+
+    def _validate_hypothesis_sources(
+        self, hypotheses: tuple[HypothesisDraft, ...]
+    ) -> None:
+        """Require every cited source to resolve to a durable provenance node."""
+        memory = self._core.graph_memory
+        for hypothesis in hypotheses:
+            for source_id in hypothesis.source_ids:
+                try:
+                    source = memory.get_node(source_id)
+                except KeyError as exc:
+                    raise HypothesisResearchError(
+                        "hypothesis cites an unknown Graph Memory source: " + source_id
+                    ) from exc
+                if source.node_type not in {
+                    "literature_source", "source", "source_snapshot",
+                }:
+                    raise HypothesisResearchError(
+                        "hypothesis citation must target a source record, not "
+                        + source.node_type
+                    )
 
     @staticmethod
     def _validate_hypotheses(value: Any) -> tuple[HypothesisDraft, ...]:
