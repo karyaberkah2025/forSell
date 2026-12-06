@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from unittest import mock
 
 from engine.artifact_store import ContentAddressedArtifactStore
 from engine.core import (
@@ -72,6 +73,33 @@ class ResearchCoreTests(unittest.TestCase):
         node = reopened._graph_memory.get_node("persistent-workspace-knowledge")
         self.assertEqual(node.content["statement"], "persisted")
         self.assertTrue(reopened._graph_memory.verify_event_chain() == ())
+
+    def test_open_workspace_persists_graph_and_artifacts_across_full_reopen(self):
+        workspace = Path(self.temp.name) / "durable-workspace"
+        first = ResearchIntelligenceCore.open_workspace(workspace)
+        self.assertEqual(
+            Path(first.workspace_path),
+            workspace.resolve(),
+        )
+        first.graph_memory.append_node(
+            "hadith-knowledge-1",
+            "hadith_source",
+            {"title": "Sahih al-Bukhari 5688", "status": "source_record"},
+        )
+        first.close()
+        self.assertTrue((workspace / "graph-memory.sqlite3").is_file())
+        self.assertTrue((workspace / "artifacts").is_dir())
+
+        second = ResearchIntelligenceCore.open_workspace(workspace)
+        node = second.graph_memory.get_node("hadith-knowledge-1")
+        self.assertEqual(node.content["title"], "Sahih al-Bukhari 5688")
+        self.assertEqual(second.graph_memory.verify_event_chain(), ())
+        second.close()
+
+    def test_environment_factory_requires_explicit_durable_workspace(self):
+        with mock.patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(ValueError):
+                ResearchIntelligenceCore.from_environment()
 
     def test_end_to_end_publishes_verified_bundle(self):
         provider = StaticProvider(sample_draft())
