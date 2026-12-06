@@ -186,7 +186,15 @@ class GraphMemory:
             backup_db.close()
             backup_db = None
             os.chmod(temporary_path, 0o600)
+            with temporary_path.open("rb") as backup_file:
+                os.fsync(backup_file.fileno())
             os.replace(temporary_path, target_path)
+            if os.name == "posix":
+                directory_fd = os.open(target_path.parent, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
             return str(target_path)
         except Exception:
             if backup_db is not None:
