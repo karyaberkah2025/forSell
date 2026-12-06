@@ -84,6 +84,9 @@ class ExperimentDraft:
     environment: str
     started_at: str
     completed_at: str | None = None
+    claim_indices: tuple[int, ...] = ()
+    replication_of: str | None = None
+    outcome: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -469,6 +472,24 @@ class ResearchIntelligenceCore:
                     ResearchStage.RESULT_ASSEMBLED,
                     f"experiment {experiment_index} references a missing source index",
                 )
+            if item.replication_of is not None:
+                if memory is None:
+                    raise ResearchExecutionError(
+                        ResearchStage.RESULT_ASSEMBLED,
+                        "replication_of requires persistent GraphMemory",
+                    )
+                try:
+                    original_experiment = memory.get_node(item.replication_of)
+                except KeyError as exc:
+                    raise ResearchExecutionError(
+                        ResearchStage.RESULT_ASSEMBLED,
+                        "replication_of references an unknown experiment",
+                    ) from exc
+                if original_experiment.node_type != "experiment":
+                    raise ResearchExecutionError(
+                        ResearchStage.RESULT_ASSEMBLED,
+                        "replication_of must reference an experiment node",
+                    )
             experiments.append(Experiment.create(
                 name=item.name,
                 protocol=item.protocol,
@@ -477,6 +498,9 @@ class ResearchIntelligenceCore:
                 environment=item.environment,
                 started_at=item.started_at,
                 completed_at=item.completed_at,
+                claim_ids=tuple(claim_records[index].claim_id for index in item.claim_indices),
+                replication_of=item.replication_of,
+                outcome=item.outcome,
             ))
 
         result = ResearchResult.create(
@@ -604,3 +628,16 @@ class ResearchIntelligenceCore:
         for item in draft.experiments:
             if any(type(index) is not int or index < 0 for index in item.source_indices):
                 raise ValueError("experiment source indices must be non-negative integers")
+            if type(item.claim_indices) is not tuple or any(
+                    type(index) is not int or index < 0 or index >= len(draft.claims)
+                    for index in item.claim_indices):
+                raise ValueError("experiment claim_indices must reference existing claims")
+            if item.replication_of is not None and (
+                    type(item.replication_of) is not str
+                    or re.fullmatch(r"[0-9a-f]{64}", item.replication_of) is None):
+                raise ValueError("replication_of must be a SHA-256 experiment ID")
+            if item.outcome is not None and type(item.outcome) is not dict:
+                raise ValueError("experiment outcome must be a dictionary or None")
+            if item.outcome is not None and not all(
+                    key in item.outcome for key in ("metric", "value", "unit")):
+                raise ValueError("experiment outcome requires metric, value, and unit")
