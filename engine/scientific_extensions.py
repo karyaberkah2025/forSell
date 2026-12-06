@@ -46,6 +46,13 @@ def _object(payload: Any, required: set[str], optional: set[str] = frozenset()) 
     return payload
 
 
+def _bounded_fraction(value: Fraction, label: str) -> Fraction:
+    if (value.numerator.bit_length() > _MAX_RATIONAL_BITS
+            or value.denominator.bit_length() > _MAX_RATIONAL_BITS):
+        raise ScientificMethodError(label + " exceeds the 13000-bit numerator/denominator budget")
+    return value
+
+
 def _fraction(value: Any, label: str) -> Fraction:
     if type(value) is bool or type(value) not in (str, int):
         raise ScientificMethodError(label + " must be an integer or exact rational string")
@@ -53,9 +60,7 @@ def _fraction(value: Any, label: str) -> Fraction:
         result = Fraction(value)
     except (ValueError, ZeroDivisionError, OverflowError) as exc:
         raise ScientificMethodError(label + " must be a valid rational") from exc
-    if result.numerator.bit_length() > _MAX_RATIONAL_BITS or result.denominator.bit_length() > _MAX_RATIONAL_BITS:
-        raise ScientificMethodError(label + " exceeds the 13000-bit numerator/denominator budget")
-    return result
+    return _bounded_fraction(result, label)
 
 
 def _fraction_matrix(raw: Any) -> list[list[Fraction]]:
@@ -94,16 +99,26 @@ def rational_inverse(payload: Any) -> dict[str, Any]:
         if pivot != column:
             augmented[column], augmented[pivot] = augmented[pivot], augmented[column]
         pivot_value = augmented[column][column]
-        augmented[column] = [value / pivot_value for value in augmented[column]]
+        augmented[column] = [
+            _bounded_fraction(value / pivot_value, "inverse pivot normalization")
+            for value in augmented[column]
+        ]
         for row in range(n):
             if row == column:
                 continue
-            factor = augmented[row][column]
+            factor = _bounded_fraction(
+                augmented[row][column], "inverse elimination factor",
+            )
             if factor:
-                augmented[row] = [
-                    left - factor * right
-                    for left, right in zip(augmented[row], augmented[column])
-                ]
+                updated = []
+                for left, right in zip(augmented[row], augmented[column]):
+                    product = _bounded_fraction(
+                        factor * right, "inverse elimination product",
+                    )
+                    updated.append(_bounded_fraction(
+                        left - product, "inverse elimination",
+                    ))
+                augmented[row] = updated
         for row in augmented:
             for value in row:
                 if (value.numerator.bit_length() > _MAX_RATIONAL_BITS
@@ -112,7 +127,14 @@ def rational_inverse(payload: Any) -> dict[str, Any]:
     inverse = [row[n:] for row in augmented]
     for i in range(n):
         for j in range(n):
-            product = sum((matrix[i][k] * inverse[k][j] for k in range(n)), Fraction(0))
+            product = Fraction(0)
+            for k in range(n):
+                term = _bounded_fraction(
+                    matrix[i][k] * inverse[k][j], "inverse residual product",
+                )
+                product = _bounded_fraction(
+                    product + term, "inverse residual accumulation",
+                )
             if product != Fraction(int(i == j)):
                 raise ScientificMethodError("independent exact inverse residual check failed")
     return {
@@ -139,16 +161,24 @@ def rational_rank(payload: Any) -> dict[str, Any]:
         if pivot != pivot_row:
             work[pivot_row], work[pivot] = work[pivot], work[pivot_row]
         divisor = work[pivot_row][column]
-        work[pivot_row] = [value / divisor for value in work[pivot_row]]
+        work[pivot_row] = [
+            _bounded_fraction(value / divisor, "rank pivot normalization")
+            for value in work[pivot_row]
+        ]
         for row in range(rows):
             if row == pivot_row:
                 continue
-            factor = work[row][column]
+            factor = _bounded_fraction(work[row][column], "rank elimination factor")
             if factor:
-                work[row] = [
-                    left - factor * right
-                    for left, right in zip(work[row], work[pivot_row])
-                ]
+                updated = []
+                for left, right in zip(work[row], work[pivot_row]):
+                    product = _bounded_fraction(
+                        factor * right, "rank elimination product",
+                    )
+                    updated.append(_bounded_fraction(
+                        left - product, "rank elimination",
+                    ))
+                work[row] = updated
         pivot_columns.append(column)
         pivot_row += 1
         if any(
@@ -206,7 +236,10 @@ def polynomial_calculus(payload: Any, *, integrate: bool) -> dict[str, Any]:
         if (new_coefficient.numerator.bit_length() > _MAX_RATIONAL_BITS
                 or new_coefficient.denominator.bit_length() > _MAX_RATIONAL_BITS):
             raise ScientificMethodError("polynomial calculus exceeds the rational coefficient budget")
-        transformed[new_monomial] = transformed.get(new_monomial, Fraction(0)) + new_coefficient
+        transformed[new_monomial] = _bounded_fraction(
+            transformed.get(new_monomial, Fraction(0)) + new_coefficient,
+            "polynomial calculus coefficient accumulation",
+        )
     result_terms = _poly_terms(transformed)
     return {
         "method": (
