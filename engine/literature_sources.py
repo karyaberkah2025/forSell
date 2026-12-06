@@ -861,9 +861,9 @@ class LiteratureKnowledgeAcquirer:
                 "malik": "malik", "ahmad": "ahmad", "darimi": "darimi",
             }
             reference_pattern = _re.compile(
-                r"\\b(bukhari|muslim|abudawud|abu\\s+dawud|tirmidhi|at-tirmidhi|"
-                r"nasai|nasa'i|ibn\\s*majah|ibnmajah|malik|ahmad|darimi)"
-                r"\\s*(?:hadith|hadis|no\\.?|number)?\\s*[:#-]?\\s*([0-9]+[a-z]?)",
+                r"\b(bukhari|muslim|abudawud|abu\s+dawud|tirmidhi|at-tirmidhi|"
+                r"nasai|nasa'i|ibn\s*majah|ibnmajah|malik|ahmad|darimi)"
+                r"\s*(?:hadith|hadis|no\\.?|number)?\\s*[:#-]?\\s*([0-9]+[a-z]?)",
                 _re.IGNORECASE,
             )
             references = tuple(dict.fromkeys(
