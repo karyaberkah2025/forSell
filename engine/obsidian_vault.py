@@ -346,12 +346,16 @@ class ObsidianVault:
                     "tags": list(note.tags),
                 }
                 prior = known_paths.get(note.path)
+                old_version_id = (
+                    prior.content.get("current_version_node_id")
+                    if prior is not None and not prior.content.get("deleted") else None
+                )
                 if (prior is None or prior.content.get("deleted", False) or
                         prior.content.get("digest") != note.digest or
                         prior.content.get("resolution_digest") != resolution_digest):
                     changed += 1
                 self.memory.append_node(pointer_id, "obsidian_note", pointer_content)
-                self.memory.append_node(version_id, "obsidian_note_version", {
+                new_version = self.memory.append_node(version_id, "obsidian_note_version", {
                     "path": note.path, "title": note.title, "digest": note.digest,
                     "resolution_digest": resolution_digest,
                     "frontmatter": note.frontmatter, "frontmatter_raw": note.frontmatter_raw,
@@ -364,6 +368,28 @@ class ObsidianVault:
                     "resolved_links": resolution_payload,
                     "unresolved_links": unresolved_items,
                 })
+                if (isinstance(old_version_id, str) and old_version_id != version_id):
+                    try:
+                        old_version = self.memory.get_node(old_version_id)
+                    except KeyError:
+                        old_version = None
+                    if (old_version is not None and
+                            old_version.node_type == "obsidian_note_version" and
+                            not old_version.content.get("superseded")):
+                        self.memory.append_node(old_version_id, "obsidian_note_version", {
+                            "path": note.path,
+                            "title": old_version.content.get("title", ""),
+                            "digest": old_version.content.get("digest", ""),
+                            "superseded": True,
+                            "superseded_by": version_id,
+                        })
+                        edge_id = "obsidian-supersedes:" + _stable_id(
+                            "supersedes", version_id + "\0" + old_version_id
+                        )
+                        self.memory.append_edge(
+                            edge_id, version_id, old_version_id, "SUPERSEDES",
+                            {"path": note.path},
+                        )
             for note in notes:
                 pointer = self.memory.get_node(self._note_id(note.path))
                 source_version = pointer.content["current_version_node_id"]
@@ -383,6 +409,22 @@ class ObsidianVault:
                 unresolved_count += len(note.links) - len(self._resolved.get(note.path, ()))
             for path, prior in known_paths.items():
                 if path not in current_paths and not prior.content.get("deleted", False):
+                    old_version_id = prior.content.get("current_version_node_id")
+                    if isinstance(old_version_id, str):
+                        try:
+                            old_version = self.memory.get_node(old_version_id)
+                        except KeyError:
+                            old_version = None
+                        if (old_version is not None and
+                                old_version.node_type == "obsidian_note_version" and
+                                not old_version.content.get("superseded")):
+                            self.memory.append_node(old_version_id, "obsidian_note_version", {
+                                "path": path,
+                                "title": old_version.content.get("title", ""),
+                                "digest": old_version.content.get("digest", ""),
+                                "superseded": True,
+                                "deleted": True,
+                            })
                     self.memory.append_node(prior.node_id, "obsidian_note", {
                         **prior.content, "deleted": True, "current_version_node_id": None,
                     })
