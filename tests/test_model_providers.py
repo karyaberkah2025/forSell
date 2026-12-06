@@ -4,7 +4,6 @@ import json
 import os
 import unittest
 
-from engine.artifact_store import canonicalize_to_bytes
 from engine.hypothesis_engine import HypothesisDraft
 from engine.model_providers import (
     AnthropicMessagesClient,
