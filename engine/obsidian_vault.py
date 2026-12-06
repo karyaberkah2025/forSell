@@ -1,0 +1,456 @@
+"""Obsidian-compatible Markdown vault indexing backed by Research Core GraphMemory.
+
+Implements a practical subset of Obsidian's open formats: Markdown notes,
+frontmatter properties, wikilinks/embeds, tags, backlinks, and JSON Canvas 1.0.
+It does not depend on or copy Obsidian's closed-source application.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+from typing import Any, Iterable
+
+from engine.graph_memory import GraphEdge, GraphMemory
+
+
+MAX_NOTE_BYTES = 8 * 1024 * 1024
+_EXCLUDED_DIRS = {".obsidian", ".git", ".trash", "node_modules"}
+_WIKILINK_RE = re.compile(r"(!?)\[\[([^\]\n]+)\]\]")
+_TAG_RE = re.compile(r"(?<![\w])#([\w/-]*[A-Za-z_][\w/-]*)", re.UNICODE)
+_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(?:\s*(.*))?$")
+
+
+class VaultError(ValueError):
+    """Invalid vault content, path, or JSON Canvas data."""
+
+
+@dataclass(frozen=True, slots=True)
+class WikiLink:
+    target: str
+    subpath: str | None
+    alias: str | None
+    embed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ObsidianNote:
+    path: str
+    title: str
+    frontmatter: dict[str, Any]
+    frontmatter_raw: str
+    body: str
+    tags: tuple[str, ...]
+    links: tuple[WikiLink, ...]
+    digest: str
+
+
+@dataclass(frozen=True, slots=True)
+class VaultSyncReport:
+    scanned: int
+    changed_versions: int
+    resolved_links: int
+    unresolved_links: int
+    deleted_notes: int
+
+
+def _stable_id(namespace: str, value: str) -> str:
+    return hashlib.sha256((namespace + "\0" + value).encode("utf-8")).hexdigest()
+
+
+def _without_code(text: str) -> str:
+    """Mask fenced and inline code while preserving newlines and offsets."""
+    lines = text.splitlines(keepends=True)
+    masked: list[str] = []
+    fence_char: str | None = None
+    fence_size = 0
+    for line in lines:
+        match = re.match(r"^\s{0,3}(`{3,}|~{3,})", line)
+        if fence_char is None and match:
+            fence_char = match.group(1)[0]
+            fence_size = len(match.group(1))
+            masked.append("\n" if line.endswith("\n") else "")
+            continue
+        if fence_char is not None:
+            closing = re.match(r"^\s{0,3}(" + re.escape(fence_char) + r"{"+str(fence_size)+r",})\s*$", line.rstrip("\r\n"))
+            masked.append("\n" if line.endswith("\n") else "")
+            if closing:
+                fence_char = None
+                fence_size = 0
+            continue
+        # Inline code spans; leave line breaks untouched.
+        without_inline = re.sub(r"(`+).*?\1", lambda m: " " * len(m.group(0)), line)
+        masked.append(without_inline)
+    return "".join(masked)
+
+
+def _split_frontmatter(text: str) -> tuple[str, str]:
+    if not text.startswith("---\n") and not text.startswith("---\r\n"):
+        return "", text
+    lines = text.splitlines(keepends=True)
+    for index in range(1, len(lines)):
+        if lines[index].strip() in ("---", "..."):
+            raw = "".join(lines[1:index])
+            return raw, "".join(lines[index + 1:])
+    raise VaultError("frontmatter opening delimiter has no closing delimiter")
+
+
+def _scalar(value: str) -> Any:
+    value = value.strip()
+    if not value:
+        return ""
+    if value.startswith('"'):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise VaultError("invalid quoted frontmatter scalar") from exc
+    if value.startswith("'") and value.endswith("'") and len(value) >= 2:
+        return value[1:-1].replace("''", "'")
+    lowered = value.lower()
+    if lowered in ("true", "false"):
+        return lowered == "true"
+    if lowered in ("null", "~"):
+        return None
+    if re.fullmatch(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?", value):
+        return float(value) if "." in value else int(value)
+    return value
+
+
+def _parse_frontmatter(raw: str) -> dict[str, Any]:
+    """Parse scalar properties and flat scalar lists; preserve original YAML separately."""
+    result: dict[str, Any] = {}
+    active_list: str | None = None
+    for line in raw.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith((" ", "\t")):
+            item = re.match(r"^\s+-\s+(.*?)\s*$", line)
+            if active_list and item:
+                current = result.setdefault(active_list, [])
+                if type(current) is not list:
+                    raise VaultError(f"frontmatter property {active_list!r} mixes scalar and list values")
+                current.append(_scalar(item.group(1)))
+            continue
+        match = _KEY_RE.match(line)
+        if not match:
+            active_list = None
+            continue
+        key, value = match.group(1), match.group(2) or ""
+        if key in result:
+            raise VaultError(f"duplicate frontmatter property: {key}")
+        if value.startswith("[") and value.endswith("]"):
+            inner = value[1:-1].strip()
+            result[key] = [] if not inner else [_scalar(part) for part in re.split(r",\s*(?=(?:[^']*'[^']*')*[^']*$)", inner)]
+            active_list = None
+        elif value:
+            result[key] = _scalar(value)
+            active_list = None
+        else:
+            result[key] = []
+            active_list = key
+    return result
+
+
+def _parse_wikilink(raw: str, embed: bool) -> WikiLink:
+    value = raw.strip()
+    alias = None
+    if "|" in value:
+        value, alias = value.split("|", 1)
+        alias = alias.strip() or None
+    target, separator, subpath = value.partition("#")
+    target = target.strip()
+    if not target and separator:
+        target = ""
+    return WikiLink(target, ("#" + subpath) if separator else None, alias, embed)
+
+
+def parse_note(relative_path: str, text: str) -> ObsidianNote:
+    if type(text) is not str:
+        raise TypeError("note text must be a string")
+    frontmatter_raw, body = _split_frontmatter(text)
+    properties = _parse_frontmatter(frontmatter_raw)
+    clean = _without_code(body)
+    links = tuple(
+        _parse_wikilink(match.group(2), bool(match.group(1)))
+        for match in _WIKILINK_RE.finditer(clean)
+    )
+    tags = set()
+    property_tags = properties.get("tags", [])
+    if isinstance(property_tags, str):
+        tags.add(property_tags.lstrip("#"))
+    elif type(property_tags) is list:
+        tags.update(item.lstrip("#") for item in property_tags if isinstance(item, str))
+    for match in _TAG_RE.finditer(clean):
+        tags.add(match.group(1))
+    tags = {tag for tag in tags if tag}
+    title = properties.get("title")
+    if not isinstance(title, str) or not title.strip():
+        title = Path(relative_path).stem
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return ObsidianNote(relative_path, title, properties, frontmatter_raw, body,
+                        tuple(sorted(tags)), links, digest)
+
+
+class ObsidianVault:
+    """Index an Obsidian-compatible Markdown vault into persistent GraphMemory."""
+
+    def __init__(self, root: str | Path, memory: GraphMemory):
+        self.root = Path(root).expanduser().resolve()
+        if not self.root.is_dir():
+            raise VaultError(f"vault root is not a directory: {self.root}")
+        self.memory = memory
+        self._notes: dict[str, ObsidianNote] = {}
+        self._resolved: dict[str, tuple[tuple[WikiLink, str], ...]] = {}
+
+    def _safe_path(self, relative_path: str) -> Path:
+        candidate = (self.root / relative_path).resolve()
+        if not candidate.is_relative_to(self.root):
+            raise VaultError("vault path escapes root")
+        if candidate == self.root:
+            raise VaultError("vault path must name a file")
+        return candidate
+
+    def scan(self) -> tuple[ObsidianNote, ...]:
+        notes: dict[str, ObsidianNote] = {}
+        for path in sorted(self.root.rglob("*")):
+            relative = path.relative_to(self.root)
+            if any(part in _EXCLUDED_DIRS or part.startswith(".") for part in relative.parts[:-1]):
+                continue
+            if path.is_symlink() or not path.is_file() or path.suffix.lower() != ".md":
+                continue
+            if any(part in _EXCLUDED_DIRS for part in relative.parts):
+                continue
+            size = path.stat().st_size
+            if size > MAX_NOTE_BYTES:
+                raise VaultError(f"note exceeds {MAX_NOTE_BYTES} bytes: {relative.as_posix()}")
+            try:
+                content = path.read_text(encoding="utf-8", errors="strict")
+            except UnicodeDecodeError as exc:
+                raise VaultError(f"note is not valid UTF-8: {relative.as_posix()}") from exc
+            rel = relative.as_posix()
+            notes[rel] = parse_note(rel, content)
+        self._notes = notes
+        self._resolved = self._resolve_all(notes)
+        return tuple(notes[key] for key in sorted(notes))
+
+    @staticmethod
+    def _resolve_all(notes: dict[str, ObsidianNote]) -> dict[str, tuple[tuple[WikiLink, str], ...]]:
+        by_path = {path.casefold(): path for path in notes}
+        by_stem: dict[str, list[str]] = {}
+        for path in notes:
+            by_stem.setdefault(Path(path).stem.casefold(), []).append(path)
+        resolved: dict[str, tuple[tuple[WikiLink, str], ...]] = {}
+        for source_path, note in notes.items():
+            found: list[tuple[WikiLink, str]] = []
+            for link in note.links:
+                target = link.target.strip()
+                if not target:
+                    candidate = source_path
+                else:
+                    normalized = target.replace("\\", "/").lstrip("/")
+                    if not Path(normalized).suffix:
+                        normalized += ".md"
+                    direct = by_path.get(normalized.casefold())
+                    if direct:
+                        candidate = direct
+                    else:
+                        matches = by_stem.get(Path(normalized).stem.casefold(), [])
+                        same_folder = [item for item in matches
+                                       if Path(item).parent == Path(source_path).parent]
+                        choices = same_folder or matches
+                        candidate = choices[0] if len(choices) == 1 else ""
+                if candidate:
+                    found.append((link, candidate))
+            resolved[source_path] = tuple(found)
+        return resolved
+
+    def _note_id(self, path: str) -> str:
+        return "obsidian-note:" + _stable_id("path", path)
+
+    def _version_id(self, path: str, digest: str) -> str:
+        return "obsidian-note-version:" + _stable_id("version", path + "\0" + digest)
+
+    def sync(self) -> VaultSyncReport:
+        notes = self.scan()
+        current_paths = set(self._notes)
+        existing = self.memory.search_nodes('"kind":"obsidian_note"', node_type="obsidian_note", limit=500)
+        known_paths = {
+            node.content.get("path"): node
+            for node in existing if isinstance(node.content.get("path"), str)
+        }
+        changed = resolved_count = unresolved_count = deleted = 0
+        with self.memory.transaction():
+            for note in notes:
+                pointer_id = self._note_id(note.path)
+                version_id = self._version_id(note.path, note.digest)
+                pointer_content = {
+                    "path": note.path, "title": note.title, "digest": note.digest,
+                    "current_version_node_id": version_id, "deleted": False,
+                    "tags": list(note.tags),
+                }
+                prior = known_paths.get(note.path)
+                if prior is None or prior.content.get("digest") != note.digest:
+                    changed += 1
+                self.memory.append_node(pointer_id, "obsidian_note", pointer_content)
+                self.memory.append_node(version_id, "obsidian_note_version", {
+                    "path": note.path, "title": note.title, "digest": note.digest,
+                    "frontmatter": note.frontmatter, "frontmatter_raw": note.frontmatter_raw,
+                    "body": note.body, "tags": list(note.tags),
+                    "links": [
+                        {"target": item.target, "subpath": item.subpath,
+                         "alias": item.alias, "embed": item.embed}
+                        for item in note.links
+                    ],
+                })
+            for note in notes:
+                source_version = self._version_id(note.path, note.digest)
+                for link, target_path in self._resolved.get(note.path, ()):
+                    target_id = self._note_id(target_path)
+                    relation = "EMBEDS" if link.embed else "LINKS_TO"
+                    edge_id = "obsidian-edge:" + _stable_id(
+                        "edge", source_version + "\0" + target_id + "\0" +
+                        relation + "\0" + (link.subpath or "")
+                    )
+                    self.memory.append_edge(edge_id, source_version, target_id, relation, {
+                        "source_path": note.path, "target_path": target_path,
+                        "subpath": link.subpath, "alias": link.alias,
+                        "source_digest": note.digest,
+                    })
+                    resolved_count += 1
+                unresolved_count += len(note.links) - len(self._resolved.get(note.path, ()))
+            for path, prior in known_paths.items():
+                if path not in current_paths and not prior.content.get("deleted", False):
+                    self.memory.append_node(prior.node_id, "obsidian_note", {
+                        **prior.content, "deleted": True, "current_version_node_id": None,
+                    })
+                    deleted += 1
+        return VaultSyncReport(len(notes), changed, resolved_count, unresolved_count, deleted)
+
+    def backlinks(self, relative_path: str) -> tuple[tuple[str, GraphEdge], ...]:
+        target_id = self._note_id(relative_path)
+        target = self.memory.get_node(target_id)
+        if target.content.get("deleted"):
+            return ()
+        current_sources: list[tuple[str, GraphEdge]] = []
+        for edge in self.memory.backlinks(target_id):
+            source_version = self.memory.get_node(edge.source_id)
+            source_path = source_version.content.get("path")
+            if not isinstance(source_path, str):
+                continue
+            source_pointer = self.memory.get_node(self._note_id(source_path))
+            if source_pointer.content.get("current_version_node_id") == edge.source_id:
+                current_sources.append((source_path, edge))
+        return tuple(sorted(current_sources, key=lambda item: item[0]))
+
+    def export_canvas(self, destination: str | Path,
+                      note_paths: Iterable[str] | None = None) -> Path:
+        if not self._notes:
+            self.scan()
+        selected = set(note_paths) if note_paths is not None else set(self._notes)
+        unknown = selected - set(self._notes)
+        if unknown:
+            raise VaultError("unknown note paths: " + ", ".join(sorted(unknown)))
+        ordered = sorted(selected)
+        node_ids = {path: _stable_id("canvas-node", path)[:16] for path in ordered}
+        nodes = []
+        for index, path in enumerate(ordered):
+            note = self._notes[path]
+            excerpt = note.body.strip()
+            if len(excerpt) > 1200:
+                excerpt = excerpt[:1197] + "..."
+            nodes.append({
+                "id": node_ids[path], "type": "text",
+                "x": (index % 3) * 480, "y": (index // 3) * 300,
+                "width": 420, "height": 240,
+                "text": "# " + note.title + "\n\n" + excerpt,
+            })
+        edges = []
+        for source_path in ordered:
+            for link, target_path in self._resolved.get(source_path, ()):
+                if target_path not in selected:
+                    continue
+                edges.append({
+                    "id": _stable_id("canvas-edge", source_path + "\0" + target_path +
+                                     "\0" + (link.subpath or ""))[:16],
+                    "fromNode": node_ids[source_path], "toNode": node_ids[target_path],
+                    "label": "embed" if link.embed else "wikilink",
+                })
+        canvas = {"nodes": nodes, "edges": edges}
+        errors = validate_canvas(canvas)
+        if errors:
+            raise VaultError("generated JSON Canvas is invalid: " + "; ".join(errors))
+        output = self._safe_path(Path(destination).as_posix())
+        if output.suffix.lower() != ".canvas":
+            raise VaultError("JSON Canvas destination must use .canvas extension")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        encoded = (json.dumps(canvas, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+        fd, temporary = tempfile.mkstemp(prefix=".canvas-", suffix=".tmp", dir=output.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, output)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+        return output
+
+
+def validate_canvas(canvas: Any) -> tuple[str, ...]:
+    """Validate JSON Canvas 1.0 node/edge identity, geometry, and references."""
+    errors: list[str] = []
+    if type(canvas) is not dict:
+        return ("canvas root must be an object",)
+    nodes = canvas.get("nodes", [])
+    edges = canvas.get("edges", [])
+    if type(nodes) is not list or type(edges) is not list:
+        return ("nodes and edges must be arrays",)
+    ids: set[str] = set()
+    node_types = {"text", "file", "link", "group"}
+    for index, node in enumerate(nodes):
+        if type(node) is not dict:
+            errors.append(f"nodes[{index}] must be an object")
+            continue
+        node_id = node.get("id")
+        if type(node_id) is not str or not node_id:
+            errors.append(f"nodes[{index}].id must be a non-empty string")
+        elif node_id in ids:
+            errors.append(f"duplicate node id: {node_id}")
+        else:
+            ids.add(node_id)
+        kind = node.get("type")
+        if kind not in node_types:
+            errors.append(f"nodes[{index}].type is unsupported")
+        for key in ("x", "y", "width", "height"):
+            if type(node.get(key)) is not int:
+                errors.append(f"nodes[{index}].{key} must be an integer")
+        if kind == "text" and type(node.get("text")) is not str:
+            errors.append(f"nodes[{index}].text must be a string")
+        if kind == "file" and type(node.get("file")) is not str:
+            errors.append(f"nodes[{index}].file must be a string")
+        if kind == "link" and type(node.get("url")) is not str:
+            errors.append(f"nodes[{index}].url must be a string")
+    edge_ids: set[str] = set()
+    for index, edge in enumerate(edges):
+        if type(edge) is not dict:
+            errors.append(f"edges[{index}] must be an object")
+            continue
+        edge_id = edge.get("id")
+        if type(edge_id) is not str or not edge_id:
+            errors.append(f"edges[{index}].id must be a non-empty string")
+        elif edge_id in ids or edge_id in edge_ids:
+            errors.append(f"duplicate canvas id: {edge_id}")
+        else:
+            edge_ids.add(edge_id)
+        for key in ("fromNode", "toNode"):
+            if edge.get(key) not in ids:
+                errors.append(f"edges[{index}].{key} references a missing node")
+    return tuple(errors)
