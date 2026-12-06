@@ -40,6 +40,7 @@ class SynthesisResult:
     verified: bool
     counterexamples: tuple[int, ...]
     reason: str
+    held_out_passed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -414,7 +415,7 @@ def synthesize(
             )
             if not failures:
                 return SynthesisResult(candidate, cost, explored, len(train), len(validation),
-                                       True, (), "training and held-out validation passed")
+                                       False, (), "training and held-out validation passed", True)
             observed_counterexamples.update(failures)
     return SynthesisResult(None, None, explored, len(train), len(validation), False,
                            tuple(sorted(observed_counterexamples)),
