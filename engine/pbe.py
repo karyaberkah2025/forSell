@@ -299,6 +299,7 @@ def synthesize(
         by_cost[1].append(Expr("const", value=constants[key]))
 
     explored = 0
+    observed_counterexamples: set[int] = set()
     for cost in range(1, cfg.max_cost + 1):
         if cost > 1:
             by_cost[cost] = []
@@ -306,7 +307,7 @@ def synthesize(
             for candidate in _candidate_expressions(cost, by_cost):
                 if explored >= cfg.max_candidates:
                     return SynthesisResult(None, None, explored, len(train), len(validation),
-                                           False, (), "candidate budget exhausted")
+                                           False, tuple(sorted(observed_counterexamples)), "candidate budget exhausted")
                 signature = _apply_examples(candidate, train)
                 if signature is None:
                     continue
@@ -331,7 +332,9 @@ def synthesize(
             if not failures:
                 return SynthesisResult(candidate, cost, explored, len(train), len(validation),
                                        True, (), "training and held-out validation passed")
-    return SynthesisResult(None, None, explored, len(train), len(validation), False, (),
+            observed_counterexamples.update(failures)
+    return SynthesisResult(None, None, explored, len(train), len(validation), False,
+                           tuple(sorted(observed_counterexamples)),
                            "no candidate within the configured DSL and cost bound")
 
 
