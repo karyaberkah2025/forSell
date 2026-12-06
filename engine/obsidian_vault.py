@@ -128,6 +128,33 @@ def _scalar(value: str) -> Any:
     return value
 
 
+def _split_inline_values(value: str) -> list[str]:
+    parts: list[str] = []
+    start = 0
+    quote: str | None = None
+    escaped = False
+    for index, char in enumerate(value):
+        if escaped:
+            escaped = False
+            continue
+        if char == "\\" and quote == '"':
+            escaped = True
+            continue
+        if quote:
+            if char == quote:
+                quote = None
+            continue
+        if char in ("'", '"'):
+            quote = char
+        elif char == ",":
+            parts.append(value[start:index].strip())
+            start = index + 1
+    if quote:
+        raise VaultError("unterminated quoted frontmatter list value")
+    parts.append(value[start:].strip())
+    return parts
+
+
 def _parse_frontmatter(raw: str) -> dict[str, Any]:
     """Parse scalar properties and flat scalar lists; preserve original YAML separately."""
     result: dict[str, Any] = {}
@@ -152,7 +179,7 @@ def _parse_frontmatter(raw: str) -> dict[str, Any]:
             raise VaultError(f"duplicate frontmatter property: {key}")
         if value.startswith("[") and value.endswith("]"):
             inner = value[1:-1].strip()
-            result[key] = [] if not inner else [_scalar(part) for part in re.split(r",\s*(?=(?:[^']*'[^']*')*[^']*$)", inner)]
+            result[key] = [] if not inner else [_scalar(part) for part in _split_inline_values(inner)]
             active_list = None
         elif value:
             result[key] = _scalar(value)
