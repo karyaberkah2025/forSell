@@ -35,7 +35,8 @@ _PROFILES = (
         "hadith_studies", "Hadith studies and criticism",
         ("hadith", "hadis", "ilmu hadis", "ulumul hadis", "muhaddith", "muhadditsin",
          "sanad", "isnad", "matan", "matn", "rijal", "jarh wa ta'dil", "takhrij",
-         "sahih al-bukhari", "sahih muslim", "sunan", "musnad"),
+         "sahih al-bukhari", "sahih muslim", "bukhari", "muslim", "abudawud",
+         "tirmidhi", "nasai", "ibnmajah", "sunan", "musnad"),
         (
             "Preserve collection, book, chapter, hadith number, stable URN/ID, narrator chain and exact text when supplied.",
             "Record each grading with its named grader and source; never collapse multiple graders into one unqualified authenticity label.",
