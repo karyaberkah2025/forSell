@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import tempfile
 import threading
 import unittest
@@ -520,7 +521,7 @@ class GraphMemoryTests(unittest.TestCase):
         })
         self.memory.append_node("experiment-original", "experiment", {
             "protocol": "fixed protocol v1",
-            "protocol_digest": "c" * 64,
+            "protocol_digest": hashlib.sha256(b"fixed protocol v1").hexdigest(),
             "inputs": ["d" * 64],
             "environment": "lab A",
             "started_at": "2026-12-01T00:00:00Z",
@@ -531,7 +532,7 @@ class GraphMemoryTests(unittest.TestCase):
         })
         self.memory.append_node("experiment-replica", "experiment", {
             "protocol": "fixed protocol v1",
-            "protocol_digest": "c" * 64,
+            "protocol_digest": hashlib.sha256(b"fixed protocol v1").hexdigest(),
             "inputs": ["e" * 64],
             "environment": "lab B",
             "started_at": "2026-12-02T00:00:00Z",
