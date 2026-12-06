@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
+import math
 import re
 from pathlib import Path
 import sqlite3
@@ -774,6 +775,7 @@ class GraphMemory:
                         issues.append("experiment_completion_missing")
                 outcome = data.get("outcome")
                 original_outcome = original.content.get("outcome") if original else None
+                current_value = original_value = None
                 if not isinstance(outcome, dict) or not isinstance(original_outcome, dict):
                     issues.append("structured_outcome_missing")
                     outcome_comparison = "not_comparable"
@@ -798,12 +800,54 @@ class GraphMemory:
                     except (InvalidOperation, ValueError):
                         issues.append("outcome_values_not_numeric")
                         outcome_comparison = "not_comparable"
+                statistical_comparison = {"status": "not_assessed"}
+                if (isinstance(outcome, dict) and isinstance(original_outcome, dict)
+                        and "standard_error" in outcome and "standard_error" in original_outcome
+                        and "sample_size" in outcome and "sample_size" in original_outcome):
+                    try:
+                        current_se = Decimal(str(outcome["standard_error"]))
+                        original_se = Decimal(str(original_outcome["standard_error"]))
+                        current_n = outcome["sample_size"]
+                        original_n = original_outcome["sample_size"]
+                        if (type(current_n) is not int or type(original_n) is not int
+                                or current_n < 30 or original_n < 30
+                                or current_se <= 0 or original_se <= 0
+                                or not current_se.is_finite() or not original_se.is_finite()
+                                or current_value is None or original_value is None):
+                            raise InvalidOperation
+                        combined_se = math.sqrt(float(current_se ** 2 + original_se ** 2))
+                        z_score = abs(float(current_value - original_value)) / combined_se
+                        p_value = math.erfc(z_score / math.sqrt(2.0))
+                        statistical_comparison = {
+                            "method": "two-sided_wald_z_approximation",
+                            "alpha": "0.05",
+                            "z_score": format(z_score, ".8g"),
+                            "p_value": format(p_value, ".8g"),
+                            "status": (
+                                "statistically_different_at_alpha_0_05"
+                                if p_value < 0.05 else "no_detectable_difference_at_alpha_0_05"
+                            ),
+                            "sample_sizes": [current_n, original_n],
+                        }
+                    except (InvalidOperation, ValueError, TypeError, OverflowError):
+                        statistical_comparison = {
+                            "status": "not_assessed",
+                            "reason": "invalid_or_insufficient_summary_statistics",
+                        }
+                elif isinstance(outcome, dict) and isinstance(original_outcome, dict) and (
+                        "standard_error" in outcome or "standard_error" in original_outcome
+                        or "sample_size" in outcome or "sample_size" in original_outcome):
+                    statistical_comparison = {
+                        "status": "not_assessed",
+                        "reason": "both_runs_require_standard_error_and_sample_size_at_least_30",
+                    }
                 experiment_reports.append({
                     "experiment_id": experiment.node_id,
                     "replication_of": target_id,
                     "status": "incomplete_replication_record" if issues else "replication_record_complete",
                     "issues": issues,
                     "outcome_comparison": outcome_comparison,
+                    "statistical_comparison": statistical_comparison,
                     "scientific_replication_conclusion": "not_determined",
                 })
 
@@ -870,9 +914,9 @@ class GraphMemory:
                 "experiments": experiment_reports,
                 "experiment_note": (
                     "A complete record means protocol, distinct input artifacts, environment, "
-                    "target claim, completion and numeric outcome are recorded. Exact value "
-                    "matching is descriptive only; statistical equivalence and scientific "
-                    "replication are not inferred."
+                    "target claim, completion and numeric outcome are recorded. When both runs "
+                    "provide standard errors and sample sizes >=30, a two-sided Wald z approximation "
+                    "is reported; it is not an equivalence test and does not prove replication."
                 ),
             }
             if persist:
