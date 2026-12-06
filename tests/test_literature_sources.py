@@ -16,6 +16,7 @@ from engine.literature_sources import (
     search_arxiv,
     search_clinical_trials,
     search_europe_pmc,
+    search_openalex,
 )
 
 
@@ -191,6 +192,42 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                 min_interval_seconds=0,
                 opener=lambda *_a, **_k: _Response(b"<broken"),
             )
+
+    def test_openalex_reconstructs_abstract_and_keeps_peer_review_unknown(self):
+        payload = {
+            "meta": {"count": 27},
+            "results": [{
+                "id": "https://openalex.org/W123",
+                "doi": "https://doi.org/10.1234/example",
+                "title": "A test paper",
+                "publication_year": 2025,
+                "type": "article",
+                "authorships": [{
+                    "author": {"display_name": "A. Researcher"},
+                }],
+                "primary_location": {"landing_page_url": "https://example.org/paper"},
+                "open_access": {"is_oa": True},
+                "cited_by_count": 4,
+                "abstract_inverted_index": {
+                    "hypothesis": [0],
+                    "testing": [1],
+                    "methods": [2],
+                },
+            }],
+        }
+        result = search_openalex(
+            "hypothesis testing",
+            opener=lambda request, timeout: _Response(
+                json.dumps(payload).encode("utf-8")
+            ),
+        )
+        self.assertEqual(result.total_hits, 27)
+        self.assertEqual(len(result.records), 1)
+        record = result.records[0]
+        self.assertEqual(record.abstract, "hypothesis testing methods")
+        self.assertEqual(record.authors, ("A. Researcher",))
+        self.assertIsNone(record.peer_reviewed)
+        self.assertEqual(record.source_metadata["peer_review_status"], "not_inferred")
 
     def test_query_and_limit_validation(self):
         with self.assertRaises(ValueError):
