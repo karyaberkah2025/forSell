@@ -206,6 +206,8 @@ class ObsidianVaultTests(unittest.TestCase):
         source_path = "sources/" + execution.bundle.graph.sources[next(iter(
             execution.bundle.graph.sources
         ))].source_id[:20] + ".md"
+        source_note_text = (self.root / source_path).read_text(encoding="utf-8")
+        self.assertIn("The measured value is 23.", source_note_text)
         source_backlinks = {path for path, _ in self.vault.backlinks(source_path)}
         self.assertIn(claim_path, source_backlinks)
         self.assertIn(result_path, source_backlinks)
