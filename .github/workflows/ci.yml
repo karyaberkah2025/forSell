@@ -24,6 +24,11 @@ jobs:
             -r requirements-ci-tests.txt \
             -r requirements-tcb-crypto.txt \
             -r requirements-tcb-dbus.txt
+      - name: Install Linux isolated-worker runtime
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libseccomp2
+          ldconfig -p | grep -q 'libseccomp.so.2'
       - name: Verify exact donor source pins
         run: python scripts/verify_source_pins.py
       - name: Compile Lane L code and tests
