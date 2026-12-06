@@ -829,6 +829,8 @@ class LiteratureKnowledgeAcquirer:
                     if result.provider == "ClinicalTrials.gov"
                     else "quran_search_results_not_tafsir_or_fatwa"
                     if result.provider == "Quran Foundation"
+                    else "chemical_identity_properties_only"
+                    if result.provider == "PubChem"
                     else "metadata_and_abstract"
                 ),
             }
@@ -875,6 +877,9 @@ class LiteratureKnowledgeAcquirer:
                         "Quran Foundation verse search result; Arabic text and matching text are "
                         "stored as source metadata, not tafsir or religious ruling"
                         if record.provider == "Quran Foundation"
+                        else "PubChem chemical identity/properties only; no pharmacological efficacy or "
+                        "clinical safety conclusion"
+                        if record.provider == "PubChem"
                         else "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
                         "registry metadata only"
                     ),
