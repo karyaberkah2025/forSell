@@ -399,6 +399,19 @@ class ObsidianVaultTests(unittest.TestCase):
         with contextlib.redirect_stdout(output):
             self.assertEqual(main([
                 "--vault", str(self.root), "--graph-db", str(graph_db),
+                "search", "destination note", "--limit", "5", "--depth", "1",
+            ]), 0)
+        search_result = json.loads(output.getvalue())
+        self.assertTrue(any(
+            item["node_type"] == "obsidian_note_version" and
+            item["content"].get("path") == "B.md"
+            for item in search_result["results"]
+        ))
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main([
+                "--vault", str(self.root), "--graph-db", str(graph_db),
                 "export-canvas", "exports/cli.canvas",
             ]), 0)
         self.assertTrue((self.root / "exports" / "cli.canvas").is_file())
