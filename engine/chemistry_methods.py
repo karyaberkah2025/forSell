@@ -11,7 +11,7 @@ class ChemistryMethodError(ValueError):
     """Invalid reaction specification or ambiguous stoichiometric nullspace."""
 
 
-_ELEMENT_RE = re.compile(r"[A-Z][a-z]?\\Z", re.ASCII)
+_ELEMENT_RE = re.compile(r"[A-Z][a-z]?\Z", re.ASCII)
 _MAX_COMPOUNDS = 64
 _MAX_ELEMENTS = 32
 _MAX_ATOM_COUNT = 1_000_000
