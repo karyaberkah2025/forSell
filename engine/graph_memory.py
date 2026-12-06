@@ -692,10 +692,32 @@ class GraphMemory:
                     item["source_id"] for item in related_sources
                 })
                 claim_report["possible_duplicate_source_ids"] = duplicate_ids
+                unique_dois = {
+                    str(node_by_id[item["source_id"]].content.get("doi", "")).casefold().strip()
+                    for item in related_sources
+                    if node_by_id[item["source_id"]].content.get("doi")
+                }
+                publishers = {
+                    str(node_by_id[item["source_id"]].content.get("publisher", "")).casefold().strip()
+                    for item in related_sources
+                    if node_by_id[item["source_id"]].content.get("publisher")
+                }
+                candidate_independence = (
+                    len(related_sources) >= 2
+                    and len(unique_dois) == len(related_sources)
+                    and len(publishers) >= 2
+                    and all(
+                        type(node_by_id[item["source_id"]].content.get("doi")) is str
+                        and type(node_by_id[item["source_id"]].content.get("publisher")) is str
+                        for item in related_sources
+                    )
+                )
                 claim_report["source_independence_status"] = (
                     "possible_duplicate_sources_detected" if duplicate_ids
-                    else "independence_not_established"
+                    else "candidate_independent_sources_not_authenticated"
+                    if candidate_independence else "independence_not_established"
                 )
+                claim_report["source_independence_authentication"] = "not_performed"
                 claim_report["source_recency"] = {
                     "stale": sum(item["recency_status"] == "stale" for item in related_sources),
                     "unknown": sum(item["recency_status"] == "unknown" for item in related_sources),
