@@ -21,7 +21,7 @@ class ResearchDomainProfile:
 _PROFILES = (
     ResearchDomainProfile(
         "quranic_studies", "Qur'anic studies",
-        ("quran", "qur'an", "alquran", "al-quran", "tafsir", "tafsir", "ayah", "verse", "surah", "hadith", "arabic", "quranic"),
+        ("quran", "qur'an", "alquran", "al-quran", "tafsir", "ayah", "verse", "surah", "arabic", "quranic", "pakar islam", "ulama", "islamic scholar", "mufassir"),
         (
             "Treat the Arabic Qur'anic text as a primary textual source and preserve exact surah:ayah references.",
             "Separate Arabic text, translation, tafsir, hadith, historical context, and the researcher's interpretation as distinct source types.",
@@ -30,6 +30,35 @@ _PROFILES = (
             "Do not attribute hadith to the Qur'an. Record collection, book/chapter and hadith identifier separately.",
         ),
         ("verified Arabic text and verse key", "named translation and translator", "named tafsir and author", "hadith provenance where applicable", "independent empirical evidence for scientific claims"),
+    ),
+    ResearchDomainProfile(
+        "hadith_studies", "Hadith studies and criticism",
+        ("hadith", "hadis", "ilmu hadis", "ulumul hadis", "muhaddith", "muhadditsin",
+         "sanad", "isnad", "matan", "matn", "rijal", "jarh wa ta'dil", "takhrij",
+         "sahih al-bukhari", "sahih muslim", "sunan", "musnad"),
+        (
+            "Preserve collection, book, chapter, hadith number, stable URN/ID, narrator chain and exact text when supplied.",
+            "Record each grading with its named grader and source; never collapse multiple graders into one unqualified authenticity label.",
+            "Distinguish marfu', mawquf and maqtu' reports, sanad criticism, matn criticism, variant narrations and commentary.",
+            "Do not infer that a hadith is authentic solely because it appears in a search result or database.",
+            "Keep hadith text, takhrij, sharh, juristic inference and modern empirical hypotheses as separate evidence objects.",
+        ),
+        ("primary collection and stable hadith identifier", "full isnad where available", "named grader and grading reference", "variant narrations", "named sharh/commentary and edition", "independent empirical evidence for scientific claims"),
+    ),
+    ResearchDomainProfile(
+        "islamic_scholarship", "Islamic scholarship, tafsir and jurisprudence",
+        ("islamic scholar", "islamic scholars", "pakar islam", "ulama", "fuqaha", "mufassir",
+         "fatwa", "fatwa", "fiqh", "usul fiqh", "maqasid", "maqashid", "ijtihad",
+         "ikhtilaf", "madzhab", "mazhab", "syarah", "sharh", "kitab kuning"),
+        (
+            "Attribute each interpretation to a named scholar and a specific work, edition, volume and page/section when available.",
+            "Separate primary text, translation, tafsir, hadith commentary, fatwa, legal school doctrine and the researcher's synthesis.",
+            "Map recognized disagreement and historical context; do not present one scholar's position as universal consensus.",
+            "Record the scholar's discipline, method, period and relevant qualifications without inferring authority from popularity.",
+            "A juristic or theological opinion may motivate a research question but is not empirical validation of a physical, biological or clinical claim.",
+            "Never fabricate quotations, page numbers, consensus, authenticity grades or scholarly positions; mark metadata-only records as not full-text verified.",
+        ),
+        ("named scholar and work", "edition/translator/volume/page locator", "school/method and historical context", "contrary views where relevant", "independent empirical evidence for scientific claims"),
     ),
     ResearchDomainProfile(
         "computer_science", "Computer science",
