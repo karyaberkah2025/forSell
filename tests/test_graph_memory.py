@@ -457,5 +457,89 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertIn("not an established fact", recalled["instruction"])
 
 
+    def test_source_validation_reports_recency_authority_and_duplicate_fingerprints(self):
+        for source_id, digest in (("source-one", "a" * 64), ("source-two", "b" * 64)):
+            self.memory.append_node(source_id, "source", {
+                "uri": "https://publisher.example/" + source_id,
+                "content_digest": digest,
+                "content_artifact_id": digest,
+                "doi": "10.1234/shared-paper",
+                "publisher": "Example Academic Press",
+                "source_type": "journal_article",
+                "peer_reviewed": True,
+                "published_at": "2020-01-01T00:00:00Z",
+            })
+        self.memory.append_node("source-claim", "claim", {
+            "statement": "A claim supported by duplicate records."
+        })
+        for edge_id, source_id in (("evidence-one", "source-one"),
+                                    ("evidence-two", "source-two")):
+            self.memory.append_edge(edge_id, "source-claim", source_id, "SUPPORTS", {
+                "locator": "p. 1", "rationale": "Provider-annotated support.",
+            })
+        report = self.memory.validate_knowledge(
+            persist=False, max_source_age_days=365, as_of="2026-12-06T00:00:00Z"
+        )
+        claim = next(item for item in report["claims"] if item["claim_id"] == "source-claim")
+        self.assertEqual(claim["source_independence_status"], "possible_duplicate_sources_detected")
+        self.assertEqual(set(claim["possible_duplicate_source_ids"]), {"source-one", "source-two"})
+        self.assertEqual(claim["source_recency"]["stale"], 2)
+        source = next(item for item in report["sources"] if item["source_id"] == "source-one")
+        self.assertEqual(source["authority_metadata_status"], "provider_asserted_unverified")
+        self.assertEqual(source["authority_verification"], "not_independently_verified")
+
+    def test_experiment_validation_checks_replication_record_completeness(self):
+        self.memory.append_node("claim-exp", "claim", {"statement": "An experimentally tested claim."})
+        self.memory.append_node("experiment-original", "experiment", {
+            "protocol": "fixed protocol v1",
+            "protocol_digest": "c" * 64,
+            "inputs": ["d" * 64],
+            "environment": "lab A",
+            "started_at": "2026-12-01T00:00:00Z",
+            "completed_at": "2026-12-01T01:00:00Z",
+            "claim_ids": ["claim-exp"],
+            "outcome": {"metric": "yield", "value": 12.5, "unit": "percent"},
+            "replication_of": None,
+        })
+        self.memory.append_node("experiment-replica", "experiment", {
+            "protocol": "fixed protocol v1",
+            "protocol_digest": "c" * 64,
+            "inputs": ["e" * 64],
+            "environment": "lab B",
+            "started_at": "2026-12-02T00:00:00Z",
+            "completed_at": "2026-12-02T01:00:00Z",
+            "claim_ids": ["claim-exp"],
+            "outcome": {"metric": "yield", "value": 12.5, "unit": "percent"},
+            "replication_of": "experiment-original",
+        })
+        report = self.memory.validate_knowledge(persist=False)
+        replica = next(item for item in report["experiments"]
+                       if item["experiment_id"] == "experiment-replica")
+        self.assertEqual(replica["status"], "replication_record_complete")
+        self.assertEqual(replica["outcome_comparison"], "exact_numeric_match")
+        self.assertEqual(replica["scientific_replication_conclusion"], "not_determined")
+
+    def test_experiment_replication_rejects_shared_inputs_and_protocol_mismatch(self):
+        self.memory.append_node("experiment-original", "experiment", {
+            "protocol_digest": "a" * 64, "inputs": ["d" * 64],
+            "environment": "lab A", "completed_at": "2026-12-01T01:00:00Z",
+            "claim_ids": ["claim-exp"],
+            "outcome": {"metric": "yield", "value": 1, "unit": "unit"},
+        })
+        self.memory.append_node("experiment-replica", "experiment", {
+            "protocol_digest": "b" * 64, "inputs": ["d" * 64],
+            "environment": "lab B", "completed_at": "2026-12-02T01:00:00Z",
+            "claim_ids": ["claim-exp"],
+            "outcome": {"metric": "yield", "value": 1, "unit": "unit"},
+            "replication_of": "experiment-original",
+        })
+        report = self.memory.validate_knowledge(persist=False)
+        replica = next(item for item in report["experiments"]
+                       if item["experiment_id"] == "experiment-replica")
+        self.assertEqual(replica["status"], "incomplete_replication_record")
+        self.assertIn("protocol_mismatch", replica["issues"])
+        self.assertIn("independent_inputs_not_established", replica["issues"])
+
+
 if __name__ == "__main__":
     unittest.main()
