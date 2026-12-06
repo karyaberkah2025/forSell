@@ -92,6 +92,51 @@ class ProgramByExampleTests(unittest.TestCase):
         payload = "__import__('os').system('touch /tmp/pbe-should-not-exist')"
         self.assertEqual(evaluate(expression, {"payload": payload}), payload)
 
+    def test_interpreter_rejects_malformed_ast_without_index_error(self):
+        malformed = (
+            Expr("add", (Expr("const", value=1),)),
+            Expr("not", ()),
+            Expr("if", (Expr("const", value=True),)),
+            Expr("field", value=()),
+            Expr("unknown", ()),
+        )
+        for expression in malformed:
+            with self.subTest(expression=expression):
+                with self.assertRaises((ValueError, TypeError)):
+                    evaluate(expression, {})
+
+    def test_cli_requires_independent_reference_verification(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from engine.pbe_cli import main
+
+        spec = {
+            "schema": "FRONTIER-PBE-SPEC-1",
+            "training": [
+                {"input": {"x": 1}, "output": 2},
+                {"input": {"x": 2}, "output": 4},
+                {"input": {"x": 3}, "output": 6},
+            ],
+            "validation": [{"input": {"x": 9}, "output": 18}],
+            "config": {"max_cost": 3},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pbe.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            stdout = io.StringIO()
+            with patch("engine.pbe_cli.verify_program", return_value=(0,)):
+                with contextlib.redirect_stdout(stdout):
+                    code = main([str(path)])
+        result = json.loads(stdout.getvalue())
+        self.assertEqual(code, 2)
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["verification_status"], "reference_verifier_rejected")
+        self.assertEqual(result["independent_verification_failures"], [0])
+
     def test_conditional_evaluation_is_lazy(self):
         positive = Expr("if", (
             Expr("gt", (Expr("field", value=("x",)), Expr("const", value=0))),
