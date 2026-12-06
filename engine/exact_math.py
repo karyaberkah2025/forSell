@@ -561,7 +561,7 @@ class Lean4MathlibBackend:
         try:
             version = subprocess.run(
                 [executable, "--version"],
-                stdin=subprocess.DEVNULL,
+                input="",
                 capture_output=True,
                 text=True,
                 timeout=min(self.timeout_seconds, 5),
@@ -592,7 +592,7 @@ class Lean4MathlibBackend:
                 completed = subprocess.run(
                     [executable, source_path.name],
                     cwd=directory,
-                    stdin=subprocess.DEVNULL,
+                    input="",
                     capture_output=True,
                     text=True,
                     timeout=self.timeout_seconds,
