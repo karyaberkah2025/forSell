@@ -452,11 +452,11 @@ class GraphMemory:
             "when", "where", "which", "who", "why", "with",
         }
         retrieval_terms = [
-            token for token in re.findall(r"[^\\W_]+", text.casefold(), flags=re.UNICODE)
+            token for token in re.findall(r"[^\W_]+", text.casefold(), flags=re.UNICODE)
             if token not in stop_words
         ]
         if not retrieval_terms:
-            retrieval_terms = re.findall(r"[^\\W_]+", text.casefold(), flags=re.UNICODE)
+            retrieval_terms = re.findall(r"[^\W_]+", text.casefold(), flags=re.UNICODE)
         matches = self.search_nodes(
             " ".join(retrieval_terms), limit=limit, match_all=False
         )
