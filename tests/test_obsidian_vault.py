@@ -134,7 +134,7 @@ class ObsidianVaultTests(unittest.TestCase):
         result_path = "research/" + execution.bundle.result.result_id[:20] + ".md"
         result_note = self.root / result_path
         self.assertTrue(result_note.is_file())
-        self.assertIn("A native Markdown notes", result_note.read_text(encoding="utf-8"))
+        self.assertIn("A result published as native Markdown notes", result_note.read_text(encoding="utf-8"))
         claim_path = "claims/" + execution.bundle.graph.claims[next(iter(
             execution.bundle.graph.claims
         ))].claim_id[:20] + ".md"
@@ -147,7 +147,7 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertIn(result_path, source_backlinks)
         self.assertEqual(self.memory.verify_event_chain(), ())
 
-    def test_obisidian_cli_sync_and_export_are_executable(self):
+    def test_obsidian_cli_sync_and_export_are_executable(self):
         import contextlib
         import io
         from engine.obsidian_cli import main
