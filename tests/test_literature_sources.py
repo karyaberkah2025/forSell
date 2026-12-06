@@ -13,6 +13,7 @@ from engine.literature_sources import (
     LiteratureSearchResult,
     LiteratureSourceError,
     search_arxiv,
+    search_clinical_trials,
     search_europe_pmc,
 )
 
@@ -101,6 +102,85 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
         self.assertIsNone(record.peer_reviewed)
         self.assertEqual(record.doi, "10.48550/arXiv.2401.12345")
 
+    def test_clinical_trials_v2_parses_registry_metadata_without_claiming_peer_review(self):
+        payload = {
+            "totalCount": 8,
+            "studies": [{
+                "protocolSection": {
+                    "identificationModule": {
+                        "nctId": "NCT01234567",
+                        "briefTitle": "A study of a candidate intervention",
+                    },
+                    "statusModule": {
+                        "overallStatus": "COMPLETED",
+                        "studyFirstPostDateStruct": {"date": "2024-05-12"},
+                        "startDateStruct": {"date": "2024-06"},
+                        "completionDateStruct": {"date": "2025-03"},
+                    },
+                    "descriptionModule": {
+                        "briefSummary": "A registry summary for a controlled study.",
+                    },
+                    "designModule": {
+                        "studyType": "INTERVENTIONAL",
+                        "phases": ["PHASE2"],
+                    },
+                    "conditionsModule": {"conditions": ["Condition A"]},
+                    "armsInterventionsModule": {
+                        "interventions": [{"name": "Candidate compound"}],
+                    },
+                    "outcomesModule": {
+                        "primaryOutcomes": [{"measure": "Change in endpoint score"}],
+                    },
+                    "sponsorCollaboratorsModule": {
+                        "leadSponsor": {"name": "Example University"},
+                    },
+                },
+                "hasResults": True,
+            }],
+        }
+        captured = {}
+
+        def opener(request, **_kwargs):
+            captured["url"] = request.full_url
+            return _Response(json.dumps(payload).encode("utf-8"))
+
+        result = search_clinical_trials(
+            "condition A intervention", max_results=5, opener=opener
+        )
+        self.assertEqual(result.total_hits, 8)
+        self.assertEqual(result.provider, "ClinicalTrials.gov")
+        record = result.records[0]
+        self.assertEqual(record.record_id, "NCT01234567")
+        self.assertEqual(record.registry_status, "COMPLETED")
+        self.assertEqual(record.study_type, "INTERVENTIONAL")
+        self.assertEqual(record.phases, ("PHASE2",))
+        self.assertEqual(record.conditions, ("Condition A",))
+        self.assertEqual(record.interventions, ("Candidate compound",))
+        self.assertEqual(record.primary_outcomes, ("Change in endpoint score",))
+        self.assertEqual(record.start_date, "2024-06")
+        self.assertEqual(record.completion_date, "2025-03")
+        self.assertTrue(record.results_available)
+        self.assertIsNone(record.peer_reviewed)
+        self.assertIn("query.term=condition", captured["url"])
+        material = record.to_source_material(captured_at="2026-12-07T00:00:00Z")
+        self.assertIn('"registry_status":"COMPLETED"', material.content)
+        self.assertIn('"peer_reviewed":null', material.content)
+
+    def test_clinical_trials_api_malformed_records_and_limits_fail_closed(self):
+        with self.assertRaises(LiteratureSourceError):
+            search_clinical_trials(
+                "trial", opener=lambda *_a, **_k: _Response(b"{broken")
+            )
+        with self.assertRaises(LiteratureSourceError):
+            search_clinical_trials(
+                "trial",
+                opener=lambda *_a, **_k: _Response(
+                    json.dumps({"totalCount": 1, "studies": [{}]}).encode()
+                ),
+            )
+        with self.assertRaises(ValueError):
+            search_clinical_trials("trial", max_results=1_001)
+
     def test_api_malformed_payloads_fail_closed(self):
         with self.assertRaises(LiteratureSourceError):
             search_europe_pmc("cancer", opener=lambda *_a, **_k: _Response(b"{bad json"))
@@ -156,10 +236,20 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     def arxiv_failure(query, **options):
                         raise TimeoutError("arXiv unavailable")
 
+                    def clinical_trials_empty(query, **options):
+                        return LiteratureSearchResult(
+                            provider="ClinicalTrials.gov",
+                            query=query,
+                            total_hits=0,
+                            records=(),
+                            captured_at="2026-12-06T00:00:00Z",
+                        )
+
                     report = LiteratureKnowledgeAcquirer(
                         max_results_per_provider=5,
                         europe_pmc_search=epmc,
                         arxiv_search=arxiv_failure,
+                        clinical_trials_search=clinical_trials_empty,
                     ).acquire(
                         "water microbiology",
                         artifact_store=store,
@@ -167,7 +257,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     )
                     self.assertEqual(report.total_hits, 14)
                     self.assertEqual(len(report.source_node_ids), 1)
-                    self.assertEqual(len(report.search_node_ids), 1)
+                    self.assertEqual(len(report.search_node_ids), 2)
                     self.assertEqual(report.errors[0]["provider"], "arXiv")
                     source_node = memory.get_node(report.source_node_ids[0])
                     self.assertEqual(source_node.node_type, "literature_source")
