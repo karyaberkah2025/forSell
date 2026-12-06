@@ -344,5 +344,63 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(self.memory.verify_event_chain(), ())
 
 
+    def test_knowledge_validation_distinguishes_recorded_support_from_truth(self):
+        self.memory.append_node("source-valid", "source", {
+            "uri": "https://example.org/paper",
+            "captured_at": "2026-12-06T00:00:00Z",
+            "content_digest": "a" * 64,
+            "content_artifact_id": "b" * 64,
+        })
+        self.memory.append_node("claim-valid", "claim", {
+            "statement": "The measured effect is positive."
+        })
+        self.memory.append_edge("evidence-valid", "claim-valid", "source-valid",
+                                "SUPPORTS", {
+                                    "locator": "p. 2",
+                                    "rationale": "Explicitly annotated evidence.",
+                                })
+        report = self.memory.validate_knowledge(persist=False)
+        claim = next(item for item in report["claims"] if item["claim_id"] == "claim-valid")
+        self.assertEqual(claim["status"], "supported_by_recorded_evidence")
+        self.assertEqual(claim["truth_assessment"], "not_determined")
+
+    def test_knowledge_validation_detects_conflict_and_insufficient_evidence(self):
+        for source_id in ("source-a", "source-b"):
+            self.memory.append_node(source_id, "source", {
+                "uri": "https://example.org/" + source_id,
+                "content_digest": "a" * 64,
+                "content_artifact_id": "b" * 64,
+            })
+        self.memory.append_node("claim-conflict", "claim", {"statement": "Claim A"})
+        self.memory.append_edge("edge-support", "claim-conflict", "source-a",
+                                "SUPPORTS", {"locator": "p. 1", "rationale": "Supports."})
+        self.memory.append_edge("edge-contradict", "claim-conflict", "source-b",
+                                "CONTRADICTS", {"locator": "p. 3", "rationale": "Contradicts."})
+        self.memory.append_node("claim-empty", "claim", {"statement": "Claim B"})
+        report = self.memory.validate_knowledge(persist=False)
+        statuses = {item["claim_id"]: item["status"] for item in report["claims"]}
+        self.assertEqual(statuses["claim-conflict"], "conflicted")
+        self.assertEqual(statuses["claim-empty"], "insufficient_evidence")
+
+    def test_knowledge_validation_flags_incomplete_provenance_and_persists_audit(self):
+        self.memory.append_node("source-incomplete", "source", {
+            "uri": "https://example.org/paper",
+            "content_digest": "a" * 64,
+            "content_artifact_id": "b" * 64,
+        })
+        self.memory.append_node("claim-incomplete", "claim", {"statement": "Claim"})
+        self.memory.append_edge("edge-incomplete", "claim-incomplete", "source-incomplete",
+                                "SUPPORTS", {"locator": "", "rationale": ""})
+        report = self.memory.validate_knowledge(persist=True)
+        claim = next(item for item in report["claims"]
+                     if item["claim_id"] == "claim-incomplete")
+        self.assertEqual(claim["status"], "invalid_provenance")
+        self.assertTrue(report["audit_node_id"].startswith("knowledge-validation:"))
+        second = self.memory.validate_knowledge(persist=True)
+        self.assertEqual(report["audit_node_id"], second["audit_node_id"])
+        self.assertEqual(self.memory.get_node(report["audit_node_id"]).node_type,
+                         "knowledge_validation")
+
+
 if __name__ == "__main__":
     unittest.main()
