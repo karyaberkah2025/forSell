@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 
@@ -90,7 +91,7 @@ class ResearchCoreTests(unittest.TestCase):
                 locator="line 1", rationale="No such source.",
             ),)),),
         )
-        with self.assertRaises(ResearchExecutionError):
+        with self.assertRaises(ValueError):
             self.core.run(self.request, StaticProvider(draft))
 
     def test_provider_failure_is_attributed_to_acquisition_stage(self):
@@ -105,6 +106,55 @@ class ResearchCoreTests(unittest.TestCase):
         draft = ResearchDraft(title="Empty", summary="Empty", sources=(), claims=())
         with self.assertRaises(ValueError):
             self.core.run(self.request, StaticProvider(draft))
+
+
+    def test_oversize_source_is_rejected_before_any_artifact_write(self):
+        draft = ResearchDraft(
+            title="Oversize", summary="Source exceeds the per-source bound.",
+            sources=(SourceMaterial(
+                uri="urn:test:oversize", media_type="text/plain",
+                captured_at="2026-12-05T00:00:00Z",
+                content="x" * (2 * 1024 * 1024 + 1),
+            ),),
+            claims=(ClaimDraft(
+                statement="Claim.", evidence=(EvidenceDraft(
+                    source_index=0, relation=EvidenceRelation.SUPPORTS,
+                    locator="line 1", rationale="The source supports the claim.",
+                ),),
+            ),),
+        )
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            self.core.run(self.request, StaticProvider(draft))
+        self.assertEqual(os.listdir(self.temp.name), [])
+
+    def test_invalid_source_reference_is_rejected_before_artifact_write(self):
+        draft = ResearchDraft(
+            title="Invalid", summary="Bad source index.",
+            sources=sample_draft().sources,
+            claims=(ClaimDraft(statement="Claim.", evidence=(EvidenceDraft(
+                source_index=7, relation=EvidenceRelation.SUPPORTS,
+                locator="line 1", rationale="No such source.",
+            ),)),),
+        )
+        with self.assertRaisesRegex(ValueError, "references no supplied source"):
+            self.core.run(self.request, StaticProvider(draft))
+        self.assertEqual(os.listdir(self.temp.name), [])
+
+    def test_non_scalar_unicode_is_rejected_before_artifact_write(self):
+        draft = ResearchDraft(
+            title="Invalid Unicode", summary="Invalid source bytes.",
+            sources=(SourceMaterial(
+                uri="urn:test:unicode", media_type="text/plain",
+                captured_at="2026-12-05T00:00:00Z", content="bad\\ud800",
+            ),),
+            claims=(ClaimDraft(statement="Claim.", evidence=(EvidenceDraft(
+                source_index=0, relation=EvidenceRelation.SUPPORTS,
+                locator="line 1", rationale="A rationale.",
+            ),)),),
+        )
+        with self.assertRaisesRegex(ValueError, "invalid Unicode"):
+            self.core.run(self.request, StaticProvider(draft))
+        self.assertEqual(os.listdir(self.temp.name), [])
 
 
 if __name__ == "__main__":
