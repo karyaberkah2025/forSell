@@ -58,6 +58,14 @@ class VaultSyncReport:
     deleted_notes: int
 
 
+@dataclass(frozen=True, slots=True)
+class PublishedResearchNotes:
+    result_path: str
+    claim_paths: tuple[str, ...]
+    source_paths: tuple[str, ...]
+    sync_report: VaultSyncReport
+
+
 def _stable_id(namespace: str, value: str) -> str:
     return hashlib.sha256((namespace + "\0" + value).encode("utf-8")).hexdigest()
 
@@ -345,6 +353,124 @@ class ObsidianVault:
             if source_pointer.content.get("current_version_node_id") == edge.source_id:
                 current_sources.append((source_path, edge))
         return tuple(sorted(current_sources, key=lambda item: item[0]))
+
+    @staticmethod
+    def _yaml_string(value: str) -> str:
+        # JSON double-quoted strings are valid YAML 1.2 scalars.
+        return json.dumps(value, ensure_ascii=False)
+
+    def _write_note(self, relative_path: str, content: str) -> None:
+        output = self._safe_path(relative_path)
+        if output.suffix.lower() != ".md":
+            raise VaultError("published note paths must use .md extension")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        encoded = content.encode("utf-8")
+        fd, temporary = tempfile.mkstemp(prefix=".note-", suffix=".tmp", dir=output.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, output)
+        except Exception:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+            raise
+
+    def publish_research_execution(self, execution: Any) -> PublishedResearchNotes:
+        """Publish a verified Research Core execution as linked Markdown notes.
+
+        Source contents remain in the content-addressed artifact store; vault
+        source notes contain immutable source metadata and artifact references.
+        """
+        bundle = getattr(execution, "bundle", None)
+        verification = getattr(execution, "verification", None)
+        if bundle is None or verification is None or not getattr(verification, "valid", False):
+            raise VaultError("only a verified Research Core execution can be published")
+        result = bundle.result
+        source_paths: dict[str, str] = {}
+        claim_paths: dict[str, str] = {}
+
+        for source in bundle.graph.sources.values():
+            relative = "sources/" + source.source_id[:20] + ".md"
+            source_paths[source.source_id] = relative
+            content = (
+                "---\n"
+                f"title: {self._yaml_string('Source ' + source.source_id[:12])}\n"
+                f"source_id: {self._yaml_string(source.source_id)}\n"
+                f"uri: {self._yaml_string(source.uri)}\n"
+                f"captured_at: {self._yaml_string(source.captured_at)}\n"
+                f"media_type: {self._yaml_string(source.media_type)}\n"
+                f"content_digest: {self._yaml_string(source.content_digest)}\n"
+                f"content_artifact_id: {self._yaml_string(source.content_artifact_id)}\n"
+                "tags:\n  - research-source\n---\n\n"
+                f"# Source {source.source_id[:12]}\n\n"
+                f"- URI: {source.uri}\n"
+                f"- Captured: {source.captured_at}\n"
+                f"- Content artifact: `{source.content_artifact_id}`\n"
+            )
+            self._write_note(relative, content)
+
+        for claim in bundle.graph.claims.values():
+            relative = "claims/" + claim.claim_id[:20] + ".md"
+            claim_paths[claim.claim_id] = relative
+            evidence_lines = []
+            for link in bundle.graph.links.values():
+                if link.claim_id != claim.claim_id:
+                    continue
+                source_path = source_paths.get(link.source_id)
+                if source_path:
+                    target = source_path[:-3]
+                    evidence_lines.append(
+                        f"- {link.relation.value}: [[{target}]] — {link.locator}; {link.rationale}"
+                    )
+            content = (
+                "---\n"
+                f"title: {self._yaml_string('Claim ' + claim.claim_id[:12])}\n"
+                f"claim_id: {self._yaml_string(claim.claim_id)}\n"
+                f"author: {self._yaml_string(claim.author)}\n"
+                f"scope: {self._yaml_string(claim.scope)}\n"
+                "tags:\n  - research-claim\n---\n\n"
+                f"# {claim.statement}\n\n"
+                "## Evidence\n\n" + ("\n".join(evidence_lines) if evidence_lines else "No evidence links.") + "\n"
+            )
+            self._write_note(relative, content)
+
+        result_path = "research/" + result.result_id[:20] + ".md"
+        claim_links = [
+            f"- [[{claim_paths[claim_id][:-3]}]]"
+            for claim_id in result.claim_ids if claim_id in claim_paths
+        ]
+        source_links = [
+            f"- [[{source_paths[source_id][:-3]}]]"
+            for source_id in result.source_ids if source_id in source_paths
+        ]
+        experiment_lines = [
+            f"- **{item.name}** — {item.environment}; protocol: {item.protocol}"
+            for item in bundle.experiments
+        ]
+        limitation_lines = [f"- {item}" for item in result.limitations]
+        content = (
+            "---\n"
+            f"title: {self._yaml_string(result.title)}\n"
+            f"result_id: {self._yaml_string(result.result_id)}\n"
+            f"created_at: {self._yaml_string(result.created_at)}\n"
+            f"verification_scope: {self._yaml_string('structural_and_artifact_integrity_only')}\n"
+            "tags:\n  - research-result\n  - verified-artifact\n---\n\n"
+            f"# {result.title}\n\n{result.summary}\n\n"
+            "## Claims\n\n" + ("\n".join(claim_links) if claim_links else "No claims.") + "\n\n"
+            "## Sources\n\n" + ("\n".join(source_links) if source_links else "No sources.") + "\n\n"
+            "## Experiments\n\n" + ("\n".join(experiment_lines) if experiment_lines else "No experiment records.") + "\n\n"
+            "## Limitations\n\n" + ("\n".join(limitation_lines) if limitation_lines else "None recorded.") + "\n"
+        )
+        self._write_note(result_path, content)
+        report = self.sync()
+        return PublishedResearchNotes(
+            result_path, tuple(claim_paths[key] for key in sorted(claim_paths)),
+            tuple(source_paths[key] for key in sorted(source_paths)), report,
+        )
 
     def export_canvas(self, destination: str | Path,
                       note_paths: Iterable[str] | None = None) -> Path:
