@@ -22,7 +22,7 @@ The workspace layout is:
 
 The workspace directory must be owned by the current OS user and have owner-only permissions (0700). The artifact directory is separately permission-checked by the artifact store. SQLite uses WAL journaling and FULL synchronous mode. A clean core shutdown checkpoints the WAL. Reopening the same workspace reuses the same graph and artifact store.
 
-Do not point this path at `/tmp`, an ephemeral container layer, or an unmounted CI directory if persistence across restarts is required. Production deployments must mount a durable volume, configure backups, and periodically inspect `core.graph_memory.integrity_check()`. A successful integrity check detects SQLite corruption and event/projection inconsistencies; it is not a substitute for off-host backups or signed tamper evidence.
+Do not point this path at `/tmp`, an ephemeral container layer, or an unmounted CI directory if persistence across restarts is required. Production deployments must mount a durable volume, schedule off-host backups using `core.graph_memory.backup_to("/secure-backups/graph-memory.sqlite3")`, and periodically inspect `core.graph_memory.integrity_check()`. The backup uses SQLite's online backup API and atomically publishes the checked database. A successful integrity check detects SQLite corruption and event/projection inconsistencies; it is not a substitute for off-host backup retention or signed tamper evidence.
 
 When a caller constructs `ResearchIntelligenceCore` around an externally managed `ContentAddressedArtifactStore`, that caller remains responsible for the store's lifetime. The core automatically opens Graph Memory beside that store unless a shared graph is injected.
 
