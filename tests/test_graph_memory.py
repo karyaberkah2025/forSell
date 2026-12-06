@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -28,6 +29,35 @@ class GraphMemoryTests(unittest.TestCase):
             self.assertEqual(reopened.get_node("c1").content["statement"],
                              "A measured effect exists")
             self.assertEqual(reopened.verify_event_chain(), ())
+
+    def test_concurrent_writers_use_serializable_event_chain(self):
+        second = GraphMemory(self.path)
+        errors = []
+
+        def write_batch(memory, prefix):
+            try:
+                for index in range(20):
+                    memory.append_node(
+                        f"{prefix}-{index}", "note", {"writer": prefix, "index": index}
+                    )
+            except Exception as exc:
+                errors.append(exc)
+
+        threads = [
+            threading.Thread(target=write_batch, args=(self.memory, "left")),
+            threading.Thread(target=write_batch, args=(second, "right")),
+        ]
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            self.assertTrue(all(not thread.is_alive() for thread in threads))
+            self.assertEqual(errors, [])
+            self.assertEqual(len(self.memory.search_nodes('"writer"')), 40)
+            self.assertEqual(self.memory.verify_event_chain(), ())
+        finally:
+            second.close()
 
     def test_node_correction_appends_version_and_preserves_history(self):
         self.memory.append_node("claim-1", "claim", {"statement": "old"})
