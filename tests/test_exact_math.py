@@ -75,7 +75,7 @@ class ExactRationalTests(unittest.TestCase):
             evaluate_rational({"op": "var", "name": "x; theorem bad := by sorry"})
 
     def test_rational_growth_is_bounded(self):
-        enormous = str(2 ** 20_000)
+        enormous = str(2 ** 14_000)
         with self.assertRaises(ExactMathError):
             evaluate_rational(constant(enormous))
 
