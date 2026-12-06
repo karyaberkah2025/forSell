@@ -1050,12 +1050,24 @@ class GraphMemory:
                 original_receipt = (
                     original.content.get("execution_receipt_artifact_id") if original else None
                 )
-                # Once either side claims a runner receipt, both sides of the replication
-                # must be backed by successful, linked execution nodes.
-                if current_receipt is not None or original_receipt is not None:
-                    receipt_records = ((data, current_receipt),)
-                    if original is not None:
-                        receipt_records += ((original.content, original_receipt),)
+                current_is_runner_record = any(
+                    data.get(field) is not None
+                    for field in ("execution_id", "execution_status", "runner_method")
+                )
+                original_is_runner_record = bool(original) and any(
+                    original.content.get(field) is not None
+                    for field in ("execution_id", "execution_status", "runner_method")
+                )
+                if (current_is_runner_record or original_is_runner_record
+                        or current_receipt is not None or original_receipt is not None):
+                    receipt_records = []
+                    if current_is_runner_record or current_receipt is not None:
+                        receipt_records.append((data, current_receipt))
+                    if original_is_runner_record or original_receipt is not None:
+                        if original is not None:
+                            receipt_records.append((original.content, original_receipt))
+                        else:
+                            receipt_records.append(({}, None))
                     receipt_links_valid = True
                     for receipt_data, expected_artifact_id in receipt_records:
                         receipt_node = node_by_id.get(
@@ -1072,8 +1084,10 @@ class GraphMemory:
                     if not receipt_links_valid:
                         issues.append("execution_receipt_link_invalid")
                         receipt_status = "invalid_or_missing"
-                    else:
+                    elif original_is_runner_record or original_receipt is not None:
                         receipt_status = "graph_receipt_link_consistent"
+                    else:
+                        receipt_status = "replica_receipt_link_consistent_original_unattested"
                 experiment_reports.append({
                     "experiment_id": experiment.node_id,
                     "replication_of": target_id,
