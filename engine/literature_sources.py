@@ -29,6 +29,13 @@ class LiteratureSourceError(RuntimeError):
 _MAX_RESPONSE_BYTES = 12 * 1024 * 1024
 _EPMC_ENDPOINT = "https://www.ebi.ac.uk/europepmc/webservices/rest/search"
 _ARXIV_ENDPOINT = "https://export.arxiv.org/api/query"
+_CLINICAL_TRIALS_ENDPOINT = "https://clinicaltrials.gov/api/v2/studies"
+_CLINICAL_TRIALS_FIELDS = ",".join((
+    "NCTId", "BriefTitle", "BriefSummary", "OverallStatus", "StudyType",
+    "Phase", "Condition", "InterventionName", "PrimaryOutcomeMeasure",
+    "StudyFirstPostDate", "StartDate", "CompletionDate", "LeadSponsorName",
+    "HasResults",
+))
 _ATOM = "{http://www.w3.org/2005/Atom}"
 _ARXIV = "{http://arxiv.org/schemas/atom}"
 _ARXIV_CALL_LOCK = threading.Lock()
@@ -48,6 +55,16 @@ class LiteratureRecord:
     uri: str
     source_type: str
     peer_reviewed: bool | None = None
+    registry_status: str | None = None
+    study_type: str | None = None
+    phases: tuple[str, ...] = ()
+    conditions: tuple[str, ...] = ()
+    interventions: tuple[str, ...] = ()
+    primary_outcomes: tuple[str, ...] = ()
+    start_date: str | None = None
+    completion_date: str | None = None
+    lead_sponsor: str | None = None
+    results_available: bool | None = None
 
     def to_source_material(self, *, captured_at: str | None = None):
         """Convert provider metadata to the immutable Research Core source contract."""
@@ -67,7 +84,20 @@ class LiteratureRecord:
             "uri": self.uri,
             "source_type": self.source_type,
             "peer_reviewed": self.peer_reviewed,
-            "content_scope": "bibliographic metadata and abstract/summary only",
+            "registry_status": self.registry_status,
+            "study_type": self.study_type,
+            "phases": list(self.phases),
+            "conditions": list(self.conditions),
+            "interventions": list(self.interventions),
+            "primary_outcomes": list(self.primary_outcomes),
+            "start_date": self.start_date,
+            "completion_date": self.completion_date,
+            "lead_sponsor": self.lead_sponsor,
+            "results_available": self.results_available,
+            "content_scope": (
+                "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
+                "registry metadata only; no full-text or independent trial result audit"
+            ),
         }
         return SourceMaterial(
             uri=self.uri,
@@ -333,6 +363,161 @@ def search_arxiv(
     )
 
 
+def _nested_dict(parent: Any, key: str) -> dict[str, Any]:
+    value = parent.get(key) if type(parent) is dict else None
+    return value if type(value) is dict else {}
+
+
+def _partial_date(module: dict[str, Any], key: str) -> str | None:
+    structured = module.get(key)
+    if type(structured) is dict:
+        value = structured.get("date")
+    else:
+        value = structured
+    return value if type(value) is str and value.strip() else None
+
+
+def _string_tuple(value: Any, *, key: str | None = None) -> tuple[str, ...]:
+    if type(value) is not list:
+        return ()
+    output = []
+    for item in value:
+        candidate = item.get(key) if key and type(item) is dict else item
+        if type(candidate) is str and candidate.strip():
+            output.append(re.sub(r"\\s+", " ", candidate).strip())
+    return tuple(output)
+
+
+def _clinical_trial_record(raw: Any) -> LiteratureRecord:
+    if type(raw) is not dict:
+        raise LiteratureSourceError("ClinicalTrials.gov study record must be an object")
+    protocol = _nested_dict(raw, "protocolSection")
+    identity = _nested_dict(protocol, "identificationModule")
+    status = _nested_dict(protocol, "statusModule")
+    description = _nested_dict(protocol, "descriptionModule")
+    design = _nested_dict(protocol, "designModule")
+    conditions_module = _nested_dict(protocol, "conditionsModule")
+    interventions_module = _nested_dict(protocol, "armsInterventionsModule")
+    outcomes_module = _nested_dict(protocol, "outcomesModule")
+    sponsor_module = _nested_dict(protocol, "sponsorCollaboratorsModule")
+    lead_sponsor = _nested_dict(sponsor_module, "leadSponsor")
+
+    nct_id = identity.get("nctId")
+    title = identity.get("briefTitle") or identity.get("officialTitle")
+    if (type(nct_id) is not str or re.fullmatch(r"NCT[0-9]{8}", nct_id) is None
+            or type(title) is not str or not title.strip()):
+        raise LiteratureSourceError("ClinicalTrials.gov record is missing a valid NCT ID or title")
+
+    phases = _string_tuple(design.get("phases"))
+    conditions = _string_tuple(conditions_module.get("conditions"))
+    interventions = _string_tuple(interventions_module.get("interventions"), key="name")
+    primary_outcomes = _string_tuple(outcomes_module.get("primaryOutcomes"), key="measure")
+
+    registry_status = status.get("overallStatus")
+    study_type = design.get("studyType")
+    sponsor_name = lead_sponsor.get("name")
+    for label, value in (
+        ("overall status", registry_status),
+        ("study type", study_type),
+        ("lead sponsor", sponsor_name),
+    ):
+        if value is not None and (type(value) is not str or len(value) > 2_000):
+            raise LiteratureSourceError("ClinicalTrials.gov " + label + " is malformed")
+
+    first_posted = _partial_date(status, "studyFirstPostDateStruct")
+    first_submitted = _partial_date(status, "studyFirstSubmitDateStruct")
+    if first_posted is None:
+        first_posted = status.get("studyFirstPostDate")
+    if first_submitted is None:
+        first_submitted = status.get("studyFirstSubmitDate")
+    published_at = first_posted or first_submitted
+    start_date = _partial_date(status, "startDateStruct")
+    completion_date = _partial_date(status, "completionDateStruct")
+    brief_summary = description.get("briefSummary")
+    if type(brief_summary) is not str or not brief_summary.strip():
+        brief_summary = None
+    if brief_summary is not None:
+        brief_summary = re.sub(r"\\s+", " ", brief_summary).strip()
+    has_results = raw.get("hasResults")
+    if type(has_results) is not bool:
+        has_results = None
+
+    return LiteratureRecord(
+        provider="ClinicalTrials.gov",
+        record_id=nct_id,
+        title=re.sub(r"\\s+", " ", title).strip(),
+        abstract=brief_summary,
+        authors=(),
+        journal=None,
+        published_at=published_at if type(published_at) is str else None,
+        doi=None,
+        uri="https://clinicaltrials.gov/study/" + nct_id,
+        source_type="clinical_trial_registry",
+        # Registry presence does not imply peer review or completed results.
+        peer_reviewed=None,
+        registry_status=registry_status,
+        study_type=study_type,
+        phases=phases,
+        conditions=conditions,
+        interventions=interventions,
+        primary_outcomes=primary_outcomes,
+        start_date=start_date,
+        completion_date=completion_date,
+        lead_sponsor=sponsor_name,
+        results_available=has_results,
+    )
+
+
+def search_clinical_trials(
+    query: str,
+    *,
+    max_results: int = 25,
+    timeout_seconds: int = 20,
+    user_agent: str = "forSell-ResearchCore/0.1",
+    opener=None,
+) -> LiteratureSearchResult:
+    """Search the ClinicalTrials.gov v2 registry; results remain registry records."""
+    normalized_query = _validate_query(query)
+    if type(max_results) is not int or not 1 <= max_results <= 1_000:
+        raise ValueError("max_results must be in [1, 1000]")
+    params = {
+        "format": "json",
+        "query.term": normalized_query,
+        "pageSize": max_results,
+        "countTotal": "true",
+        "fields": _CLINICAL_TRIALS_FIELDS,
+    }
+    url = _CLINICAL_TRIALS_ENDPOINT + "?" + urlencode(params)
+    raw_bytes = _http_get(
+        url,
+        timeout_seconds=timeout_seconds,
+        user_agent=user_agent,
+        opener=opener,
+    )
+    try:
+        payload = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise LiteratureSourceError("ClinicalTrials.gov returned malformed JSON") from exc
+    if type(payload) is not dict:
+        raise LiteratureSourceError("ClinicalTrials.gov response must be an object")
+    raw_studies = payload.get("studies")
+    total_hits = payload.get("totalCount")
+    if type(raw_studies) is not list:
+        raise LiteratureSourceError("ClinicalTrials.gov response is missing studies array")
+    if type(total_hits) is not int or total_hits < 0:
+        raise LiteratureSourceError("ClinicalTrials.gov totalCount must be a non-negative integer")
+    if len(raw_studies) > max_results:
+        raise LiteratureSourceError("ClinicalTrials.gov returned more studies than requested")
+    records = tuple(_clinical_trial_record(item) for item in raw_studies)
+    return LiteratureSearchResult(
+        provider="ClinicalTrials.gov",
+        query=normalized_query,
+        total_hits=total_hits,
+        records=records,
+        captured_at=datetime.now(timezone.utc).isoformat(),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class LiteratureAcquisitionReport:
     query: str
@@ -352,7 +537,10 @@ class LiteratureAcquisitionReport:
             "total_hits": self.total_hits,
             "errors": list(self.errors),
             "captured_at": self.captured_at,
-            "content_scope": "bibliographic metadata and abstracts/preprint summaries only",
+            "content_scope": (
+                "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
+                "registry metadata only"
+            ),
         }
 
 
@@ -366,6 +554,7 @@ class LiteratureKnowledgeAcquirer:
         timeout_seconds: int = 20,
         europe_pmc_search=None,
         arxiv_search=None,
+        clinical_trials_search=None,
     ):
         if type(max_results_per_provider) is not int or not 1 <= max_results_per_provider <= 100:
             raise ValueError("max_results_per_provider must be in [1, 100]")
@@ -375,6 +564,7 @@ class LiteratureKnowledgeAcquirer:
         self.timeout_seconds = timeout_seconds
         self._europe_pmc_search = europe_pmc_search or search_europe_pmc
         self._arxiv_search = arxiv_search or search_arxiv
+        self._clinical_trials_search = clinical_trials_search or search_clinical_trials
 
     @staticmethod
     def _edge_id(source_id: str, target_id: str, relation: str) -> str:
@@ -404,6 +594,12 @@ class LiteratureKnowledgeAcquirer:
                 self._arxiv_search,
                 {"max_results": self.max_results_per_provider,
                  "sort_by_date": True, "timeout_seconds": max(20, self.timeout_seconds)},
+            ),
+            (
+                "ClinicalTrials.gov",
+                self._clinical_trials_search,
+                {"max_results": self.max_results_per_provider,
+                 "timeout_seconds": self.timeout_seconds},
             ),
         )
         for provider_name, search_function, options in searches:
@@ -456,9 +652,22 @@ class LiteratureKnowledgeAcquirer:
                     "uri": record.uri,
                     "source_type": record.source_type,
                     "peer_reviewed": record.peer_reviewed,
+                    "registry_status": record.registry_status,
+                    "study_type": record.study_type,
+                    "phases": list(record.phases),
+                    "conditions": list(record.conditions),
+                    "interventions": list(record.interventions),
+                    "primary_outcomes": list(record.primary_outcomes),
+                    "start_date": record.start_date,
+                    "completion_date": record.completion_date,
+                    "lead_sponsor": record.lead_sponsor,
+                    "results_available": record.results_available,
                     "captured_at": result.captured_at,
                     "query": normalized_query,
-                    "content_scope": "bibliographic metadata and abstract/preprint summary only",
+                    "content_scope": (
+                        "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
+                        "registry metadata only"
+                    ),
                 }
                 record_bytes = canonicalize_to_bytes(record_payload)
                 artifact_id = artifact_store.put("research.literature_record", record_bytes)
