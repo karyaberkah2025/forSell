@@ -40,6 +40,18 @@ class ExactLinearAlgebraTests(unittest.TestCase):
         result = rational_determinant({"matrix": [["1/2", "2"], ["3", "4"]]})
         self.assertEqual(result["determinant"], Fraction(-4))
 
+    def test_exact_matrix_operations_reject_intermediate_rational_growth(self):
+        large = str(1 << 7_000)
+        with self.assertRaises(ScientificMethodError):
+            rational_matrix_multiply({
+                "left": [[large]],
+                "right": [[large]],
+            })
+        with self.assertRaises(ScientificMethodError):
+            rational_determinant({
+                "matrix": [[large, "0"], ["0", large]],
+            })
+
     def test_rational_linear_solver_verifies_zero_residual(self):
         result = rational_solve_linear_system({
             "matrix": [["2", "1"], ["1", "-1"]],
