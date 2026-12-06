@@ -210,7 +210,7 @@ def _decimal_input(value: Any) -> Decimal:
 
 def _compute_pi(precision: int, rounding: str) -> Decimal:
     """Compute pi with the Chudnovsky series using guard digits."""
-    with localcontext(Context(prec=precision + 12, rounding=_ROUNDING_MODES[rounding])) as ctx:
+    with localcontext(Context(prec=precision + 12, rounding=_ROUNDING_MODES[rounding])):
         terms = precision // 14 + 2
         multiplier = 1
         linear = 13_591_409
