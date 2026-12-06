@@ -8,7 +8,6 @@ all host data is confidential from trusted application code.
 from __future__ import annotations
 
 import ctypes
-import errno
 import os
 from pathlib import Path
 import signal
@@ -192,7 +191,6 @@ def _worker_main() -> int:
     # worker only dispatches the closed built-in registry; JSON never supplies code.
     import engine.experiment_runner as experiment_runner
     import engine.exact_math  # noqa: F401
-    import engine.pbe  # noqa: F401
     from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
 
     temporary_directory = os.environ.get("FORESELL_WORKER_TEMP")
