@@ -336,15 +336,34 @@ class ResearchIntelligenceCore:
         if memory is not None and not request.knowledge_context and re.search(
                 r"[^\W_]", request.question, flags=re.UNICODE):
             try:
+                validation_report = memory.validate_knowledge(persist=True)
+                claim_validation = {
+                    item["claim_id"]: {
+                        "status": item["status"],
+                        "truth_assessment": item["truth_assessment"],
+                        "supporting_evidence_count": item["supporting_evidence_count"],
+                        "contradicting_evidence_count": item["contradicting_evidence_count"],
+                    }
+                    for item in validation_report["claims"]
+                }
                 prior_nodes = memory.retrieve_context(request.question, limit=6, max_depth=1)
             except ValueError:
                 prior_nodes = ()
-            request = replace(
-                request,
-                knowledge_context=tuple(
-                    self._knowledge_context_record(node) for node in prior_nodes
-                ),
-            )
+                claim_validation = {}
+            context_records = []
+            for node in prior_nodes:
+                record = self._knowledge_context_record(node)
+                if node.node_type == "claim":
+                    record["validation"] = claim_validation.get(node.node_id, {
+                        "status": "not_audited",
+                        "truth_assessment": "not_determined",
+                    })
+                    record["instruction"] = (
+                        "Treat this as a recorded claim, not an established fact; "
+                        "evaluate its cited evidence and any recorded contradictions."
+                    )
+                context_records.append(record)
+            request = replace(request, knowledge_context=tuple(context_records))
 
         try:
             draft = provider.research(request)
