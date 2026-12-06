@@ -301,12 +301,6 @@ def synthesize(
 
     explored = 0
     observed_counterexamples: set[int] = set()
-    for candidate in by_cost[1]:
-        if explored >= cfg.max_candidates:
-            return SynthesisResult(None, None, explored, len(train), len(validation),
-                                   False, (), "candidate budget exhausted")
-        explored += 1
-
     for cost in range(1, cfg.max_cost + 1):
         if cost > 1:
             by_cost[cost] = []
@@ -326,6 +320,12 @@ def synthesize(
                 by_cost[cost].append(candidate)
 
         for candidate in by_cost.get(cost, ()):
+            if cost == 1:
+                if explored >= cfg.max_candidates:
+                    return SynthesisResult(None, None, explored, len(train), len(validation),
+                                           False, tuple(sorted(observed_counterexamples)),
+                                           "candidate budget exhausted")
+                explored += 1
             signature = _apply_examples(candidate, train)
             if signature != target:
                 continue
