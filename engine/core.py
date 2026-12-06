@@ -7,12 +7,16 @@ autonomous discovery: acquisition and analysis are explicit provider contracts.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 import hashlib
-from typing import Protocol
+from typing import Any, Protocol
 
 from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes
+from engine.pbe import (
+    Example as PBEExample, Expr as PBEExpr, SynthesisConfig, SynthesisResult,
+    render as render_pbe, synthesize as synthesize_pbe, verify_program as verify_pbe_program,
+)
 from engine.domain import (
     Claim, EvidenceLink, EvidenceRelation, Experiment, ResearchResult,
     SourceSnapshot,
@@ -97,6 +101,42 @@ class StageEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class PBEResearchExecution:
+    name: str
+    result: SynthesisResult
+    artifact_id: str
+    graph_node_id: str
+    related_research_result_id: str | None
+    published_note_path: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema": "FRONTIER-PBE-RESEARCH-EXECUTION-1",
+            "name": self.name,
+            "artifact_id": self.artifact_id,
+            "graph_node_id": self.graph_node_id,
+            "related_research_result_id": self.related_research_result_id,
+            "published_note_path": self.published_note_path,
+            "verified": self.result.verified,
+            "cost": self.result.cost,
+            "explored_candidates": self.result.explored_candidates,
+            "training_examples": self.result.training_examples,
+            "validation_examples": self.result.validation_examples,
+            "counterexamples": list(self.result.counterexamples),
+            "reason": self.result.reason,
+        }
+
+
+def _pbe_expr_dict(expression: PBEExpr) -> dict[str, Any]:
+    value = list(expression.value) if expression.op == "field" else expression.value
+    return {
+        "op": expression.op,
+        "value": value,
+        "args": [_pbe_expr_dict(child) for child in expression.args],
+    }
+
+
+@dataclass(frozen=True, slots=True)
 class ResearchExecution:
     request: ResearchRequest
     bundle: ResearchBundle
@@ -137,6 +177,103 @@ class ResearchIntelligenceCore:
         if (graph_memory is not None and obsidian_vault is not None and
                 getattr(obsidian_vault, "memory", None) is not graph_memory):
             raise ValueError("GraphMemory and ObsidianVault must share the same memory instance")
+
+    def synthesize_program(
+        self,
+        name: str,
+        training_examples: tuple[PBEExample, ...],
+        validation_examples: tuple[PBEExample, ...],
+        config: SynthesisConfig | None = None,
+        related_research_result_id: str | None = None,
+    ) -> PBEResearchExecution:
+        """Run PBE, independently verify it, and persist its artifact and graph record."""
+        if type(name) is not str or not name.strip():
+            raise ValueError("synthesis name must be a non-empty string")
+        if related_research_result_id is not None and (
+                type(related_research_result_id) is not str or
+                not related_research_result_id.strip()):
+            raise ValueError("related_research_result_id must be a non-empty string")
+        training = tuple(training_examples)
+        validation = tuple(validation_examples)
+        cfg = config or SynthesisConfig()
+        result = synthesize_pbe(training, validation, cfg)
+        if result.program is not None:
+            training_failures = verify_pbe_program(result.program, training)
+            validation_failures = verify_pbe_program(result.program, validation)
+            if training_failures or validation_failures:
+                result = replace(
+                    result, verified=False,
+                    counterexamples=tuple(sorted(set(
+                        result.counterexamples + validation_failures
+                    ))),
+                    reason="independent reference interpreter rejected candidate",
+                )
+            elif not validation:
+                result = replace(
+                    result, verified=False,
+                    reason="candidate fits training data; held-out validation required",
+                )
+
+        program_data = _pbe_expr_dict(result.program) if result.program is not None else None
+        payload = {
+            "schema": "FRONTIER-PBE-SYNTHESIS-ARTIFACT-1",
+            "dsl": "FRONTIER-PBE-DSL-1",
+            "name": name,
+            "config": {
+                "max_cost": cfg.max_cost,
+                "max_candidates": cfg.max_candidates,
+                "max_per_training_signature": cfg.max_per_training_signature,
+            },
+            "training": [{"input": item.input, "output": item.output} for item in training],
+            "validation": [{"input": item.input, "output": item.output} for item in validation],
+            "program": program_data,
+            "rendered_program": render_pbe(result.program) if result.program is not None else None,
+            "verified": result.verified,
+            "cost": result.cost,
+            "explored_candidates": result.explored_candidates,
+            "counterexamples": list(result.counterexamples),
+            "reason": result.reason,
+        }
+        artifact_id = self._store.put("pbe.synthesis", canonicalize_to_bytes(payload))
+        node_id = "pbe-synthesis:" + artifact_id
+        memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
+        if memory is not None:
+            with memory.transaction():
+                memory.append_node(node_id, "program_synthesis", {
+                    "name": name,
+                    "artifact_id": artifact_id,
+                    "dsl": "FRONTIER-PBE-DSL-1",
+                    "verified": result.verified,
+                    "cost": result.cost,
+                    "explored_candidates": result.explored_candidates,
+                    "training_examples": result.training_examples,
+                    "validation_examples": result.validation_examples,
+                    "counterexamples": list(result.counterexamples),
+                    "rendered_program": payload["rendered_program"],
+                    "reason": result.reason,
+                })
+                if related_research_result_id is not None:
+                    edge_id = "pbe-research-edge:" + hashlib.sha256(
+                        (node_id + "\0" + related_research_result_id).encode("utf-8")
+                    ).hexdigest()
+                    memory.append_edge(
+                        edge_id, node_id, related_research_result_id, "SYNTHESIZES_FOR",
+                        {"artifact_id": artifact_id, "verified": result.verified},
+                    )
+        note_path = None
+        if self._obsidian_vault is not None:
+            try:
+                note_path = self._obsidian_vault.publish_synthesis_execution(
+                    name, result, artifact_id, related_research_result_id
+                )
+            except Exception as exc:
+                raise ResearchExecutionError(
+                    ResearchStage.PUBLISHED,
+                    f"PBE Obsidian publication failed: {type(exc).__name__}: {exc}",
+                ) from exc
+        return PBEResearchExecution(
+            name, result, artifact_id, node_id, related_research_result_id, note_path
+        )
 
     def run(self, request: ResearchRequest, provider: ResearchProvider) -> ResearchExecution:
         events = [StageEvent(ResearchStage.ACCEPTED, "request accepted")]
