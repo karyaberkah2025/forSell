@@ -118,6 +118,7 @@ class QuranFoundationSearchTests(unittest.TestCase):
         )
         result = client.hadiths_by_ayah("16:69", language="en", limit=5)
         record = result.records[0]
+        self.assertEqual(record.record_id, "hadith:31:en")
         self.assertEqual(record.source_type, "hadith_primary_text")
         self.assertEqual(record.source_metadata["collection"], "bukhari")
         self.assertEqual(len(record.source_metadata["grades"]), 2)
