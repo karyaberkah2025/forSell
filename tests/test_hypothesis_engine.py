@@ -142,5 +142,64 @@ class HypothesisResearchEngineTests(unittest.TestCase):
             )
 
 
+    def test_hypothesis_citations_must_resolve_and_are_linked_in_graph_memory(self):
+        source_id = "c" * 64
+        self.core.graph_memory.append_node(
+            source_id,
+            "literature_source",
+            {
+                "title": "A cited source",
+                "abstract": "Source metadata for a test claim.",
+                "uri": "https://example.invalid/source",
+            },
+        )
+
+        class CitingProvider(DeterministicResearchProvider):
+            def propose_hypotheses(self, request, knowledge_context):
+                self.calls.append("propose")
+                return (HypothesisDraft(
+                    title="Mean claim with source",
+                    statement="The mean of [1, 2, 3, 4, 5] is exactly 3.",
+                    rationale="A cited hypothesis with an independently executable prediction.",
+                    predictions=("The registered method reports 3.",),
+                    falsification_conditions=("A result other than 3 is returned.",),
+                    source_ids=(source_id,),
+                ),)
+
+        result = self.core.run_hypothesis_research(
+            HypothesisResearchRequest(
+                question="Check a cited arithmetic claim.",
+                scope="A single finite data vector.",
+            ),
+            CitingProvider(),
+        )
+        hypothesis_id = result.hypothesis_ids[0]
+        edges = self.core.graph_memory.neighbors(hypothesis_id, "CITES_SOURCE_RECORD")
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0].target_id, source_id)
+
+    def test_failed_computational_run_cannot_be_assessed_as_support(self):
+        class FailedExperimentProvider(DeterministicResearchProvider):
+            def design_experiments(self, request, hypotheses, observations, available_methods, iteration):
+                self.calls.append("design")
+                return (ExperimentPlan(
+                    name="Singular rational inverse must fail",
+                    method="math.rational_inverse.v1",
+                    input_payload={"matrix": [["1", "2"], ["2", "4"]]},
+                    parameters={},
+                    hypothesis_ids=(hypotheses[0]["hypothesis_id"],),
+                    rationale="The singular matrix is a deliberate negative control.",
+                ),)
+
+        with self.assertRaises(HypothesisResearchError):
+            self.core.run_hypothesis_research(
+                HypothesisResearchRequest(
+                    question="Can an exact inverse be returned for a singular matrix?",
+                    scope="The fixed 2x2 rational matrix.",
+                ),
+                FailedExperimentProvider(),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
