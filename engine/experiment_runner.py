@@ -848,7 +848,7 @@ class ExperimentRunner:
                 raise ExperimentRequestError("method is not registered; arbitrary imports and source execution are disabled")
             if self._memory is not None:
                 self._validate_graph_references(request)
-            if request.method in self._builtin_methods:
+            if request.method in self._builtin_methods and request.method != "math.proof.lean4_mathlib.v1":
                 # The parent reads immutable artifacts; only the data snapshot and a
                 # built-in method ID cross the worker boundary. No callbacks or code.
                 raw_inputs = [
@@ -859,6 +859,25 @@ class ExperimentRunner:
                 result, execution_isolation = run_isolated_method(
                     request.method, raw_inputs, protocol_snapshot["parameters"], request.seed,
                 )
+            elif request.method == "math.proof.lean4_mathlib.v1":
+                # Lean/Lake must launch a managed child executable. The standard
+                # numerical worker intentionally denies execve/clone, so a proof
+                # request uses this narrow, AST-generated, no-shell tool boundary.
+                # The Lean adapter accepts only validated AST data and applies a
+                # strict wall-time budget; arbitrary theorem source is never passed.
+                raw_inputs = tuple(
+                    self._store.get(reference.artifact_kind, reference.artifact_id)
+                    for reference in request.inputs
+                )
+                execution_isolation = {
+                    "profile": "managed_external_proof_process",
+                    "isolated": False,
+                    "tool": "Lean 4 + Mathlib",
+                    "shell": False,
+                    "source_policy": "generated_from_validated_polynomial_ast_only",
+                    "timeout_seconds": 20,
+                }
+                result = method(raw_inputs, protocol_snapshot["parameters"], request.seed)
             else:
                 # Programmatic extensions are trusted application code, not JSON plugins.
                 input_decoder = (
@@ -934,6 +953,8 @@ class ExperimentRunner:
             "execution_policy": (
                 "registered_builtin_methods_linux_subprocess_landlock_seccomp"
                 if execution_isolation.get("isolated") is True
+                else "managed_external_lean_proof_process_generated_ast_no_shell_timeout"
+                if execution_isolation.get("profile") == "managed_external_proof_process"
                 else "registered_methods_trusted_application_extension_or_execution_failed"
             ),
             "worker_isolation": execution_isolation,
