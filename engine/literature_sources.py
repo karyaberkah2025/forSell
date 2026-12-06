@@ -140,14 +140,20 @@ def _epmc_record(raw: Any) -> LiteratureRecord:
     if any(type(value) is not str or not value.strip()
            for value in (source, record_id, title)):
         raise LiteratureSourceError("Europe PMC record is missing source, id or title")
-    authors_string = raw.get("authorString") or ""
+    authors_string = raw.get("authorString")
+    if type(authors_string) is not str:
+        authors_string = ""
     authors = tuple(
         item.strip() for item in authors_string.split(",") if item.strip()
     )
     doi = raw.get("doi")
     if type(doi) is not str or not doi.strip():
         doi = None
-    pub_types = raw.get("pubTypeList", {}).get("pubType", [])
+    pub_type_container = raw.get("pubTypeList")
+    pub_types = (
+        pub_type_container.get("pubType", [])
+        if type(pub_type_container) is dict else []
+    )
     if type(pub_types) is not list:
         pub_types = []
     source_type = "; ".join(
@@ -156,9 +162,13 @@ def _epmc_record(raw: Any) -> LiteratureRecord:
     journal = raw.get("journalTitle")
     if type(journal) is not str or not journal.strip():
         journal_info = raw.get("journalInfo")
-        journal = (
-            journal_info.get("journal", {}).get("title")
+        journal_data = (
+            journal_info.get("journal")
             if type(journal_info) is dict else None
+        )
+        journal = (
+            journal_data.get("title")
+            if type(journal_data) is dict else None
         )
     if type(journal) is not str or not journal.strip():
         journal = None
@@ -301,6 +311,8 @@ def search_arxiv(
             url, timeout_seconds=timeout_seconds, user_agent=user_agent, opener=opener,
         )
         _ARXIV_LAST_CALL = time.monotonic()
+    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        raise LiteratureSourceError("arXiv XML document types and entities are not accepted")
     try:
         root = ET.fromstring(raw)
     except ET.ParseError as exc:
