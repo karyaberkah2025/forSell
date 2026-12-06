@@ -97,17 +97,41 @@ def _get_field(record: dict[str, Any], path: tuple[str, ...]) -> Any:
 
 
 def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
-    """Interpret one DSL expression without eval(), imports, or side effects."""
+    """Interpret one structurally valid DSL expression without eval() or side effects."""
+    if type(expr) is not Expr or type(record) is not dict:
+        raise TypeError("expected Expr and dict input")
     op = expr.op
+    if type(op) is not str:
+        raise SynthesisError("DSL operation must be a string")
+    unary = {"abs", "neg", "not", "len", "sum", "min", "max",
+             "sorted", "reverse", "unique", "lower", "upper", "strip"}
+    binary = {"add", "sub", "mul", "floordiv", "mod", "eq", "lt", "gt",
+              "and", "or", "concat", "contains", "starts_with"}
     if op == "field":
+        if expr.args or type(expr.value) is not tuple or not expr.value or any(
+                type(part) is not str or not part for part in expr.value):
+            raise SynthesisError("malformed field expression")
         return _get_field(record, expr.value)
     if op == "const":
+        if expr.args:
+            raise SynthesisError("constant expression cannot have arguments")
+        _canonical(expr.value)
         return expr.value
     if op == "if":
+        if len(expr.args) != 3:
+            raise SynthesisError("if requires exactly three arguments")
         condition = evaluate(expr.args[0], record)
         if type(condition) is not bool:
             raise TypeError("if condition must be boolean")
         return evaluate(expr.args[1] if condition else expr.args[2], record)
+    if op in unary:
+        if len(expr.args) != 1:
+            raise SynthesisError(op + " requires exactly one argument")
+    elif op in binary:
+        if len(expr.args) != 2:
+            raise SynthesisError(op + " requires exactly two arguments")
+    else:
+        raise SynthesisError("unknown DSL operation: " + op)
     values = [evaluate(arg, record) for arg in expr.args]
 
     if op == "add":
