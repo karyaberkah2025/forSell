@@ -89,7 +89,7 @@ class GraphMemoryTests(unittest.TestCase):
         with self.assertRaises(Exception):
             self.memory._db.execute("DELETE FROM graph_events")
         self.assertEqual(self.memory.verify_event_chain(), ())
-\n
+
     def test_research_bundle_projection_rolls_back_as_one_unit(self):
         from engine.core import (
             ClaimDraft, EvidenceDraft, ResearchDraft, ResearchIntelligenceCore,
