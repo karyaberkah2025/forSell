@@ -224,11 +224,20 @@ class ResearchIntelligenceCore:
     @classmethod
     def open_workspace(cls, workspace_dir, *, max_artifact_size=None):
         """Open a durable Research Core workspace with colocated artifacts and Graph Memory."""
+        import os
+        import stat
         from pathlib import Path
 
         root = Path(workspace_dir).expanduser()
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         root = root.resolve(strict=True)
+        root_stat = os.stat(root, follow_symlinks=False)
+        if not stat.S_ISDIR(root_stat.st_mode):
+            raise NotADirectoryError(str(root))
+        if root_stat.st_uid != os.geteuid():
+            raise PermissionError("workspace directory must be owned by the effective UID")
+        if stat.S_IMODE(root_stat.st_mode) & 0o077:
+            raise PermissionError("workspace directory must have owner-only permissions (0700)")
         artifacts_dir = root / "artifacts"
         if max_artifact_size is None:
             store = ContentAddressedArtifactStore(artifacts_dir)
