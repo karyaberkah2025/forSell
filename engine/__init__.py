@@ -1,6 +1,6 @@
 """Research Core public API."""
 from engine.core import (
-    ClaimDraft, EvidenceDraft, ExperimentDraft, ResearchDraft,
+    ClaimDraft, EvidenceDraft, ExperimentDraft, PBEResearchExecution, ResearchDraft,
     ResearchExecution, ResearchExecutionError, ResearchIntelligenceCore,
     ResearchRequest, ResearchStage, SourceMaterial,
 )
@@ -21,7 +21,7 @@ __all__ = [
     "PBEExample", "PBEExpr", "SynthesisConfig", "SynthesisResult",
     "synthesize_pbe", "verify_pbe_program",
     "ObsidianNote", "ObsidianVault", "PublishedResearchNotes", "VaultError", "VaultSyncReport", "WikiLink", "validate_canvas",
-    "ExperimentDraft", "ResearchBundle", "ResearchDraft", "ResearchExecution",
+    "PBEResearchExecution", "ExperimentDraft", "ResearchBundle", "ResearchDraft", "ResearchExecution",
     "ResearchExecutionError", "ResearchIntelligenceCore", "ResearchRequest",
     "ResearchResult", "ResearchStage", "SourceMaterial", "SourceSnapshot",
     "VerificationReport", "stable_id", "verify_research_result",
