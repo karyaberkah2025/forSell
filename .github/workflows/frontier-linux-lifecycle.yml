@@ -61,7 +61,7 @@ jobs:
           sudo mkdir "$parent/init"
           printf '%s\n' "$main_pid" | sudo tee "$parent/init/cgroup.procs" >/dev/null
           printf '+cpu +memory +pids\n' | sudo tee "$parent/cgroup.subtree_control" >/dev/null
-          sudo chown "$runner_uid:$runner_gid" "$parent"
+          sudo chown "$runner_uid:$runner_gid" "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
           stat -c '%U:%G %a %n' "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
           printf 'CONTROLLERS_AVAILABLE='; cat "$parent/cgroup.controllers"
           printf 'CONTROLLERS_ENABLED='; cat "$parent/cgroup.subtree_control"
