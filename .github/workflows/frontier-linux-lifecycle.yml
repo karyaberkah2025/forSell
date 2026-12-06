@@ -43,7 +43,7 @@ jobs:
             --property=Delegate=yes \
             --property=TasksMax=infinity \
             --property=KillMode=control-group \
-            /bin/bash -c 'set -eux; mkdir init; printf "%s\n" "$" > init/cgroup.procs; printf "+cpu +memory +pids\n" > cgroup.subtree_control; exec sleep infinity'
+            /usr/bin/sleep infinity
           for attempt in $(seq 1 20); do
             state="$(systemctl is-active "$unit" 2>/dev/null || true)"
             relative="$(systemctl show --property=ControlGroup --value "$unit" 2>/dev/null || true)"
@@ -56,6 +56,11 @@ jobs:
             exit 1
           fi
           parent="/sys/fs/cgroup$relative"
+          main_pid="$(systemctl show --property=MainPID --value "$unit")"
+          test "$main_pid" -gt 1
+          sudo mkdir "$parent/init"
+          printf '%s\\n' "$main_pid" | sudo tee "$parent/init/cgroup.procs" >/dev/null
+          printf '+cpu +memory +pids\\n' | sudo tee "$parent/cgroup.subtree_control" >/dev/null
           sudo chown "$runner_uid:$runner_gid" "$parent"
           stat -c '%U:%G %a %n' "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
           printf 'CONTROLLERS_AVAILABLE='; cat "$parent/cgroup.controllers"
