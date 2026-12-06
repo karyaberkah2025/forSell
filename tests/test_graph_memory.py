@@ -84,6 +84,40 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertTrue(self.memory.neighbors(result.node_id))
         self.assertEqual(self.memory.verify_event_chain(), ())
 
+    def test_backlinks_and_directional_breadth_first_traversal(self):
+        self.memory.append_node("note-a", "note", {"title": "A"})
+        self.memory.append_node("note-b", "note", {"title": "B"})
+        self.memory.append_node("note-c", "note", {"title": "C"})
+        self.memory.append_edge("edge-ab", "note-a", "note-b", "LINKS_TO")
+        self.memory.append_edge("edge-bc", "note-b", "note-c", "DERIVED_FROM")
+
+        self.assertEqual(
+            [(edge.source_id, edge.target_id) for edge in self.memory.backlinks("note-c")],
+            [("note-b", "note-c")],
+        )
+        self.assertEqual(
+            [node.node_id for node in self.memory.traverse(
+                "note-a", max_depth=2, direction="outgoing"
+            )],
+            ["note-a", "note-b", "note-c"],
+        )
+        self.assertEqual(
+            [node.node_id for node in self.memory.traverse(
+                "note-c", max_depth=2, direction="incoming"
+            )],
+            ["note-c", "note-b", "note-a"],
+        )
+
+    def test_event_chain_detects_payload_tampering_after_trigger_bypass(self):
+        self.memory.append_node("tamper-node", "claim", {"statement": "original"})
+        self.memory._db.execute("DROP TRIGGER graph_events_no_update")
+        self.memory._db.execute(
+            "UPDATE graph_events SET payload=? WHERE sequence=1",
+            (b'{"node_id":"tampered"}',),
+        )
+        errors = self.memory.verify_event_chain()
+        self.assertTrue(any("hash mismatch" in error for error in errors))
+
     def test_event_log_cannot_be_updated_or_deleted(self):
         self.memory.append_node("n", "claim", {"statement": "immutable event"})
         with self.assertRaises(Exception):
