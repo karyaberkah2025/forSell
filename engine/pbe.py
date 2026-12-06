@@ -1,0 +1,352 @@
+"""Bounded, typed-by-execution program synthesis from input/output examples.
+
+The synthesizer searches a side-effect-free expression DSL. It does not execute
+Python source, memorize rows, or claim completeness outside its declared grammar
+and cost bound. Validation examples are held out from grammar constant discovery
+and candidate generation; they are used only to reject overfitting candidates.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import math
+from typing import Any, Iterable
+
+
+class SynthesisError(ValueError):
+    """Invalid synthesis request or unsupported example value."""
+
+
+@dataclass(frozen=True, slots=True)
+class Example:
+    input: dict[str, Any]
+    output: Any
+
+
+@dataclass(frozen=True, slots=True)
+class Expr:
+    op: str
+    args: tuple["Expr", ...] = ()
+    value: Any = None
+
+
+@dataclass(frozen=True, slots=True)
+class SynthesisResult:
+    program: Expr | None
+    cost: int | None
+    explored_candidates: int
+    training_examples: int
+    validation_examples: int
+    verified: bool
+    counterexamples: tuple[int, ...]
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class SynthesisConfig:
+    max_cost: int = 6
+    max_candidates: int = 30000
+    max_per_training_signature: int = 8
+
+    def __post_init__(self) -> None:
+        if type(self.max_cost) is not int or not 1 <= self.max_cost <= 12:
+            raise ValueError("max_cost must be an integer in [1, 12]")
+        if type(self.max_candidates) is not int or not 1 <= self.max_candidates <= 250000:
+            raise ValueError("max_candidates must be an integer in [1, 250000]")
+        if (type(self.max_per_training_signature) is not int or
+                not 1 <= self.max_per_training_signature <= 64):
+            raise ValueError("max_per_training_signature must be in [1, 64]")
+
+
+def _canonical(value: Any) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                          separators=(",", ":"), allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise SynthesisError("examples must contain JSON-compatible finite values") from exc
+
+
+def _field_paths(value: Any, prefix: tuple[str, ...] = ()) -> Iterable[tuple[str, ...]]:
+    if type(value) is dict:
+        for key in sorted(value):
+            if type(key) is not str:
+                continue
+            path = prefix + (key,)
+            yield path
+            yield from _field_paths(value[key], path)
+
+
+def _scalar_leaves(value: Any) -> Iterable[Any]:
+    if type(value) is dict:
+        for key in sorted(value):
+            yield from _scalar_leaves(value[key])
+    elif type(value) is list:
+        for item in value:
+            yield from _scalar_leaves(item)
+    elif value is None or type(value) in (bool, int, float, str):
+        yield value
+
+
+def _get_field(record: dict[str, Any], path: tuple[str, ...]) -> Any:
+    current: Any = record
+    for key in path:
+        if type(current) is not dict or key not in current:
+            raise KeyError(".".join(path))
+        current = current[key]
+    return current
+
+
+def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
+    """Interpret one DSL expression without eval(), imports, or side effects."""
+    op = expr.op
+    if op == "field":
+        return _get_field(record, expr.value)
+    if op == "const":
+        return expr.value
+    values = [evaluate(arg, record) for arg in expr.args]
+
+    if op == "add":
+        if type(values[0]) not in (int, float) or type(values[1]) not in (int, float):
+            raise TypeError("add requires numbers")
+        return values[0] + values[1]
+    if op == "sub":
+        if type(values[0]) not in (int, float) or type(values[1]) not in (int, float):
+            raise TypeError("sub requires numbers")
+        return values[0] - values[1]
+    if op == "mul":
+        if type(values[0]) not in (int, float) or type(values[1]) not in (int, float):
+            raise TypeError("mul requires numbers")
+        return values[0] * values[1]
+    if op == "floordiv":
+        if type(values[0]) is not int or type(values[1]) is not int or values[1] == 0:
+            raise TypeError("floordiv requires integers and nonzero divisor")
+        return values[0] // values[1]
+    if op == "mod":
+        if type(values[0]) is not int or type(values[1]) is not int or values[1] == 0:
+            raise TypeError("mod requires integers and nonzero divisor")
+        return values[0] % values[1]
+    if op == "eq":
+        return type(values[0]) is type(values[1]) and values[0] == values[1]
+    if op in ("lt", "gt"):
+        if type(values[0]) is not type(values[1]) or type(values[0]) not in (int, float, str):
+            raise TypeError("ordered comparison requires matching numeric or string types")
+        return values[0] < values[1] if op == "lt" else values[0] > values[1]
+    if op in ("and", "or"):
+        if type(values[0]) is not bool or type(values[1]) is not bool:
+            raise TypeError("boolean operator requires booleans")
+        return values[0] and values[1] if op == "and" else values[0] or values[1]
+    if op == "not":
+        if type(values[0]) is not bool:
+            raise TypeError("not requires a boolean")
+        return not values[0]
+    if op == "if":
+        if type(values[0]) is not bool:
+            raise TypeError("if condition must be boolean")
+        return values[1] if values[0] else values[2]
+    if op == "concat":
+        if type(values[0]) is not str or type(values[1]) is not str:
+            raise TypeError("concat requires strings")
+        return values[0] + values[1]
+    if op == "contains":
+        if type(values[0]) is not str or type(values[1]) is not str:
+            raise TypeError("contains requires strings")
+        return values[1] in values[0]
+    if op == "starts_with":
+        if type(values[0]) is not str or type(values[1]) is not str:
+            raise TypeError("starts_with requires strings")
+        return values[0].startswith(values[1])
+    if op == "len":
+        if type(values[0]) not in (str, list, dict):
+            raise TypeError("len requires a string, list, or record")
+        return len(values[0])
+    if op == "sum":
+        if type(values[0]) is not list or any(type(x) not in (int, float) for x in values[0]):
+            raise TypeError("sum requires a numeric list")
+        return sum(values[0])
+    if op in ("min", "max"):
+        if type(values[0]) not in (list, str) or not values[0]:
+            raise TypeError(op + " requires a non-empty list or string")
+        if type(values[0]) is list and any(type(x) is not type(values[0][0]) for x in values[0]):
+            raise TypeError(op + " requires homogeneous list values")
+        return min(values[0]) if op == "min" else max(values[0])
+    if op == "sorted":
+        if type(values[0]) is not list:
+            raise TypeError("sorted requires a list")
+        return sorted(values[0])
+    if op == "reverse":
+        if type(values[0]) not in (list, str):
+            raise TypeError("reverse requires a list or string")
+        return values[0][::-1]
+    if op == "unique":
+        if type(values[0]) is not list:
+            raise TypeError("unique requires a list")
+        seen: set[str] = set()
+        result = []
+        for item in values[0]:
+            key = _canonical(item)
+            if key not in seen:
+                seen.add(key)
+                result.append(item)
+        return result
+    if op in ("lower", "upper", "strip"):
+        if type(values[0]) is not str:
+            raise TypeError(op + " requires a string")
+        return values[0].lower() if op == "lower" else (
+            values[0].upper() if op == "upper" else values[0].strip()
+        )
+    if op == "abs":
+        if type(values[0]) not in (int, float):
+            raise TypeError("abs requires a number")
+        return abs(values[0])
+    if op == "neg":
+        if type(values[0]) not in (int, float):
+            raise TypeError("neg requires a number")
+        return -values[0]
+    raise SynthesisError("unknown DSL operation: " + op)
+
+
+def render(expr: Expr) -> str:
+    if expr.op == "field":
+        return ".".join(expr.value)
+    if expr.op == "const":
+        return repr(expr.value)
+    if expr.op == "if":
+        return f"if({render(expr.args[0])}, {render(expr.args[1])}, {render(expr.args[2])})"
+    if len(expr.args) == 1:
+        return f"{expr.op}({render(expr.args[0])})"
+    return f"{expr.op}(" + ", ".join(render(arg) for arg in expr.args) + ")"
+
+
+def _apply_examples(expr: Expr, examples: tuple[Example, ...]) -> tuple[str, ...] | None:
+    outputs = []
+    try:
+        for example in examples:
+            value = evaluate(expr, example.input)
+            outputs.append(_canonical(value))
+    except (ArithmeticError, KeyError, TypeError, ValueError, SynthesisError):
+        return None
+    return tuple(outputs)
+
+
+def _candidate_expressions(cost: int, by_cost: dict[int, list[Expr]]) -> Iterable[Expr]:
+    unary = ("abs", "neg", "not", "len", "sum", "min", "max",
+             "sorted", "reverse", "unique", "lower", "upper", "strip")
+    binary = ("add", "sub", "mul", "floordiv", "mod", "eq", "lt", "gt",
+              "and", "or", "concat", "contains", "starts_with")
+    for child_cost in range(1, cost):
+        if child_cost + 1 == cost:
+            for child in by_cost.get(child_cost, ()):
+                for op in unary:
+                    yield Expr(op, (child,))
+    for left_cost in range(1, cost - 1):
+        right_cost = cost - left_cost - 1
+        if right_cost < 1:
+            continue
+        for left in by_cost.get(left_cost, ()):
+            for right in by_cost.get(right_cost, ()):
+                for op in binary:
+                    yield Expr(op, (left, right))
+    # Conditional expressions are deliberately more expensive than arithmetic
+    # and comparisons, making the search prefer simpler general explanations.
+    for cond_cost in range(1, cost - 2):
+        for then_cost in range(1, cost - cond_cost - 1):
+            else_cost = cost - cond_cost - then_cost - 1
+            if else_cost < 1:
+                continue
+            for cond in by_cost.get(cond_cost, ()):
+                for then_expr in by_cost.get(then_cost, ()):
+                    for else_expr in by_cost.get(else_cost, ()):
+                        yield Expr("if", (cond, then_expr, else_expr))
+
+
+def synthesize(
+    training_examples: Iterable[Example],
+    validation_examples: Iterable[Example],
+    config: SynthesisConfig | None = None,
+) -> SynthesisResult:
+    """Find the lowest-cost DSL expression matching train and held-out examples.
+
+    Validation inputs are never used to discover fields or constants. If no
+    held-out examples are supplied, a candidate may be found but is not marked
+    verified. The search is bounded and makes no completeness claim.
+    """
+    cfg = config or SynthesisConfig()
+    train = tuple(training_examples)
+    validation = tuple(validation_examples)
+    if not train:
+        raise SynthesisError("at least one training example is required")
+    if any(type(item) is not Example or type(item.input) is not dict for item in train + validation):
+        raise SynthesisError("examples must be Example instances with dict inputs")
+    train_inputs = {_canonical(item.input) for item in train}
+    if any(_canonical(item.input) in train_inputs for item in validation):
+        raise SynthesisError("validation inputs must be disjoint from training inputs")
+    for item in train + validation:
+        _canonical(item.output)
+        _canonical(item.input)
+
+    target = tuple(_canonical(item.output) for item in train)
+    paths = sorted({path for item in train for path in _field_paths(item.input)})
+    constants: dict[str, Any] = {}
+    for item in train:
+        for value in _scalar_leaves(item.input):
+            constants.setdefault(_canonical(value), value)
+    for value in (None, False, True, -1, 0, 1, ""):
+        constants.setdefault(_canonical(value), value)
+
+    by_cost: dict[int, list[Expr]] = {1: []}
+    for path in paths:
+        by_cost[1].append(Expr("field", value=path))
+    for key in sorted(constants):
+        by_cost[1].append(Expr("const", value=constants[key]))
+
+    explored = 0
+    for cost in range(1, cfg.max_cost + 1):
+        if cost > 1:
+            by_cost[cost] = []
+            seen_signatures: dict[tuple[str, ...], int] = {}
+            for candidate in _candidate_expressions(cost, by_cost):
+                if explored >= cfg.max_candidates:
+                    return SynthesisResult(None, None, explored, len(train), len(validation),
+                                           False, (), "candidate budget exhausted")
+                signature = _apply_examples(candidate, train)
+                if signature is None:
+                    continue
+                explored += 1
+                count = seen_signatures.get(signature, 0)
+                if count >= cfg.max_per_training_signature:
+                    continue
+                seen_signatures[signature] = count + 1
+                by_cost[cost].append(candidate)
+
+        for candidate in by_cost.get(cost, ()):
+            signature = _apply_examples(candidate, train)
+            if signature != target:
+                continue
+            if not validation:
+                return SynthesisResult(candidate, cost, explored, len(train), 0,
+                                       False, (), "candidate fits training data; held-out validation required")
+            failures = tuple(
+                index for index, example in enumerate(validation)
+                if _safe_eval(candidate, example.input) != _canonical(example.output)
+            )
+            if not failures:
+                return SynthesisResult(candidate, cost, explored, len(train), len(validation),
+                                       True, (), "training and held-out validation passed")
+    return SynthesisResult(None, None, explored, len(train), len(validation), False, (),
+                           "no candidate within the configured DSL and cost bound")
+
+
+def _safe_eval(expr: Expr, record: dict[str, Any]) -> str | None:
+    try:
+        return _canonical(evaluate(expr, record))
+    except (ArithmeticError, KeyError, TypeError, ValueError, SynthesisError):
+        return None
+
+
+def verify_program(program: Expr, examples: Iterable[Example]) -> tuple[int, ...]:
+    """Independent execution check; returns indices of examples not satisfied."""
+    failures = []
+    for index, example in enumerate(tuple(examples)):
+        if _safe_eval(program, example.input) != _canonical(example.output):
+            failures.append(index)
+    return tuple(failures)
