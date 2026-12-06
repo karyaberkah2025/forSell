@@ -664,7 +664,7 @@ class Lean4MathlibBackend:
         mathlib_missing = (
             "unknown module prefix" in lowered_diagnostic
             or "unknown package 'mathlib'" in lowered_diagnostic
-            or "unknown package \\"mathlib\\"" in lowered_diagnostic
+            or "unknown package mathlib" in lowered_diagnostic
             or ("mathlib" in lowered_diagnostic and "module" in lowered_diagnostic
                 and ("not found" in lowered_diagnostic or "does not exist" in lowered_diagnostic))
         )
