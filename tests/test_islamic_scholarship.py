@@ -56,6 +56,11 @@ class IslamicScholarshipTests(unittest.TestCase):
             disagreement_note="Other scholars differ",
         )
         self.assertEqual(record["evidence_type"], "scholarly_interpretation")
+        self.assertFalse(record["text_verified"])
+        self.assertEqual(
+            record["position_status"],
+            "user_attested_not_independently_verified",
+        )
         self.assertEqual(record["empirical_validation_status"], "not_assessed")
         with self.assertRaises(ValueError):
             register_scholar_opinion(
