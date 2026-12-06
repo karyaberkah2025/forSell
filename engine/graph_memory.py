@@ -375,7 +375,7 @@ class GraphMemory:
             raise ValueError("search text must be non-empty")
         if type(limit) is not int or not 1 <= limit <= 500:
             raise ValueError("limit must be in [1, 500]")
-        tokens = re.findall(r"[^\\W_]+", text.casefold(), flags=re.UNICODE)
+        tokens = re.findall(r"[^\W_]+", text.casefold(), flags=re.UNICODE)
         if not tokens:
             raise ValueError("search text must contain at least one searchable term")
         with self._lock:
