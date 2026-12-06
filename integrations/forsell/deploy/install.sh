@@ -1,11 +1,50 @@
 #!/bin/sh
 set -eu
+
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/../../.." && pwd)
 DONOR="$ROOT/deploy"
 INTEGRATION="$ROOT/integrations/forsell/deploy"
+APP_ROOT=/opt/forsell
+BUILD="$ROOT/api/target/release/forsell-api"
 
-# Validate the exact pinned BedRock sudoers contract before installing it.
+fail() {
+  printf 'forSell install: ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+# This installer is deliberately run as root, but Rust is built as the
+# invoking operator when cargo is installed in that user's rustup directory.
+[ "$(id -u)" -eq 0 ] || fail "run with sudo/root"
+command -v python3 >/dev/null 2>&1 || fail "python3 is required"
+command -v visudo >/dev/null 2>&1 || fail "visudo is required"
+command -v openssl >/dev/null 2>&1 || fail "openssl is required"
+command -v sha256sum >/dev/null 2>&1 || fail "sha256sum is required"
+command -v systemctl >/dev/null 2>&1 || fail "systemd/systemctl is required"
+
+cd "$ROOT"
+python3 scripts/verify_source_pins.py
+
+# Compile before changing host accounts, services, or installed files.
+if command -v cargo >/dev/null 2>&1; then
+  cargo build --release --manifest-path "$ROOT/api/Cargo.toml"
+elif [ -n "${SUDO_USER:-}" ]; then
+  operator_home=$(getent passwd "$SUDO_USER" | cut -d: -f6)
+  operator_cargo="$operator_home/.cargo/bin/cargo"
+  [ -x "$operator_cargo" ] || fail "cargo not found; install Rust stable for root or $SUDO_USER"
+  sudo -u "$SUDO_USER" env \
+    HOME="$operator_home" \
+    PATH="$operator_home/.cargo/bin:/usr/local/bin:/usr/bin:/bin" \
+    "$operator_cargo" build --release --manifest-path "$ROOT/api/Cargo.toml"
+else
+  fail "cargo is required to build api/Cargo.toml"
+fi
+[ -f "$BUILD" ] && [ ! -L "$BUILD" ] || fail "Rust build did not produce api/target/release/forsell-api"
+
+# Validate the donor's privileged command policy before installing it.
 visudo -cf "$DONOR/sudoers-bedrock"
+
+# Do not replace code underneath a running service.
+systemctl stop forsell-api.service bedrock-control.service 2>/dev/null || true
 
 getent group bedrock >/dev/null 2>&1 || groupadd -r bedrock
 getent group bedrock-ctl >/dev/null 2>&1 || groupadd -r bedrock-ctl
@@ -25,11 +64,43 @@ while [ "$i" -lt 128 ]; do
   i=$((i + 1))
 done
 
+# Monitor needs search permission for the per-run socket directories.
+set -- bedrock bedrock-ctl
+i=0
+while [ "$i" -lt 128 ]; do
+  set -- "$@" "bedrock-vm$i"
+  i=$((i + 1))
+done
+usermod -aG "$(printf '%s,' "$@" | sed 's/,$//')" bedrock-mon
+
 install -d -o root -g bedrock -m 0751 /var/lib/bedrock
 install -d -o root -g bedrock -m 0750 /var/lib/bedrock/run
 install -d -o root -g root -m 0755 /var/lib/bedrock/img
 install -o root -g root -m 0755 "$DONOR/bedrock-launch" /usr/local/sbin/bedrock-launch
 install -o root -g root -m 0440 "$DONOR/sudoers-bedrock" /etc/sudoers.d/bedrock
+
+# Install the exact runtime packages used by the systemd control daemon.
+[ ! -L "$APP_ROOT" ] || fail "$APP_ROOT must not be a symlink"
+install -d -o root -g root -m 0755 "$APP_ROOT"
+stage=$(mktemp -d /opt/.forsell-stage.XXXXXX)
+trap 'rm -rf "$stage"' EXIT HUP INT TERM
+cp -a "$ROOT/bedrock" "$ROOT/engine" "$ROOT/forsell_control" "$stage/"
+chown -R root:root "$stage"
+find "$stage" -type d -exec chmod 0755 {} +
+find "$stage" -type f -exec chmod 0644 {} +
+for package in bedrock engine forsell_control; do
+  rm -rf "$APP_ROOT/$package"
+  mv "$stage/$package" "$APP_ROOT/$package"
+done
+rmdir "$stage"
+trap - EXIT HUP INT TERM
+install -o root -g root -m 0755 "$BUILD" /usr/local/bin/forsell-api
+
+# Fail installation if the deployed Python module graph cannot be imported.
+PYTHONPATH="$APP_ROOT" python3 -m compileall -q \
+  "$APP_ROOT/bedrock" "$APP_ROOT/engine" "$APP_ROOT/forsell_control"
+PYTHONPATH="$APP_ROOT" python3 -c \
+  'from forsell_control.control_daemon import BedRockControl, main; from bedrock.service import build_monitor; print("FORSELL_PYTHON_IMPORT=PASS")'
 
 install -d -o bedrock-mon -g bedrock-api -m 0700 /var/lib/bedrock/state
 install -d -o root -g root -m 0755 /etc/bedrock /etc/forsell
@@ -59,5 +130,7 @@ install -o root -g root -m 0644 "$INTEGRATION/forsell-api.service" /etc/systemd/
 systemctl daemon-reload
 
 printf '%s\n' "forSell BedRock host integration installed."
-printf '%s\n' "Install VM images at /var/lib/bedrock/img/vmlinuz and initramfs.gz."
-printf '%s\n' "Build api/Cargo.toml and install api/target/release/forsell-api before starting forsell-api.service."
+printf '%s\n' "Rust API built and installed at /usr/local/bin/forsell-api."
+printf '%s\n' "Python runtime installed at /opt/forsell (import smoke test passed)."
+printf '%s\n' "Provision VM images at /var/lib/bedrock/img/vmlinuz and initramfs.gz."
+printf '%s\n' "Start with: systemctl enable --now bedrock-control.service forsell-api.service"

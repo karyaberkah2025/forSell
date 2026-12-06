@@ -18,6 +18,8 @@ on:
     paths:
       - "api/**"
       - "bedrock/**"
+      - "forsell_control/**"
+      - "integrations/forsell/deploy/**"
       - "deploy/**"
       - "spec/**"
       - "tests/bedrock/**"
@@ -116,21 +118,18 @@ jobs:
           EOF
           chmod +x init
           find . | sudo cpio -o -H newc -R 0:0 2>/dev/null | gzip > /tmp/initramfs.gz
-      - name: Install privileged launcher
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build, install and smoke-test the integrated host runtime
         run: |
           set -e
           sudo sh integrations/forsell/deploy/install.sh
+          sudo test -x /usr/local/bin/forsell-api
+          sudo test -r /opt/forsell/forsell_control/control_daemon.py
+          sudo test -r /opt/forsell/bedrock/monitor.py
+          sudo test -r /opt/forsell/engine/artifact_store.py
           sudo install -m 0644 -o root -g root /tmp/vmlinuz /var/lib/bedrock/img/vmlinuz
           sudo install -m 0644 -o root -g root /tmp/initramfs.gz /var/lib/bedrock/img/initramfs.gz
           sudo usermod -aG bedrock,bedrock-ctl runner
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build and install Rust API
-        run: |
-          cargo build --release --manifest-path api/Cargo.toml
-          sudo install -o root -g root -m 0755 api/target/release/forsell-api /usr/local/bin/forsell-api
-          sudo install -d -o root -g root -m 0755 /opt/forsell
-          sudo cp -a "$GITHUB_WORKSPACE"/. /opt/forsell/
-          sudo chown -R root:root /opt/forsell
       - name: Provision test-only service credentials
         run: |
           set -e
@@ -201,6 +200,25 @@ jobs:
             sudo journalctl -u bedrock-control.service -n 100 --no-pager || true
             sudo systemctl status "bedrock-run-$run_id.service" --no-pager || true
             sudo journalctl -u "bedrock-run-$run_id.service" -n 100 --no-pager || true
+            sock="/var/lib/bedrock/run/$run_id/sock/b.sock"
+            sudo systemctl show bedrock-control.service -p User -p Group -p SupplementaryGroups || true
+            pid=$(sudo systemctl show -p MainPID --value bedrock-control.service || true)
+            if [ -n "$pid" ] && [ -r "/proc/$pid/status" ]; then
+              sudo awk '/^(Uid|Gid|Groups):/' "/proc/$pid/status" || true
+            fi
+            sudo id bedrock-mon || true
+            sudo getent group bedrock || true
+            sudo namei -l "$sock" || true
+            sudo stat -c '%A %a %u:%g %U:%G %n' \
+              /var/lib/bedrock /var/lib/bedrock/run \
+              "/var/lib/bedrock/run/$run_id" \
+              "/var/lib/bedrock/run/$run_id/sock" "$sock" || true
+            sudo -u bedrock-mon test -x "/var/lib/bedrock/run/$run_id/sock" \
+              && echo "BEDROCK_MON_SOCKET_DIR_SEARCH=PASS" \
+              || echo "BEDROCK_MON_SOCKET_DIR_SEARCH=FAIL"
+            sudo -u bedrock-mon test -w "$sock" \
+              && echo "BEDROCK_MON_SOCKET_WRITE=PASS" \
+              || echo "BEDROCK_MON_SOCKET_WRITE=FAIL"
             sudo find "/var/lib/bedrock/run/$run_id" -maxdepth 3 -type f -ls || true
             sudo cat "$log" || true
             exit 1
