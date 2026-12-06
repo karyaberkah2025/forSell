@@ -18,6 +18,25 @@ from contextlib import contextmanager
 from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
 
 
+def _searchable_text(value: Any) -> str:
+    """Extract human text before JSON escaping so Unicode/newlines tokenize correctly."""
+    if type(value) is str:
+        return value
+    if type(value) is dict:
+        parts = []
+        for key in sorted(value):
+            parts.append(str(key))
+            parts.append(_searchable_text(value[key]))
+        return " ".join(part for part in parts if part)
+    if type(value) in (list, tuple):
+        return " ".join(part for item in value if (part := _searchable_text(item)))
+    if value is None or type(value) is bool:
+        return ""
+    if type(value) in (int, float):
+        return str(value)
+    return ""
+
+
 @dataclass(frozen=True, slots=True)
 class GraphNode:
     node_id: str
@@ -114,7 +133,8 @@ class GraphMemory:
             self._db.executemany(
                 "INSERT INTO graph_node_fts(node_id,version,node_type,content) VALUES(?,?,?,?)",
                 [(row["node_id"], row["version"], row["node_type"],
-                  bytes(row["content_json"]).decode("utf-8")) for row in latest_rows],
+                  _searchable_text(parse_json_strict(bytes(row["content_json"]))))
+                 for row in latest_rows],
             )
         except sqlite3.OperationalError:
             # SQLite builds without FTS5 retain the portable LIKE fallback.
@@ -215,7 +235,7 @@ class GraphMemory:
                     self._db.execute(
                         "INSERT INTO graph_node_fts(node_id,version,node_type,content) "
                         "VALUES(?,?,?,?)",
-                        (node_id, version, node_type, encoded.decode("utf-8")),
+                        (node_id, version, node_type, _searchable_text(content)),
                     )
                 if owns_transaction:
                     self._db.execute("COMMIT")
