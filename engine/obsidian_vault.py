@@ -346,7 +346,8 @@ class ObsidianVault:
                     "tags": list(note.tags),
                 }
                 prior = known_paths.get(note.path)
-                if (prior is None or prior.content.get("digest") != note.digest or
+                if (prior is None or prior.content.get("deleted", False) or
+                        prior.content.get("digest") != note.digest or
                         prior.content.get("resolution_digest") != resolution_digest):
                     changed += 1
                 self.memory.append_node(pointer_id, "obsidian_note", pointer_content)
