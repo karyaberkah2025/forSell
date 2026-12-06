@@ -143,9 +143,9 @@ class ResearchCoreTests(unittest.TestCase):
             "Named scholar",
         )
         context = self.core._knowledge_context_record(node)
-        self.assertEqual(context["position_summary"], "A bounded interpretation supplied for source review")
+        self.assertEqual(context["content"]["position_summary"], "A bounded interpretation supplied for source review")
         self.assertEqual(
-            context["position_status"],
+            context["content"]["position_status"],
             "user_attested_not_independently_verified",
         )
 
