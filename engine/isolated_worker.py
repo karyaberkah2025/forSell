@@ -190,7 +190,6 @@ def _worker_main() -> int:
     # Load all application modules before Landlock/seccomp are engaged. The
     # worker only dispatches the closed built-in registry; JSON never supplies code.
     import engine.experiment_runner as experiment_runner
-    import engine.exact_math  # noqa: F401
     from engine.pbe import Expr as _PBEExpr
     if _PBEExpr.__module__ != "engine.pbe":
         raise IsolatedWorkerError("PBE expression contract failed to preload")
