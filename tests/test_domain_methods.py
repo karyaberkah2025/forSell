@@ -139,6 +139,7 @@ class DomainMethodRunnerTests(unittest.TestCase):
                             name="isolated domain research",
                             method=method,
                             inputs=(ArtifactReference("experiment.input", input_id),),
+                            parameters={},
                         ))
                         self.assertEqual(execution.status, "succeeded", execution.error)
                         self.assertEqual(execution.result[field], expected)
