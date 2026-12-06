@@ -74,6 +74,36 @@ class ProgramByExampleTests(unittest.TestCase):
         self.assertEqual(verify_program(program, examples), ())
         self.assertEqual(evaluate(program, examples[0].input), 12)
 
+    def test_json_cli_executes_synthesis_and_emits_verified_program(self):
+        import contextlib
+        import io
+        import json
+        import tempfile
+        from pathlib import Path
+        from engine.pbe_cli import main
+
+        spec = {
+            "schema": "FRONTIER-PBE-SPEC-1",
+            "training": [
+                {"input": {"x": 1}, "output": 2},
+                {"input": {"x": 2}, "output": 4},
+                {"input": {"x": 3}, "output": 6},
+            ],
+            "validation": [{"input": {"x": 9}, "output": 18}],
+            "config": {"max_cost": 3},
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pbe.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                code = main([str(path)])
+        self.assertEqual(code, 0)
+        result = json.loads(stdout.getvalue())
+        self.assertTrue(result["verified"])
+        self.assertIsNotNone(result["program"])
+        self.assertEqual(result["validation_examples"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
