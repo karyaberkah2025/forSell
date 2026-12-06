@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest import mock
 
 from engine.artifact_store import ContentAddressedArtifactStore
+from engine.graph_memory import GraphMemory
 from engine.core import (
     ClaimDraft, EvidenceDraft, ResearchDraft, ResearchExecutionError,
     ResearchIntelligenceCore, ResearchRequest, SourceMaterial,
@@ -102,6 +103,18 @@ class ResearchCoreTests(unittest.TestCase):
             Path(health["database_path"]),
             workspace / "graph-memory.sqlite3",
         )
+        backup_path = workspace / "backups" / "graph-memory.sqlite3"
+        self.assertEqual(
+            Path(second.graph_memory.backup_to(backup_path)),
+            backup_path,
+        )
+        backup_memory = GraphMemory(backup_path)
+        self.assertEqual(
+            backup_memory.get_node("hadith-knowledge-1").content["statement"],
+            "persisted",
+        )
+        self.assertTrue(backup_memory.integrity_check()["healthy"])
+        backup_memory.close()
         second.close()
 
     def test_scholar_opinion_is_persisted_with_unverified_interpretation_status(self):
