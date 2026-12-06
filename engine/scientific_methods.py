@@ -88,6 +88,13 @@ def _method(method: str, inputs: tuple[Any, ...], parameters: dict[str, Any],
     raise ScientificMethodError("unknown scientific method")
 
 
+def _bounded_rational(value: Fraction, label: str) -> Fraction:
+    if (value.numerator.bit_length() > 13_000
+            or value.denominator.bit_length() > 13_000):
+        raise ScientificMethodError(label + " exceeds the 13000-bit rational budget")
+    return value
+
+
 def _rational(value: Any, label: str) -> Fraction:
     if type(value) is bool or type(value) not in (str, int):
         raise ScientificMethodError(label + " must be an integer or exact rational string")
@@ -95,9 +102,7 @@ def _rational(value: Any, label: str) -> Fraction:
         result = Fraction(value)
     except (ValueError, ZeroDivisionError, OverflowError) as exc:
         raise ScientificMethodError(label + " must be a valid exact rational") from exc
-    if result.numerator.bit_length() > 13_000 or result.denominator.bit_length() > 13_000:
-        raise ScientificMethodError(label + " exceeds the 13000-bit rational budget")
-    return result
+    return _bounded_rational(result, label)
 
 
 def _rational_matrix(raw: Any, label: str) -> list[list[Fraction]]:
@@ -126,8 +131,16 @@ def rational_matrix_multiply(payload: Any) -> dict[str, Any]:
     if operations > _MAX_EXACT_MATRIX_PRODUCTS:
         raise ScientificMethodError("exact matrix product exceeds its operation budget")
     transposed = list(zip(*right))
-    result = [[sum((a * b for a, b in zip(row, column)), Fraction(0))
-               for column in transposed] for row in left]
+    result = []
+    for row_index, row in enumerate(left):
+        output_row = []
+        for column_index, column in enumerate(transposed):
+            total = Fraction(0)
+            for a, b in zip(row, column):
+                product = _bounded_rational(a * b, "matrix scalar product")
+                total = _bounded_rational(total + product, "matrix accumulation")
+            output_row.append(total)
+        result.append(output_row)
     return {
         "method": "math.rational_matrix_multiply.v1",
         "matrix": result,
@@ -152,11 +165,20 @@ def _fraction_determinant(matrix: list[list[Fraction]]) -> Fraction:
             work[column], work[pivot] = work[pivot], work[column]
             sign = -sign
         value = work[column][column]
-        determinant *= value
+        determinant = _bounded_rational(
+            determinant * value, "determinant accumulation",
+        )
         for row in range(column + 1, n):
-            factor = work[row][column] / value
+            factor = _bounded_rational(
+                work[row][column] / value, "determinant elimination factor",
+            )
             for col in range(column + 1, n):
-                work[row][col] -= factor * work[column][col]
+                product = _bounded_rational(
+                    factor * work[column][col], "determinant elimination product",
+                )
+                work[row][col] = _bounded_rational(
+                    work[row][col] - product, "determinant elimination",
+                )
             work[row][column] = Fraction(0)
     return determinant * sign
 
@@ -189,21 +211,47 @@ def rational_solve_linear_system(payload: Any) -> dict[str, Any]:
             b[col], b[pivot] = b[pivot], b[col]
         pivot_value = a[col][col]
         for row in range(col + 1, n):
-            factor = a[row][col] / pivot_value
+            factor = _bounded_rational(
+                a[row][col] / pivot_value, "linear solve elimination factor",
+            )
             a[row][col] = Fraction(0)
             for j in range(col + 1, n):
-                a[row][j] -= factor * a[col][j]
-            b[row] -= factor * b[col]
+                product = _bounded_rational(
+                    factor * a[col][j], "linear solve elimination product",
+                )
+                a[row][j] = _bounded_rational(
+                    a[row][j] - product, "linear solve elimination",
+                )
+            b_product = _bounded_rational(
+                factor * b[col], "linear solve right-hand-side product",
+            )
+            b[row] = _bounded_rational(
+                b[row] - b_product, "linear solve right-hand-side elimination",
+            )
     solution = [Fraction(0)] * n
     for row in range(n - 1, -1, -1):
         remainder = b[row] - sum(
             (a[row][j] * solution[j] for j in range(row + 1, n)), Fraction(0)
         )
-        solution[row] = remainder / a[row][row]
-    residual = [
-        sum((matrix[i][j] * solution[j] for j in range(n)), Fraction(0)) - b_original
-        for i, b_original in enumerate([_rational(item, f"vector[{i}]") for i, item in enumerate(vector)])
+        solution[row] = _bounded_rational(
+            remainder / a[row][row], "linear solve solution",
+        )
+    original_vector = [
+        _rational(item, f"vector[{i}]") for i, item in enumerate(vector)
     ]
+    residual = []
+    for i in range(n):
+        predicted = Fraction(0)
+        for j in range(n):
+            product = _bounded_rational(
+                matrix[i][j] * solution[j], "linear solve residual product",
+            )
+            predicted = _bounded_rational(
+                predicted + product, "linear solve residual accumulation",
+            )
+        residual.append(_bounded_rational(
+            predicted - original_vector[i], "linear solve residual",
+        ))
     if any(residual):
         raise ScientificMethodError("exact solver residual verification failed")
     return {"method": "math.rational_solve_linear_system.v1",
