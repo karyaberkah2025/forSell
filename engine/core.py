@@ -422,6 +422,7 @@ class ResearchIntelligenceCore:
                 media_type=source.media_type,
                 content_digest=hashlib.sha256(canonical_content).hexdigest(),
                 content_artifact_id=artifact_id,
+                text_digest=hashlib.sha256(source.content.encode("utf-8")).hexdigest(),
                 publisher=source.publisher,
                 authors=source.authors,
                 published_at=source.published_at,
