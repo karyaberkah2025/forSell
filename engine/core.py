@@ -129,9 +129,14 @@ class ResearchExecutionError(RuntimeError):
 class ResearchIntelligenceCore:
     """Run one bounded research job and publish only a verified bundle."""
 
-    def __init__(self, artifact_store: ContentAddressedArtifactStore, graph_memory=None):
+    def __init__(self, artifact_store: ContentAddressedArtifactStore, graph_memory=None,
+                 obsidian_vault=None):
         self._store = artifact_store
         self._graph_memory = graph_memory
+        self._obsidian_vault = obsidian_vault
+        if (graph_memory is not None and obsidian_vault is not None and
+                getattr(obsidian_vault, "memory", None) is not graph_memory):
+            raise ValueError("GraphMemory and ObsidianVault must share the same memory instance")
 
     def run(self, request: ResearchRequest, provider: ResearchProvider) -> ResearchExecution:
         events = [StageEvent(ResearchStage.ACCEPTED, "request accepted")]
@@ -272,7 +277,7 @@ class ResearchIntelligenceCore:
             ResearchStage.PUBLISHED, f"published verified bundle {bundle_artifact_id}"
         ))
 
-        return ResearchExecution(
+        execution = ResearchExecution(
             request=request,
             bundle=bundle,
             verification=verification,
@@ -280,6 +285,15 @@ class ResearchIntelligenceCore:
             source_artifact_ids=tuple(source_artifact_ids),
             events=tuple(events),
         )
+        if self._obsidian_vault is not None:
+            try:
+                self._obsidian_vault.publish_research_execution(execution)
+            except Exception as exc:
+                raise ResearchExecutionError(
+                    ResearchStage.PUBLISHED,
+                    f"Obsidian vault publication failed: {type(exc).__name__}: {exc}",
+                ) from exc
+        return execution
 
     @staticmethod
     def _validate_request(request: ResearchRequest) -> None:
