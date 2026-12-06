@@ -59,8 +59,8 @@ jobs:
           main_pid="$(systemctl show --property=MainPID --value "$unit")"
           test "$main_pid" -gt 1
           sudo mkdir "$parent/init"
-          printf '%s\\n' "$main_pid" | sudo tee "$parent/init/cgroup.procs" >/dev/null
-          printf '+cpu +memory +pids\\n' | sudo tee "$parent/cgroup.subtree_control" >/dev/null
+          printf '%s\n' "$main_pid" | sudo tee "$parent/init/cgroup.procs" >/dev/null
+          printf '+cpu +memory +pids\n' | sudo tee "$parent/cgroup.subtree_control" >/dev/null
           sudo chown "$runner_uid:$runner_gid" "$parent"
           stat -c '%U:%G %a %n' "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
           printf 'CONTROLLERS_AVAILABLE='; cat "$parent/cgroup.controllers"
