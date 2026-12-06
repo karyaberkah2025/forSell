@@ -171,14 +171,39 @@ class QuranFoundationSearch:
         total = pagination.get("total_records", len(records)) if type(pagination) is dict else len(records)
         if type(total) is not int or total < 0:
             total = len(records)
-        return {
-            "provider": "Quran Foundation",
-            "query": query.strip(),
-            "total_hits": total,
-            "records": records,
-            "captured_at": datetime.now(timezone.utc).isoformat(),
-            "source_scope": "quran_search_results_not_tafsir_or_fatwa",
-        }
+        from engine.literature_sources import LiteratureRecord, LiteratureSearchResult
+
+        captured_at = datetime.now(timezone.utc).isoformat()
+        literature_records = tuple(
+            LiteratureRecord(
+                provider="Quran Foundation",
+                record_id=record["record_id"],
+                title=record["title"],
+                abstract=record.get("text") or record.get("arabic"),
+                authors=(),
+                journal=None,
+                published_at=None,
+                doi=None,
+                uri=record["uri"],
+                source_type="quran_primary_text_search_result",
+                peer_reviewed=None,
+                source_metadata={
+                    "verse_key": record["verse_key"],
+                    "arabic_text": record.get("arabic"),
+                    "matched_text": record.get("text"),
+                    "content_scope": record["content_scope"],
+                    "source_scope": "quran_search_results_not_tafsir_or_fatwa",
+                },
+            )
+            for record in records
+        )
+        return LiteratureSearchResult(
+            provider="Quran Foundation",
+            query=query.strip(),
+            total_hits=total,
+            records=literature_records,
+            captured_at=captured_at,
+        )
 
 
 def quran_search_from_environment(*, opener=None, timeout_seconds: int = 20):
