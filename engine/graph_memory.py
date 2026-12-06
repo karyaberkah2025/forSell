@@ -457,8 +457,11 @@ class GraphMemory:
         ]
         if not retrieval_terms:
             retrieval_terms = re.findall(r"[^\W_]+", text.casefold(), flags=re.UNICODE)
-        matches = self.search_nodes(
-            " ".join(retrieval_terms), limit=limit, match_all=False
+        matches = tuple(
+            node for node in self.search_nodes(
+                " ".join(retrieval_terms), limit=limit, match_all=False
+            )
+            if node.node_type != "knowledge_validation"
         )
         ordered: list[GraphNode] = []
         seen: set[str] = set()
