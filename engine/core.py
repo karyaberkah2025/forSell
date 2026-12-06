@@ -196,6 +196,13 @@ class ResearchIntelligenceCore:
         training = tuple(training_examples)
         validation = tuple(validation_examples)
         cfg = config or SynthesisConfig()
+        memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
+        if related_research_result_id is not None:
+            if memory is None:
+                raise ValueError("related research result requires persistent GraphMemory")
+            related_node = memory.get_node(related_research_result_id)
+            if related_node.node_type != "research_result":
+                raise ValueError("related node must be a research_result")
         result = synthesize_pbe(training, validation, cfg)
         if result.program is not None:
             training_failures = verify_pbe_program(result.program, training)
@@ -236,7 +243,6 @@ class ResearchIntelligenceCore:
         }
         artifact_id = self._store.put("pbe.synthesis", canonicalize_to_bytes(payload))
         node_id = "pbe-synthesis:" + artifact_id
-        memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
         if memory is not None:
             with memory.transaction():
                 memory.append_node(node_id, "program_synthesis", {
