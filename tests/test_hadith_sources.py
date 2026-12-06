@@ -4,7 +4,10 @@ import json
 import unittest
 from urllib.parse import parse_qs, urlparse
 
-from engine.hadith_sources import SunnahComHadithSource
+from engine.hadith_sources import (
+    SunnahComHadithSource,
+    extract_hadith_references,
+)
 
 
 class _Response:
@@ -65,6 +68,15 @@ class SunnahComHadithSourceTests(unittest.TestCase):
             parse_qs(urlparse(requests[0].full_url).query)["refs"],
             ["bukhari:5688"],
         )
+
+    def test_extracts_only_explicit_collection_number_citations(self):
+        self.assertEqual(
+            extract_hadith_references(
+                "Sahih al-Bukhari 5688; Sahih Muslim 2200; Abu Dawud 123"
+            ),
+            ("bukhari:5688", "muslim:2200", "abudawud:123"),
+        )
+        self.assertEqual(extract_hadith_references("hadith about honey"), ())
 
     def test_invalid_references_are_rejected_before_network_access(self):
         source = SunnahComHadithSource("api-key")
