@@ -155,7 +155,7 @@ class GraphMemoryTests(unittest.TestCase):
                 )
 
         with ContentAddressedArtifactStore(Path(self.temp.name) / "context-artifacts") as store:
-            execution = ResearchIntelligenceCore(store, self.memory).run(
+            execution = ResearchIntelligenceCore(store, self.memory, vault).run(
                 ResearchRequest(
                     "How does graph memory retrieve prior knowledge?",
                     "Prior knowledge retrieval", "test", "2026-12-06T00:00:00Z",
