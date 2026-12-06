@@ -95,6 +95,16 @@ class ResearchCoreTests(unittest.TestCase):
             self.core.run(self.request, StaticProvider(draft))
         self.assertEqual(os.listdir(self.temp.name), [])
 
+    def test_oversize_request_is_rejected_before_provider_execution(self):
+        provider = StaticProvider(sample_draft())
+        request = ResearchRequest(
+            question="q" * 16385, scope="bounded", author="test",
+            created_at="2026-12-05T00:00:00Z",
+        )
+        with self.assertRaisesRegex(ValueError, "request.question exceeds"):
+            self.core.run(request, provider)
+        self.assertEqual(provider.calls, 0)
+
     def test_provider_failure_is_attributed_to_acquisition_stage(self):
         class BrokenProvider:
             def research(self, request):
