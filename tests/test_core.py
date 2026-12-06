@@ -53,6 +53,7 @@ class ResearchCoreTests(unittest.TestCase):
         )
 
     def tearDown(self):
+        self.core.close()
         self.store.close()
         self.temp.cleanup()
 

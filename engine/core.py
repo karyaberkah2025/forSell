@@ -26,6 +26,7 @@ from engine.domain import (
 from engine.evidence import EvidenceGraph
 from engine.research import ResearchBundle
 from engine.verifier import VerificationReport
+from engine.graph_memory import GraphMemory
 
 
 class ResearchStage(str, Enum):
@@ -185,13 +186,35 @@ class ResearchIntelligenceCore:
 
     def __init__(self, artifact_store: ContentAddressedArtifactStore, graph_memory=None,
                  obsidian_vault=None, experiment_runner=None):
+        if not isinstance(artifact_store, ContentAddressedArtifactStore):
+            raise TypeError("artifact_store must be a ContentAddressedArtifactStore")
         self._store = artifact_store
-        self._graph_memory = graph_memory
         self._obsidian_vault = obsidian_vault
         self._experiment_runner = experiment_runner
-        if (graph_memory is not None and obsidian_vault is not None and
-                getattr(obsidian_vault, "memory", None) is not graph_memory):
+        self._owns_graph_memory = False
+        vault_memory = getattr(obsidian_vault, "memory", None) if obsidian_vault is not None else None
+        if graph_memory is not None and vault_memory is not None and vault_memory is not graph_memory:
             raise ValueError("GraphMemory and ObsidianVault must share the same memory instance")
+        if graph_memory is not None:
+            self._graph_memory = graph_memory
+        elif vault_memory is not None:
+            self._graph_memory = vault_memory
+        else:
+            # Every research workspace gets one durable graph alongside its artifacts.
+            self._graph_memory = GraphMemory(self._store.storage_dir / "graph-memory.sqlite3")
+            self._owns_graph_memory = True
+
+    def close(self) -> None:
+        """Close Graph Memory only when this core created and owns it."""
+        if self._owns_graph_memory and self._graph_memory is not None:
+            self._graph_memory.close()
+            self._owns_graph_memory = False
+
+    def __enter__(self) -> "ResearchIntelligenceCore":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
     def run_experiment(self, request):
         """Execute a registered computational method and persist its run provenance."""

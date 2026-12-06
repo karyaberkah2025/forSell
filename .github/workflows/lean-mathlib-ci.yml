@@ -1,0 +1,44 @@
+name: Lean 4 Mathlib Kernel CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ForSellProofs.lean"
+      - "lakefile.toml"
+      - "lean-toolchain"
+      - "engine/exact_math.py"
+      - "tests/test_exact_math.py"
+      - ".github/workflows/lean-mathlib-ci.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "ForSellProofs.lean"
+      - "lakefile.toml"
+      - "lean-toolchain"
+      - "engine/exact_math.py"
+      - "tests/test_exact_math.py"
+      - ".github/workflows/lean-mathlib-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  lean-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Lean 4 toolchain and Mathlib
+        uses: leanprover/lean-action@fe408643ea7367d8c0404a8be3975bb145f5fb64
+        with:
+          use-mathlib-cache: true
+      - name: Build formal theorem library with Lean kernel
+        run: lake build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.5"
+      - name: Install hash-pinned Python test dependencies
+        run: python -m pip install --require-hashes -r requirements-ci-tests.txt
+      - name: Require a real Mathlib proof from the Lean backend
+        run: FORESELL_REQUIRE_LEAN=1 lake env python -m pytest -q tests/test_exact_math.py

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from fractions import Fraction
+import os
 import shutil
 import tempfile
 import unittest
@@ -213,7 +214,10 @@ class Lean4AdapterTests(unittest.TestCase):
             binary("add", variable("x"), constant("1")),
             binary("add", constant("1"), variable("x")),
         )
-        if shutil.which("lean") is None:
+        if os.environ.get("FORESELL_REQUIRE_LEAN") == "1":
+            self.assertEqual(result["status"], "proved", result)
+            self.assertTrue(result["proved"])
+        elif shutil.which("lean") is None:
             self.assertEqual(result["status"], "backend_unavailable")
             self.assertFalse(result["proved"])
         else:

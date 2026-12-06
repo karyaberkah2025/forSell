@@ -27,6 +27,7 @@ from engine.artifact_store import (
     validate_artifact_kind,
 )
 from engine.domain import Experiment
+from engine.scientific_methods import registered_scientific_methods
 
 _DIGEST_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
 _METHOD_RE = re.compile(r"[a-z][a-z0-9_.-]{0,127}", re.ASCII)
@@ -773,6 +774,7 @@ class ExperimentRunner:
             "math.proof.polynomial_identity.v1": _polynomial_identity,
             "math.proof.verify_certificate.v1": _verify_polynomial_certificate,
             "math.proof.lean4_mathlib.v1": _lean4_mathlib_proof,
+            **registered_scientific_methods(),
         }
 
     def methods(self) -> tuple[str, ...]:

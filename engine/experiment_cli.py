@@ -54,7 +54,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--artifact-dir", required=True, type=Path,
                         help="private content-addressed artifact directory")
     parser.add_argument("--graph-db", type=Path,
-                        help="optional Graph Memory SQLite database for experiment provenance")
+                        help="Graph Memory SQLite database (default: <artifact-dir>/graph-memory.sqlite3)")
+    parser.add_argument("--no-graph-memory", action="store_true",
+                        help="disable persistent Graph Memory explicitly; artifacts and receipts still persist")
     parser.add_argument("--list-methods", action="store_true",
                         help="list built-in methods and exit without executing the spec")
     args = parser.parse_args(argv)
@@ -81,8 +83,9 @@ def main(argv: list[str] | None = None) -> int:
                 claim_ids=tuple(raw.get("claim_ids", ())),
                 replication_of=raw.get("replication_of"),
             )
-            if args.graph_db is not None:
-                memory = GraphMemory(args.graph_db)
+            if not args.no_graph_memory:
+                graph_path = args.graph_db or (store.storage_dir / "graph-memory.sqlite3")
+                memory = GraphMemory(graph_path)
             runner = ExperimentRunner(store, memory)
             execution = runner.run(request)
             report = execution.to_dict()
