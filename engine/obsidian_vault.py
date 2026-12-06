@@ -389,6 +389,36 @@ class ObsidianVault:
                     deleted += 1
         return VaultSyncReport(len(notes), changed, resolved_count, unresolved_count, deleted)
 
+    def search_notes(self, query: str, limit: int = 20) -> tuple[Any, ...]:
+        """Find current Obsidian note versions by indexed title, properties, tags, and body."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise VaultError("note search limit must be in [1, 100]")
+        matches = self.memory.search_nodes(
+            query, node_type="obsidian_note_version", limit=limit
+        )
+        current: list[Any] = []
+        for version in matches:
+            path = version.content.get("path")
+            if not isinstance(path, str):
+                continue
+            try:
+                pointer = self.memory.get_node(self._note_id(path))
+            except KeyError:
+                continue
+            if (not pointer.content.get("deleted") and
+                    pointer.content.get("current_version_node_id") == version.node_id):
+                current.append(version)
+        return tuple(current)
+
+    def retrieve_knowledge(self, query: str, limit: int = 10,
+                            max_depth: int = 1) -> tuple[Any, ...]:
+        """Retrieve ranked knowledge matches and connected provenance from the vault graph."""
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise VaultError("knowledge retrieval limit must be in [1, 100]")
+        if type(max_depth) is not int or not 0 <= max_depth <= 5:
+            raise VaultError("knowledge retrieval depth must be in [0, 5]")
+        return self.memory.retrieve_context(query, limit=limit, max_depth=max_depth)
+
     def backlinks(self, relative_path: str) -> tuple[tuple[str, GraphEdge], ...]:
         target_id = self._note_id(relative_path)
         target = self.memory.get_node(target_id)
