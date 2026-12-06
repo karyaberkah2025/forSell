@@ -632,6 +632,11 @@ class GraphMemory:
                     issues.append("invalid_content_digest")
                 if type(artifact_id) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact_id) is None:
                     issues.append("invalid_content_artifact_id")
+                text_digest = content.get("text_digest")
+                if text_digest is not None and (
+                        type(text_digest) is not str
+                        or re.fullmatch(r"[0-9a-f]{64}", text_digest) is None):
+                    issues.append("invalid_text_digest")
                 published_at = content.get("published_at")
                 recency_status = "unknown"
                 if type(published_at) is str:
