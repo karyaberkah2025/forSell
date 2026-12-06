@@ -38,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     search.add_argument("query", nargs="+", help="Natural-language search terms")
     search.add_argument("--limit", type=int, default=10, choices=range(1, 101), help="Maximum ranked matches")
     search.add_argument("--depth", type=int, default=1, choices=range(0, 6), help="Graph expansion depth (0-5)")
+    commands.add_parser("validate", help="Audit source metadata, evidence provenance, and recorded conflicts")
     args = parser.parse_args(argv)
 
     with GraphMemory(args.graph_db) as memory:
@@ -68,6 +69,15 @@ def main(argv: list[str] | None = None) -> int:
                 for source_path, edge in entries
             ], ensure_ascii=False, indent=2))
             return 0
+        if args.command == "validate":
+            report = memory.validate_knowledge(persist=True)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 3 if (
+                report["summary"]["event_chain_error_count"]
+                or report["summary"]["integrity_issue_count"]
+                or report["summary"]["invalid_provenance"]
+                or report["summary"]["invalid_sources"]
+            ) else 0
         if args.command == "search":
             query = " ".join(args.query)
             nodes = vault.retrieve_knowledge(
