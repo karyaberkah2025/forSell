@@ -624,7 +624,11 @@ class LiteratureKnowledgeAcquirer:
                 "total_hits": result.total_hits,
                 "record_count": len(result.records),
                 "captured_at": result.captured_at,
-                "source_scope": "metadata_and_abstract",
+                "source_scope": (
+                    "clinical_trial_registry_metadata"
+                    if result.provider == "ClinicalTrials.gov"
+                    else "metadata_and_abstract"
+                ),
             }
             search_artifact_id = artifact_store.put(
                 "research.literature_search", canonicalize_to_bytes(search_payload)
