@@ -8,7 +8,7 @@ import sys
 from typing import Any
 
 from engine.artifact_store import parse_json_strict
-from engine.pbe import Example, Expr, SynthesisConfig, synthesize
+from engine.pbe import Example, Expr, SynthesisConfig, synthesize, verify_program
 
 
 def _expr_to_dict(expr: Expr) -> dict[str, Any]:
@@ -48,9 +48,23 @@ def main(argv: list[str] | None = None) -> int:
     try:
         training, validation, config = load_spec(args.spec)
         result = synthesize(training, validation, config)
+        independent_failures = (
+            verify_program(result.program, training + validation)
+            if result.program is not None else ()
+        )
+        independent_verification_passed = (
+            result.program is not None and not independent_failures
+        )
+        verified = result.verified and independent_verification_passed
         output = {
             "schema": "FRONTIER-PBE-RESULT-1",
-            "verified": result.verified,
+            "verified": verified,
+            "verification_status": (
+                "independently_verified" if verified else
+                "reference_verifier_rejected" if result.program is not None and independent_failures else
+                "not_verified"
+            ),
+            "independent_verification_failures": list(independent_failures),
             "program": _expr_to_dict(result.program) if result.program else None,
             "rendered_program": None,
             "cost": result.cost,
@@ -65,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
             output["rendered_program"] = render(result.program)
         encoded = json.dumps(output, ensure_ascii=False, indent=2) + "\n"
         print(encoded, end="")
-        return 0 if result.verified else 2
+        return 0 if verified else 2
     except Exception as exc:
         print(f"PBE synthesis failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
