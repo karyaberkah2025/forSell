@@ -237,6 +237,12 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     def arxiv_failure(query, **options):
                         raise TimeoutError("arXiv unavailable")
 
+                    def openalex_empty(query, **options):
+                        return LiteratureSearchResult(
+                            provider="OpenAlex", query=query, total_hits=0,
+                            records=(), captured_at="2026-12-06T00:00:00Z",
+                        )
+
                     def clinical_trials_empty(query, **options):
                         return LiteratureSearchResult(
                             provider="ClinicalTrials.gov",
@@ -251,6 +257,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                         europe_pmc_search=epmc,
                         arxiv_search=arxiv_failure,
                         clinical_trials_search=clinical_trials_empty,
+                        openalex_search=openalex_empty,
                     ).acquire(
                         "water microbiology",
                         artifact_store=store,
@@ -258,7 +265,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     )
                     self.assertEqual(report.total_hits, 14)
                     self.assertEqual(len(report.source_node_ids), 1)
-                    self.assertEqual(len(report.search_node_ids), 2)
+                    self.assertEqual(len(report.search_node_ids), 3)
                     self.assertEqual(report.errors[0]["provider"], "arXiv")
                     source_node = memory.get_node(report.source_node_ids[0])
                     self.assertEqual(source_node.node_type, "literature_source")
@@ -333,6 +340,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                         europe_pmc_search=no_records("Europe PMC"),
                         arxiv_search=no_records("arXiv"),
                         clinical_trials_search=clinical_trials,
+                        openalex_search=no_records("OpenAlex"),
                     ).acquire(
                         "Condition A candidate compound",
                         artifact_store=store,
