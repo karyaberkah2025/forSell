@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 import hashlib
 import math
 import platform
@@ -82,6 +83,16 @@ def _encode_result_value(value: Any) -> Any:
         return {"kind": "boolean", "value": value}
     if type(value) is int:
         return {"kind": "integer", "value": value}
+    if type(value) is Fraction:
+        return {
+            "kind": "rational",
+            "numerator": str(value.numerator),
+            "denominator": str(value.denominator),
+        }
+    if type(value) is Decimal:
+        if not value.is_finite():
+            raise ValueError("experiment results cannot contain non-finite Decimal values")
+        return {"kind": "decimal", "value": str(value)}
     if type(value) is float:
         if not math.isfinite(value):
             raise ValueError("experiment results cannot contain NaN or infinity")
@@ -117,6 +128,25 @@ def _decode_result_value(value: Any) -> Any:
         return value["value"]
     if kind == "string" and set(value) == {"kind", "value"} and type(value["value"]) is str:
         return value["value"]
+    if kind == "rational" and set(value) == {"kind", "numerator", "denominator"}:
+        numerator = value["numerator"]
+        denominator = value["denominator"]
+        if (type(numerator) is not str or type(denominator) is not str
+                or re.fullmatch(r"-?(0|[1-9][0-9]*)", numerator) is None
+                or re.fullmatch(r"[1-9][0-9]*", denominator) is None):
+            raise ValueError("stored rational artifact is not canonical")
+        result = Fraction(int(numerator), int(denominator))
+        if str(result.numerator) != numerator or str(result.denominator) != denominator:
+            raise ValueError("stored rational artifact is not reduced")
+        return result
+    if kind == "decimal" and set(value) == {"kind", "value"} and type(value["value"]) is str:
+        try:
+            result = Decimal(value["value"])
+        except InvalidOperation as exc:
+            raise ValueError("invalid stored Decimal result") from exc
+        if not result.is_finite() or str(result) != value["value"]:
+            raise ValueError("stored Decimal result is non-canonical or non-finite")
+        return result
     if kind == "float64" and set(value) == {"kind", "decimal"} and type(value["decimal"]) is str:
         try:
             result = float(Decimal(value["decimal"]))
@@ -137,6 +167,31 @@ def _decode_result_value(value: Any) -> Any:
         return result
     raise ValueError(f"unknown or malformed experiment result kind: {kind}")
 
+
+def experiment_result_to_json(value: Any) -> Any:
+    """Render exact numeric types as explicit JSON atoms."""
+    if type(value) is Decimal:
+        if not value.is_finite():
+            raise ValueError("non-finite Decimal results cannot be rendered as JSON")
+        return {"$decimal": str(value)}
+    if type(value) is Fraction:
+        return {"$rational": {
+            "numerator": str(value.numerator),
+            "denominator": str(value.denominator),
+        }}
+    if type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError("non-finite floating-point results cannot be rendered as JSON")
+        return value
+    if type(value) is list:
+        return [experiment_result_to_json(item) for item in value]
+    if type(value) is dict:
+        if any(type(key) is not str for key in value):
+            raise TypeError("result object keys must be strings")
+        return {key: experiment_result_to_json(item) for key, item in value.items()}
+    if value is None or type(value) in (bool, int, str):
+        return value
+    raise TypeError("unsupported result type for JSON rendering: " + type(value).__name__)
 
 def decode_experiment_result(payload: Any) -> Any:
     """Decode a result artifact produced by encode_experiment_result()."""
@@ -624,6 +679,79 @@ def _expression_to_dict_args(args: tuple[Any, ...]) -> list[dict[str, Any]]:
     return result
 
 
+EXACT_INPUT_METHODS = frozenset({
+    "math.exact_rational.v1",
+    "math.decimal.high_precision.v1",
+    "math.proof.polynomial_identity.v1",
+    "math.proof.verify_certificate.v1",
+    "math.proof.lean4_mathlib.v1",
+})
+
+def _exact_single_payload(inputs: tuple[Any, ...]) -> Any:
+    return _single_input(inputs)
+
+def _exact_rational(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                    seed: int | None) -> Any:
+    del parameters, seed
+    from engine.exact_math import exact_rational_result
+    payload = _exact_single_payload(inputs)
+    if type(payload) is not dict or set(payload) - {"expression", "variables"}:
+        raise ExperimentRequestError("exact rational input requires expression and optional variables")
+    if "expression" not in payload:
+        raise ExperimentRequestError("exact rational input is missing expression")
+    return exact_rational_result(payload["expression"], payload.get("variables"))
+
+def _high_precision_decimal(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                            seed: int | None) -> Any:
+    del seed
+    from engine.exact_math import decimal_result
+    payload = _exact_single_payload(inputs)
+    if type(payload) is not dict or set(payload) != {"values"}:
+        raise ExperimentRequestError("high-precision decimal input must contain exactly a values array")
+    operation = parameters.get("operation")
+    precision = parameters.get("precision", 80)
+    rounding = parameters.get("rounding", "ROUND_HALF_EVEN")
+    if type(operation) is not str:
+        raise ExperimentRequestError("high-precision decimal operation is required")
+    raw_values = payload["values"]
+    if type(raw_values) is not list:
+        raise ExperimentRequestError("high-precision decimal values must be an array")
+    return decimal_result(operation, raw_values, precision=precision, rounding=rounding)
+
+def _polynomial_identity(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                         seed: int | None) -> Any:
+    del parameters, seed
+    from engine.exact_math import create_polynomial_identity_certificate
+    payload = _exact_single_payload(inputs)
+    if type(payload) is not dict or set(payload) != {"left", "right"}:
+        raise ExperimentRequestError("polynomial proof input requires exactly left and right expressions")
+    return create_polynomial_identity_certificate(payload["left"], payload["right"])
+
+def _verify_polynomial_certificate(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                                   seed: int | None) -> Any:
+    del parameters, seed
+    from engine.exact_math import verify_polynomial_identity_certificate
+    payload = _exact_single_payload(inputs)
+    if type(payload) is not dict or set(payload) != {"left", "right", "certificate"}:
+        raise ExperimentRequestError("proof verification requires left, right, and certificate")
+    verified = verify_polynomial_identity_certificate(
+        payload["left"], payload["right"], payload["certificate"]
+    )
+    return {
+        "verified": verified,
+        "status": "certificate_verified" if verified else "certificate_rejected",
+        "verification_scope": "independent exact polynomial normalization over Q",
+    }
+
+def _lean4_mathlib_proof(inputs: tuple[Any, ...], parameters: dict[str, Any],
+                         seed: int | None) -> Any:
+    del parameters, seed
+    from engine.exact_math import Lean4MathlibBackend
+    payload = _exact_single_payload(inputs)
+    if type(payload) is not dict or set(payload) != {"left", "right"}:
+        raise ExperimentRequestError("Lean proof input requires exactly left and right expressions")
+    return Lean4MathlibBackend().verify(payload["left"], payload["right"])
+
 class ExperimentRunner:
     """Run bounded computations over immutable content-addressed input artifacts."""
 
@@ -640,6 +768,11 @@ class ExperimentRunner:
             "math.solve_linear_system.v1": _solve_linear_system,
             "pbe.apply.v1": _pbe_apply,
             "pbe.synthesize.v1": _pbe_synthesize,
+            "math.exact_rational.v1": _exact_rational,
+            "math.decimal.high_precision.v1": _high_precision_decimal,
+            "math.proof.polynomial_identity.v1": _polynomial_identity,
+            "math.proof.verify_certificate.v1": _verify_polynomial_certificate,
+            "math.proof.lean4_mathlib.v1": _lean4_mathlib_proof,
         }
 
     def methods(self) -> tuple[str, ...]:
@@ -683,10 +816,13 @@ class ExperimentRunner:
                 raise ExperimentRequestError("method is not registered; arbitrary imports and source execution are disabled")
             if self._memory is not None:
                 self._validate_graph_references(request)
+            input_decoder = (
+                (lambda payload: payload)
+                if request.method in EXACT_INPUT_METHODS
+                else _decode_decimal_inputs
+            )
             inputs = tuple(
-                _decode_decimal_inputs(
-                    self._store.get(reference.artifact_kind, reference.artifact_id)
-                )
+                input_decoder(self._store.get(reference.artifact_kind, reference.artifact_id))
                 for reference in request.inputs
             )
             method_parameters = _decode_decimal_inputs(protocol_snapshot["parameters"])

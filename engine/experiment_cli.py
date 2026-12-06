@@ -20,6 +20,7 @@ from engine.experiment_runner import (
     ArtifactReference,
     ExperimentRequest,
     ExperimentRunner,
+    experiment_result_to_json,
 )
 from engine.graph_memory import GraphMemory
 
@@ -90,11 +91,12 @@ def main(argv: list[str] | None = None) -> int:
                 for item in references
             ]
             if execution.result_artifact_id is not None:
+                json_result = experiment_result_to_json(execution.result)
                 result_json = json.dumps(
-                    execution.result, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+                    json_result, ensure_ascii=False, allow_nan=False, separators=(",", ":")
                 )
                 if len(result_json.encode("utf-8")) <= 256 * 1024:
-                    report["result"] = execution.result
+                    report["result"] = json_result
                 else:
                     report["result_omitted"] = (
                         "result exceeds 256 KiB; retrieve it by result_artifact_id "
