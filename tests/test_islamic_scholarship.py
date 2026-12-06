@@ -45,6 +45,11 @@ class IslamicScholarshipTests(unittest.TestCase):
         ))
         self.assertTrue(all(record.abstract is None for record in result.records))
 
+    def test_broad_quranic_topic_still_surfaces_scholar_catalog(self):
+        result = catalog_search("Al-Qur'an and honey")
+        self.assertEqual(len(result.records), len(catalog_works()))
+        self.assertTrue(any("Ibn Kathir" in record.title for record in result.records))
+
     def test_registered_scholar_position_requires_exact_locator_and_source(self):
         record = register_scholar_opinion(
             scholar="Named scholar",
