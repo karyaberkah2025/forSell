@@ -336,7 +336,7 @@ class ResearchIntelligenceCore:
         if memory is not None and not request.knowledge_context and re.search(
                 r"[^\W_]", request.question, flags=re.UNICODE):
             try:
-                validation_report = memory.validate_knowledge(persist=True)
+                validation_report = memory.validate_knowledge(persist=False)
                 claim_validation = {
                     item["claim_id"]: {
                         "status": item["status"],
