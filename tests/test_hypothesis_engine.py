@@ -96,6 +96,10 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         self.assertEqual(result.termination_reason, "no_new_falsifiable_hypotheses")
         self.assertEqual(result.evidence_level, "computational")
         self.assertEqual(result.empirical_validation, "not_performed")
+        self.assertEqual(
+            self.core.graph_memory.get_node("research-run:" + result.run_id).content["status"],
+            "completed",
+        )
         self.assertEqual(result.assessments[0].status, "supported_by_computation")
         self.assertEqual(
             provider.calls,
@@ -126,6 +130,9 @@ class HypothesisResearchEngineTests(unittest.TestCase):
                 ),
                 provider,
             )
+        failed_runs = self.core.graph_memory.list_nodes("hypothesis_research_run")
+        self.assertTrue(failed_runs)
+        self.assertEqual(failed_runs[-1].content["status"], "failed")
 
     def test_agent_requires_complete_assessment_and_adversarial_critique(self):
         class IncompleteProvider(DeterministicResearchProvider):
@@ -177,6 +184,47 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         edges = self.core.graph_memory.neighbors(hypothesis_id, "CITES_SOURCE_RECORD")
         self.assertEqual(len(edges), 1)
         self.assertEqual(edges[0].target_id, source_id)
+
+    def test_persisted_scholar_opinion_has_a_citable_source_record(self):
+        opinion = self.core.add_scholar_opinion(
+            scholar="Test Scholar",
+            work="Test Work",
+            position_summary="A user-attributed interpretive position for citation-path testing.",
+            source_uri="https://example.org/test-work",
+            edition="Test edition",
+            locator="volume 1, page 10",
+        )
+        source_id = opinion["source_artifact_id"]
+        source_node = self.core.graph_memory.get_node(source_id)
+        self.assertEqual(source_node.node_type, "literature_source")
+        self.assertEqual(source_node.content["text_verified"], False)
+
+        class ScholarCitingProvider(DeterministicResearchProvider):
+            def propose_hypotheses(self, request, knowledge_context):
+                self.calls.append("propose")
+                return (HypothesisDraft(
+                    title="A textual-source-motivated hypothesis",
+                    statement="The arithmetic mean of [1, 2, 3, 4, 5] is exactly 3.",
+                    rationale="The scholarly source is a research citation, not empirical validation.",
+                    predictions=("The registered method reports mean equal to 3.",),
+                    falsification_conditions=("A verified result differs from 3.",),
+                    source_ids=(source_id,),
+                ),)
+
+        result = self.core.run_hypothesis_research(
+            HypothesisResearchRequest(
+                question="Test the citation path from an Islamic scholarly record.",
+                scope="Bounded arithmetic example; textual source is only a research reference.",
+            ),
+            ScholarCitingProvider(),
+            max_iterations=1,
+        )
+        hypothesis = self.core.graph_memory.get_node(result.hypothesis_ids[0])
+        self.assertEqual(hypothesis.node_type, "research_hypothesis")
+        self.assertEqual(
+            len(self.core.graph_memory.neighbors(result.hypothesis_ids[0], "CITES_SOURCE_RECORD")),
+            1,
+        )
 
     def test_failed_computational_run_cannot_be_assessed_as_support(self):
         class FailedExperimentProvider(DeterministicResearchProvider):

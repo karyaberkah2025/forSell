@@ -3,8 +3,8 @@
 Example:
   python -m engine.hypothesis_cli question.json --artifact-dir ./research-workspace
 
-Credentials are read only from FORESELL_OPENAI_API_KEY or
-FORESELL_ANTHROPIC_API_KEY. No API keys are accepted in the question file.
+Credentials are read from provider-specific environment variables. Ollama local inference
+uses no cloud API key. No API keys are accepted in the question file.
 """
 from __future__ import annotations
 
@@ -55,8 +55,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("request", type=Path, help="FORESELL-HYPOTHESIS-REQUEST-1 JSON file")
     parser.add_argument("--artifact-dir", required=True, type=Path,
                         help="persistent content-addressed Research Core workspace")
-    parser.add_argument("--provider", choices=("openai", "anthropic"),
-                        help="reasoning provider; defaults to FORESELL_REASONING_PROVIDER")
+    parser.add_argument("--provider", choices=("openai", "anthropic", "deepseek", "gemini", "qwen", "grok", "ollama"),
+                        help="reasoning provider or local Ollama; defaults to FORESELL_REASONING_PROVIDER")
     parser.add_argument("--model", help="provider model ID; defaults to provider environment")
     parser.add_argument("--max-iterations", type=int,
                         help="override max_iterations from the request file")

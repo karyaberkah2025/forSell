@@ -369,6 +369,40 @@ class ResearchIntelligenceCore:
         self._graph_memory.append_node(
             node_id, "islamic_scholarly_interpretation", node_content,
         )
+        # Expose the immutable record under its 64-hex artifact ID so hypotheses can cite it.
+        self._graph_memory.append_node(
+            artifact_id,
+            "literature_source",
+            {
+                "schema": "FORESELL-LITERATURE-RECORD-1",
+                "provider": "forSell Islamic Scholarship",
+                "record_id": artifact_id,
+                "title": scholar + " — " + work,
+                "uri": source_uri,
+                "source_type": "islamic_scholarly_interpretation",
+                "scholar": scholar,
+                "work": work,
+                "position_summary": position_summary,
+                "edition": edition,
+                "locator": locator,
+                "school_or_method": school_or_method,
+                "disagreement_note": disagreement_note,
+                "text_verified": False,
+                "position_status": "user_attested_not_independently_verified",
+                "empirical_validation_status": "not_assessed",
+                "source_artifact_id": artifact_id,
+                "content_scope": (
+                    "Attributed scholarly position supplied by a user; bibliographic locator "
+                    "is recorded but the quoted source text has not been independently checked"
+                ),
+            },
+        )
+        self._graph_memory.append_edge(
+            "scholar-opinion-source-" + node_digest + "-" + artifact_id,
+            node_id,
+            artifact_id,
+            "HAS_SOURCE_RECORD",
+        )
         artifact_node_id = "artifact-" + artifact_id
         self._graph_memory.append_node(
             artifact_node_id,
@@ -416,7 +450,7 @@ class ResearchIntelligenceCore:
             "scholar", "work", "position_summary", "source_uri", "edition",
             "locator", "school_or_method", "disagreement_note", "evidence_type",
             "text_verified", "source_locator_provided", "position_status",
-            "empirical_validation_status",
+            "empirical_validation_status", "content_scope",
         )
         excerpt: dict[str, Any] = {}
         truncated = False

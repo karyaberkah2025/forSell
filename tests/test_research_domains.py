@@ -45,6 +45,24 @@ class ResearchDomainProfileTests(unittest.TestCase):
         self.assertIn("mathematics", domains)
         self.assertIn("astronomy", domains)
 
+    def test_statistics_medicine_and_biomedical_sciences_are_distinct_domains(self):
+        domains = set(identify_research_domains(
+            "Analisis statistik biostatistika untuk penelitian kedokteran dan uji klinis"
+        ))
+        self.assertIn("statistics", domains)
+        self.assertIn("medicine", domains)
+
+    def test_domain_matching_does_not_treat_air_inside_chair_as_environment(self):
+        domains = set(identify_research_domains("I want to repair a chair"))
+        self.assertNotIn("environment", domains)
+
+    def test_materials_science_is_detected_and_multiple_domains_remain_active(self):
+        domains = set(identify_research_domains(
+            "Nanomaterial corrosion study with statistical uncertainty analysis"
+        ))
+        self.assertIn("materials_science", domains)
+        self.assertIn("statistics", domains)
+
     def test_unknown_scope_falls_back_to_general_science(self):
         self.assertEqual(
             identify_research_domains("An entirely uncategorized question"),

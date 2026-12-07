@@ -9,6 +9,9 @@ from engine.model_providers import (
     AnthropicMessagesClient,
     ModelProviderError,
     OpenAIResponsesClient,
+    OpenAICompatibleChatClient,
+    OllamaChatClient,
+    hypothesis_provider_from_environment,
     StructuredModelHypothesisProvider,
 )
 
@@ -227,6 +230,116 @@ class AnthropicMessagesProviderTests(unittest.TestCase):
         )
         with self.assertRaises(ModelProviderError):
             client._complete("system", "prompt", {"type": "object"})
+
+
+class OpenAICompatibleProviderTests(unittest.TestCase):
+    def test_chat_completions_json_mode_and_local_schema_validation(self):
+        opener = _CaptureOpener({
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": json.dumps(_hypothesis_response())},
+            }],
+        })
+        client = OpenAICompatibleChatClient(
+            api_key="unit-test-key", model="deepseek-test",
+            base_url="https://api.deepseek.com", opener=opener,
+        )
+        result = client.complete_json(
+            "propose_hypotheses",
+            {"question": "test a bounded arithmetic hypothesis", "scope": "unit vector"},
+        )
+        self.assertEqual(result, _hypothesis_response())
+        self.assertEqual(opener.request.full_url, "https://api.deepseek.com/chat/completions")
+        self.assertEqual(opener.request.get_header("Authorization"), "Bearer unit-test-key")
+        body = json.loads(opener.request.data)
+        self.assertEqual(body["response_format"], {"type": "json_object"})
+        self.assertIn("JSON object", body["messages"][0]["content"])
+        self.assertFalse(body["stream"])
+
+    def test_chat_completions_rejects_truncation_and_invalid_schema(self):
+        truncated = OpenAICompatibleChatClient(
+            api_key="key", model="model", base_url="https://api.deepseek.com",
+            opener=_CaptureOpener({
+                "choices": [{
+                    "finish_reason": "length",
+                    "message": {"role": "assistant", "content": json.dumps(_hypothesis_response())},
+                }],
+            }),
+        )
+        with self.assertRaises(ModelProviderError):
+            truncated.complete_json("propose_hypotheses", {"question": "q", "scope": "s"})
+        invalid = OpenAICompatibleChatClient(
+            api_key="key", model="model", base_url="https://api.deepseek.com",
+            opener=_CaptureOpener({
+                "choices": [{
+                    "finish_reason": "stop",
+                    "message": {"role": "assistant", "content": json.dumps({"hypotheses": [{"title": "missing fields"}]})},
+                }],
+            }),
+        )
+        with self.assertRaises(ModelProviderError):
+            invalid.complete_json("propose_hypotheses", {"question": "q", "scope": "s"})
+
+    def test_factory_constructs_all_requested_cloud_byok_adapters(self):
+        from unittest.mock import patch
+        settings = {
+            "FORESELL_DEEPSEEK_API_KEY": "deepseek-key",
+            "FORESELL_DEEPSEEK_MODEL": "deepseek-test",
+            "FORESELL_GEMINI_API_KEY": "gemini-key",
+            "FORESELL_GEMINI_MODEL": "gemini-test",
+            "FORESELL_QWEN_API_KEY": "qwen-key",
+            "FORESELL_QWEN_MODEL": "qwen-test",
+            "FORESELL_QWEN_BASE_URL": "https://workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+            "FORESELL_GROK_API_KEY": "grok-key",
+            "FORESELL_GROK_MODEL": "grok-test",
+        }
+        expected_bases = {
+            "deepseek": "https://api.deepseek.com",
+            "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+            "qwen": settings["FORESELL_QWEN_BASE_URL"],
+            "grok": "https://api.x.ai/v1",
+        }
+        with patch.dict(os.environ, settings, clear=True):
+            for name, base_url in expected_bases.items():
+                provider = hypothesis_provider_from_environment(
+                    provider=name, opener=_CaptureOpener({"choices": []}),
+                )
+                self.assertIsInstance(provider, StructuredModelHypothesisProvider)
+                self.assertIsInstance(provider.client, OpenAICompatibleChatClient)
+                self.assertEqual(provider.client.base_url, base_url)
+
+    def test_qwen_requires_a_real_region_workspace_endpoint(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, {
+            "FORESELL_QWEN_API_KEY": "qwen-key",
+            "FORESELL_QWEN_MODEL": "qwen-model",
+        }, clear=True):
+            with self.assertRaises(ModelProviderError):
+                hypothesis_provider_from_environment(provider="qwen")
+
+    def test_ollama_local_adapter_requires_no_cloud_key_and_uses_schema_format(self):
+        opener = _CaptureOpener({
+            "done": True,
+            "message": {"role": "assistant", "content": json.dumps(_hypothesis_response())},
+        })
+        client = OllamaChatClient(model="local-model", opener=opener)
+        self.assertEqual(
+            client.complete_json("propose_hypotheses", {"question": "q", "scope": "s"}),
+            _hypothesis_response(),
+        )
+        self.assertEqual(opener.request.full_url, "http://127.0.0.1:11434/api/chat")
+        self.assertNotIn("Authorization", opener.request.headers)
+        self.assertFalse(json.loads(opener.request.data)["stream"])
+
+    def test_provider_base_url_rejects_non_loopback_plain_http_and_credentials(self):
+        with self.assertRaises(ValueError):
+            OpenAICompatibleChatClient(api_key="key", model="model", base_url="http://api.example.com")
+        with self.assertRaises(ValueError):
+            OpenAICompatibleChatClient(
+                api_key="key", model="model", base_url="https://user:pass@api.example.com",
+            )
+
+
 
 
 if __name__ == "__main__":

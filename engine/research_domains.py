@@ -6,6 +6,7 @@ Multiple disciplines may be active in one question.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 
@@ -26,6 +27,8 @@ _PROFILES = (
             "Treat the Arabic Qur'anic text as a primary textual source and preserve exact surah:ayah references.",
             "Separate Arabic text, translation, tafsir, hadith, historical context, and the researcher's interpretation as distinct source types.",
             "Do not present a modern scientific interpretation as the only meaning of a verse; record alternative tafsir and linguistic readings.",
+            "Use an ayah as a traceable primary textual reference that can motivate research questions and candidate hypotheses; preserve its surah:ayah citation.",
+            "Keep verse text, translation, tafsir, linguistic interpretation, operationalized hypothesis and empirical test as separately linked records.",
             "A verse may motivate a research question but does not by itself establish an empirical biological, medical, or physical mechanism.",
             "Do not attribute hadith to the Qur'an. Record collection, book/chapter and hadith identifier separately.",
         ),
@@ -140,6 +143,56 @@ _PROFILES = (
         ("geospatial and timestamp provenance", "sampling protocol", "sensor calibration and detection limits", "uncertainty and confounders"),
     ),
     ResearchDomainProfile(
+        "statistics", "Statistics, probability and biostatistics",
+        ("statistics", "statistic", "statistical", "statistically", "statistika", "statistik",
+         "biostatistics", "biostatistika", "probability", "probabilitas", "bayesian",
+         "regression", "regresi", "anova", "hypothesis test", "uji hipotesis",
+         "confidence interval", "interval kepercayaan", "p-value", "survival analysis",
+         "time series", "deret waktu", "sampling", "causal inference", "inferensi kausal",
+         "meta-analysis", "meta analisis"),
+        (
+            "Specify estimand, sampling frame, independent experimental unit, sample size and missing-data policy.",
+            "Distinguish descriptive estimates, sampling uncertainty, model uncertainty and causal identification.",
+            "State distributional assumptions, model diagnostics, multiple-testing corrections and interval construction.",
+            "Report effect sizes and uncertainty; do not interpret a p-value as the probability a hypothesis is true.",
+            "For observational data, identify confounding, selection bias, measurement error and sensitivity analyses.",
+        ),
+        ("raw data and codebook", "study design and sampling scheme", "prespecified estimand and analysis plan",
+         "effect sizes and uncertainty intervals", "model diagnostics and sensitivity analysis"),
+    ),
+    ResearchDomainProfile(
+        "medicine", "Medicine, biomedical and clinical sciences",
+        ("medicine", "medical", "medis", "medis klinis", "kedokteran", "klinik", "clinical",
+         "clinically", "patient", "pasien", "disease", "penyakit", "diagnosis", "prognosis",
+         "epidemiology", "epidemiologi", "pathology", "patologi", "surgery", "bedah",
+         "medical imaging", "radiology", "radiologi", "public health", "kesehatan masyarakat",
+         "clinical trial", "uji klinis", "randomized trial", "diagnostic test", "tes diagnostik"),
+        (
+            "Distinguish preclinical, observational, diagnostic, interventional and clinical-outcome evidence.",
+            "Specify population, eligibility criteria, comparator, intervention/exposure, outcomes and follow-up.",
+            "Assess bias, confounding, randomization, blinding, missing outcomes, harms and external validity.",
+            "Do not infer individual treatment benefit or safety from computational predictions or aggregate associations.",
+            "Clinical claims require appropriate human evidence, ethics oversight, trial registration and independent replication.",
+        ),
+        ("population and eligibility criteria", "protocol and comparator", "prespecified outcomes and follow-up",
+         "effect estimates with uncertainty", "harms/adverse-event data", "ethics and trial registration"),
+    ),
+    ResearchDomainProfile(
+        "materials_science", "Materials science and engineering",
+        ("materials science", "ilmu material", "material science", "materials engineering",
+         "nanomaterial", "nanotechnology", "nanoteknologi", "polymer", "polimer",
+         "ceramic", "keramik", "semiconductor", "semikonduktor", "composite", "komposit",
+         "corrosion", "korosi", "battery material", "bahan baterai", "crystal structure"),
+        (
+            "Specify composition, phase, processing history, microstructure and boundary conditions.",
+            "Separate simulated structure/property predictions from measured characterization.",
+            "Report instrument calibration, sample preparation, replicates and uncertainty.",
+            "Check stability, degradation, manufacturability and environmental/occupational safety.",
+        ),
+        ("composition and synthesis protocol", "phase/microstructure characterization",
+         "instrument calibration", "replicates and uncertainty", "stability and safety data"),
+    ),
+    ResearchDomainProfile(
         "astronomy", "Astronomy and space science",
         ("astronomy", "astronomi", "astronomical", "planet", "exoplanet", "star", "galaxy", "cosmos", "telescope", "orbit", "lunar", "moon", "solar", "astrophysics"),
         (
@@ -153,13 +206,19 @@ _PROFILES = (
 
 
 def identify_research_domains(question: str, scope: str = "") -> tuple[str, ...]:
+    """Identify matching disciplines without substring false positives."""
     if type(question) is not str or type(scope) is not str:
         raise TypeError("question and scope must be strings")
-    text = (question + " " + scope).casefold()
+    text = " ".join((question + " " + scope).casefold().split())
     matches = []
     for profile in _PROFILES:
-        if any(keyword in text for keyword in profile.keywords):
-            matches.append(profile.domain_id)
+        for keyword in profile.keywords:
+            normalized = " ".join(keyword.casefold().split())
+            phrase = r"\s+".join(re.escape(part) for part in normalized.split())
+            pattern = r"(?<!\w)" + phrase + r"(?!\w)"
+            if re.search(pattern, text, flags=re.UNICODE):
+                matches.append(profile.domain_id)
+                break
     return tuple(matches or ("general_science",))
 
 
