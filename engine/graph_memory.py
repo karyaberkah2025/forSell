@@ -15,6 +15,7 @@ import re
 import tempfile
 from pathlib import Path
 import sqlite3
+import stat
 import threading
 from typing import Any
 from contextlib import contextmanager
