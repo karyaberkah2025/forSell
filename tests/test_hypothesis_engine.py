@@ -120,6 +120,26 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         self.assertEqual(self.core.graph_memory.verify_event_chain(), ())
         self.assertEqual(self.core.graph_memory.verify_projection(), ())
 
+    def test_initial_provider_failure_is_persisted_as_a_failed_research_run(self):
+        class ProposalFailureProvider(DeterministicResearchProvider):
+            def propose_hypotheses(self, request, knowledge_context):
+                self.calls.append("propose")
+                raise RuntimeError("provider transport failed")
+
+        with self.assertRaisesRegex(HypothesisResearchError, "initial hypothesis proposal failed"):
+            self.core.run_hypothesis_research(
+                HypothesisResearchRequest(
+                    question="Investigate a provider failure path.",
+                    scope="Initial proposal stage only.",
+                ),
+                ProposalFailureProvider(),
+            )
+        failed = self.core.graph_memory.list_nodes("hypothesis_research_run")
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0].content["status"], "failed")
+        self.assertEqual(failed[0].content["failure_type"], "HypothesisResearchError")
+        self.assertIn("provider transport failed", failed[0].content["failure_message"])
+
     def test_agent_rejects_provider_plan_with_unregistered_code_method(self):
         provider = DeterministicResearchProvider(invalid_method=True)
         with self.assertRaises(HypothesisResearchError):

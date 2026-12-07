@@ -370,10 +370,27 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                 )
             return search
 
+        quran_calls = {"search": [], "hadith": [], "tafsir": []}
+
         class QuranClient:
             def search(self, query, **_options):
+                quran_calls["search"].append(query)
                 return LiteratureSearchResult(
                     provider="Quran Foundation", query=query, total_hits=0,
+                    records=(), captured_at="2026-12-07T00:00:00Z",
+                )
+
+            def hadiths_by_ayah(self, ayah_key, **_options):
+                quran_calls["hadith"].append(ayah_key)
+                return LiteratureSearchResult(
+                    provider="Quran Foundation Hadith", query=ayah_key, total_hits=0,
+                    records=(), captured_at="2026-12-07T00:00:00Z",
+                )
+
+            def tafsir_by_ayah(self, ayah_key, resource_id):
+                quran_calls["tafsir"].append((ayah_key, resource_id))
+                return LiteratureSearchResult(
+                    provider="Quran Foundation Tafsir", query=ayah_key, total_hits=0,
                     records=(), captured_at="2026-12-07T00:00:00Z",
                 )
 
@@ -402,7 +419,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     ) as catalog:
                         report = acquirer.acquire(
                             "What is being tested?",
-                            scope="Quranic studies and tafsir source review",
+                            scope="Quranic studies and tafsir source review for ayah 2:255 with hadith references",
                             artifact_store=store,
                             graph_memory=memory,
                         )
@@ -413,6 +430,11 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     }
                     self.assertIn("forSell Islamic Scholarship Catalog", providers)
                     self.assertIn("Quran Foundation", providers)
+                    self.assertIn("Quran Foundation Hadith", providers)
+                    self.assertIn("Quran Foundation Tafsir", providers)
+                    self.assertTrue(any("2:255" in query for query in quran_calls["search"]))
+                    self.assertEqual(quran_calls["hadith"], ["2:255"])
+                    self.assertEqual(set(quran_calls["tafsir"]), {("2:255", 169), ("2:255", 168)})
                     self.assertEqual(memory.verify_event_chain(), ())
                     self.assertEqual(memory.verify_projection(), ())
                 finally:

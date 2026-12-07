@@ -757,6 +757,7 @@ class LiteratureKnowledgeAcquirer:
             raise ValueError("literature scope must be a string up to 4000 characters")
         if any(ord(char) < 32 for char in scope):
             raise ValueError("literature scope contains control characters")
+        combined_query = _validate_query((normalized_query + " " + scope).strip()[:2_000])
         captured_at = datetime.now(timezone.utc).isoformat()
         search_node_ids: list[str] = []
         source_node_ids: list[str] = []
@@ -809,7 +810,7 @@ class LiteratureKnowledgeAcquirer:
                 import re as _re
                 ayah_keys = tuple(dict.fromkeys(
                     _re.findall(r"(?<![0-9])([1-9][0-9]{0,2}:[1-9][0-9]{0,2})(?![0-9])",
-                                normalized_query)
+                                combined_query)
                 ))[:5]
                 for ayah_key in ayah_keys:
                     if {"hadith_studies", "quranic_studies"} & active_domains:
@@ -844,7 +845,7 @@ class LiteratureKnowledgeAcquirer:
             import re as _re
             compound_match = _re.search(
                 r"\b(?:compound|drug):\s*([A-Za-z0-9][A-Za-z0-9 -]{0,79})",
-                normalized_query,
+                combined_query,
                 flags=_re.IGNORECASE,
             )
             if compound_match:
@@ -861,7 +862,7 @@ class LiteratureKnowledgeAcquirer:
                 extract_hadith_references,
                 sunnah_com_from_environment,
             )
-            references = extract_hadith_references(normalized_query)
+            references = extract_hadith_references(combined_query)
             if references:
                 try:
                     sunnah_client = sunnah_com_from_environment(
@@ -881,9 +882,9 @@ class LiteratureKnowledgeAcquirer:
                     })
         for provider_name, search_function, options in searches:
             try:
-                search_query = normalized_query
+                search_query = combined_query
                 if provider_name == "arXiv":
-                    escaped_query = normalized_query.replace("\\", "\\\\").replace('"', '\\"')
+                    escaped_query = combined_query.replace("\\", "\\\\").replace('"', '\\"')
                     search_query = 'all:"' + escaped_query + '"'
                 result = search_function(search_query, **options)
             except Exception as exc:
@@ -949,7 +950,7 @@ class LiteratureKnowledgeAcquirer:
                     "results_available": record.results_available,
                     "source_metadata": record.source_metadata,
                     "captured_at": result.captured_at,
-                    "query": normalized_query,
+                    "query": combined_query,
                     "content_scope": (
                         "Quran Foundation verse search result; Arabic text and matching text are "
                         "stored as source metadata, not tafsir or religious ruling"

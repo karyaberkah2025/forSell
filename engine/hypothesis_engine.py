@@ -349,17 +349,6 @@ class HypothesisResearchEngine:
             "nonce": datetime.now(timezone.utc).isoformat(),
         })
 
-        try:
-            current_drafts = self._validate_hypotheses(
-                provider.propose_hypotheses(request, context)
-            )
-        except Exception as exc:
-            raise HypothesisResearchError(
-                "initial hypothesis proposal failed: " + type(exc).__name__ + ": " + str(exc)[:1000]
-            ) from exc
-        if not current_drafts:
-            raise HypothesisResearchError("provider returned no falsifiable hypotheses")
-
         run_node_id = "research-run:" + run_id
         with memory.transaction():
             memory.append_node(run_node_id, "hypothesis_research_run", {
@@ -372,10 +361,21 @@ class HypothesisResearchEngine:
                 "evidence_level": "computational",
             })
 
-        # Ensure each persisted run reaches a terminal state on success or failure.
+        # Ensure each persisted run reaches a terminal state, including initial provider failures.
         observations: list[dict[str, Any]] = []
         iteration_count = 0
         try:
+            try:
+                current_drafts = self._validate_hypotheses(
+                    provider.propose_hypotheses(request, context)
+                )
+            except Exception as exc:
+                raise HypothesisResearchError(
+                    "initial hypothesis proposal failed: "
+                    + type(exc).__name__ + ": " + str(exc)[:1000]
+                ) from exc
+            if not current_drafts:
+                raise HypothesisResearchError("provider returned no falsifiable hypotheses")
             self._validate_hypothesis_sources(current_drafts)
             hypotheses: dict[str, dict[str, Any]] = {}
             for draft in current_drafts:

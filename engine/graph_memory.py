@@ -777,7 +777,7 @@ class GraphMemory:
                     e["edge_id"] for e in links
                     if e["target_id"] not in node_by_id
                     or (e["target_id"] in node_by_id
-                        and node_by_id[e["target_id"]].node_type != "source")
+                        and node_by_id[e["target_id"]].node_type not in {"source", "literature_source"})
                 ]
                 incomplete = [
                     e["edge_id"] for e in links
@@ -810,11 +810,17 @@ class GraphMemory:
 
             source_reports = []
             for node in nodes:
-                if node.node_type != "source":
+                if node.node_type not in {"source", "literature_source"}:
                     continue
                 content = node.content
-                digest = content.get("content_digest")
-                artifact_id = content.get("content_artifact_id")
+                # Research Core snapshots use content_digest/content_artifact_id.
+                # Literature records use their immutable source_artifact_id.
+                digest = content.get("content_digest") or content.get("source_artifact_id")
+                artifact_id = (
+                    content.get("content_artifact_id")
+                    or content.get("source_artifact_id")
+                    or content.get("artifact_id")
+                )
                 issues = []
                 if type(content.get("uri")) is not str or not content["uri"].strip():
                     issues.append("missing_uri")
@@ -831,9 +837,17 @@ class GraphMemory:
                 recency_status = "unknown"
                 if type(published_at) is str:
                     try:
-                        published_time = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
-                        if published_time.tzinfo is None:
-                            raise ValueError("timezone required")
+                        # Bibliographic providers commonly return YYYY-MM-DD rather than a timestamp.
+                        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", published_at):
+                            published_time = datetime.strptime(
+                                published_at, "%Y-%m-%d"
+                            ).replace(tzinfo=timezone.utc)
+                        else:
+                            published_time = datetime.fromisoformat(
+                                published_at.replace("Z", "+00:00")
+                            )
+                            if published_time.tzinfo is None:
+                                raise ValueError("timezone required")
                         age_days = (reference_time - published_time.astimezone(timezone.utc)).days
                         recency_status = ("future_dated" if age_days < 0 else
                                           "stale" if age_days > max_source_age_days else "within_window")
@@ -861,6 +875,8 @@ class GraphMemory:
                         }
                 source_reports.append({
                     "source_id": node.node_id,
+                    "node_type": node.node_type,
+                    "artifact_id": artifact_id if type(artifact_id) is str else None,
                     "registry_verification": registry_verification,
                     "version": node.version,
                     "status": "invalid_metadata" if issues else "metadata_well_formed",

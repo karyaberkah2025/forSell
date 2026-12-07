@@ -367,6 +367,45 @@ class GraphMemoryTests(unittest.TestCase):
         self.assertEqual(self.memory.verify_event_chain(), ())
 
 
+    def test_literature_source_records_are_audited_and_date_only_publication_is_valid(self):
+        self.memory.append_node("literature-source-audit", "literature_source", {
+            "schema": "FORESELL-LITERATURE-RECORD-1",
+            "provider": "Europe PMC",
+            "record_id": "MED:98765",
+            "title": "A source with date-only metadata",
+            "uri": "https://example.org/record/98765",
+            "source_type": "journal_article",
+            "publisher": "Example Publisher",
+            "published_at": "2026-12-05",
+            "peer_reviewed": False,
+            "source_artifact_id": "a" * 64,
+        })
+        self.memory.append_node("literature-linked-claim", "claim", {
+            "statement": "A claim linked to a literature source record.",
+        })
+        self.memory.append_edge(
+            "literature-source-evidence", "literature-linked-claim",
+            "literature-source-audit", "SUPPORTS",
+            {"locator": "abstract", "rationale": "Source record is explicitly linked."},
+        )
+        report = self.memory.validate_knowledge(
+            persist=False, max_source_age_days=5, as_of="2026-12-07T00:00:00Z",
+        )
+        source = next(
+            item for item in report["sources"]
+            if item["source_id"] == "literature-source-audit"
+        )
+        claim = next(
+            item for item in report["claims"]
+            if item["claim_id"] == "literature-linked-claim"
+        )
+        self.assertEqual(source["node_type"], "literature_source")
+        self.assertEqual(source["artifact_id"], "a" * 64)
+        self.assertEqual(source["status"], "metadata_well_formed")
+        self.assertEqual(source["recency_status"], "within_window")
+        self.assertEqual(claim["status"], "supported_by_recorded_evidence")
+        self.assertEqual(claim["truth_assessment"], "not_determined")
+
     def test_knowledge_validation_distinguishes_recorded_support_from_truth(self):
         self.memory.append_node("source-valid", "source", {
             "uri": "https://example.org/paper",
