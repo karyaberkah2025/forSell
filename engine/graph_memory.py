@@ -64,9 +64,30 @@ class GraphMemory:
     """Transactional SQLite graph with a tamper-evident append-only event chain."""
 
     def __init__(self, database: str | Path):
-        path = Path(database)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        self._database_path = path.resolve()
+        path = Path(database).expanduser()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        parent = path.parent.resolve(strict=True)
+        path = parent / path.name
+        if os.name == "posix":
+            parent_stat = os.stat(parent, follow_symlinks=False)
+            if (parent_stat.st_uid != os.geteuid()
+                    or stat.S_IMODE(parent_stat.st_mode) & 0o022):
+                raise PermissionError(
+                    "GraphMemory parent directory must be owned by the effective UID "
+                    "and not writable by group or other users"
+                )
+            try:
+                file_stat = os.lstat(path)
+            except FileNotFoundError:
+                flags = os.O_CREAT | os.O_EXCL | os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
+                flags |= getattr(os, "O_NOFOLLOW", 0)
+                descriptor = os.open(path, flags, 0o600)
+                os.close(descriptor)
+                file_stat = os.lstat(path)
+            if not stat.S_ISREG(file_stat.st_mode) or file_stat.st_uid != os.geteuid():
+                raise PermissionError("GraphMemory database must be an owned regular file, not a symlink")
+            os.chmod(path, 0o600, follow_symlinks=False)
+        self._database_path = path
         self._db = sqlite3.connect(path, timeout=30, isolation_level=None,
                                    check_same_thread=False)
         self._db.row_factory = sqlite3.Row
@@ -75,6 +96,21 @@ class GraphMemory:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")
         self._db.execute("PRAGMA busy_timeout=30000")
+        if os.name == "posix":
+            for sidecar in (
+                self._database_path,
+                Path(str(self._database_path) + "-wal"),
+                Path(str(self._database_path) + "-shm"),
+            ):
+                try:
+                    sidecar_stat = os.lstat(sidecar)
+                except FileNotFoundError:
+                    continue
+                if (not stat.S_ISREG(sidecar_stat.st_mode)
+                        or sidecar_stat.st_uid != os.geteuid()):
+                    self._db.close()
+                    raise PermissionError("GraphMemory database sidecars must be owned regular files")
+                os.chmod(sidecar, 0o600, follow_symlinks=False)
         self._fts_available = False
         self._db.executescript("""
             CREATE TABLE IF NOT EXISTS graph_events (
@@ -769,6 +805,42 @@ class GraphMemory:
         with self._lock:
             chain_errors = list(self.verify_event_chain())
             projection_errors = list(self.verify_projection())
+            if chain_errors or projection_errors:
+                report = {
+                    "schema": "GRAPH-MEMORY-KNOWLEDGE-VALIDATION-4",
+                    "validation_scope": [
+                        "event_chain_integrity", "node_edge_projection_consistency",
+                    ],
+                    "summary": {
+                        "experiment_count": 0,
+                        "replication_records_complete": 0,
+                        "replication_records_incomplete": 0,
+                        "claim_count": 0,
+                        "source_count": 0,
+                        "supported_by_recorded_evidence": 0,
+                        "conflicted": 0,
+                        "contradicted_by_recorded_evidence": 0,
+                        "insufficient_evidence": 0,
+                        "invalid_provenance": 0,
+                        "invalid_sources": 0,
+                        "integrity_issue_count": len(chain_errors) + len(projection_errors),
+                        "event_chain_error_count": len(chain_errors),
+                        "projection_error_count": len(projection_errors),
+                    },
+                    "event_chain_errors": chain_errors,
+                    "projection_errors": projection_errors,
+                    "integrity_issues": [{"code": "GRAPH_STORAGE_INTEGRITY_FAILURE"}],
+                    "sources": [],
+                    "claims": [],
+                    "experiments": [],
+                    "healthy": False,
+                    "audit_persisted": False,
+                    "limitations": [
+                        "Semantic evidence validation was skipped because Graph Memory integrity failed.",
+                        "Repair or restore the database from a verified backup before resuming research.",
+                    ],
+                }
+                return report
             nodes = self.list_nodes(limit=100000)
             node_by_id = {node.node_id: node for node in nodes}
             edge_rows = self._db.execute(

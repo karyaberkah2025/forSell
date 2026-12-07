@@ -299,6 +299,55 @@ class GraphMemoryTests(unittest.TestCase):
             ["fallback-node"],
         )
 
+
+    @unittest.skipUnless(__import__("os").name == "posix", "POSIX permission contract")
+    def test_database_and_wal_sidecars_are_private(self):
+        import os
+        self.memory.append_node("private-node", "note", {"body": "private research data"})
+        for candidate in (
+            self.path,
+            Path(str(self.path) + "-wal"),
+            Path(str(self.path) + "-shm"),
+        ):
+            if candidate.exists():
+                self.assertEqual(os.stat(candidate, follow_symlinks=False).st_mode & 0o777, 0o600)
+
+    @unittest.skipUnless(__import__("os").name == "posix", "POSIX symlink contract")
+    def test_database_symlink_is_rejected(self):
+        target = Path(self.temp.name) / "external.sqlite3"
+        target.write_bytes(b"not a GraphMemory database")
+        link = Path(self.temp.name) / "linked.sqlite3"
+        link.symlink_to(target)
+        with self.assertRaisesRegex(PermissionError, "owned regular file"):
+            GraphMemory(link)
+        self.assertEqual(target.read_bytes(), b"not a GraphMemory database")
+
+    def test_knowledge_audit_fails_closed_on_corrupt_projection_json(self):
+        self.memory.append_node("audit-source", "literature_source", {
+            "title": "Source", "uri": "https://example.org/source",
+            "source_artifact_id": "a" * 64,
+        })
+        self.memory.append_node("audit-claim", "claim", {
+            "statement": "A recorded claim.",
+        })
+        self.memory.append_edge(
+            "audit-edge", "audit-claim", "audit-source", "SUPPORTS",
+            {"locator": "abstract", "rationale": "Recorded annotation."},
+        )
+        self.memory._db.execute("DROP TRIGGER graph_edges_no_update")
+        self.memory._db.execute(
+            "UPDATE graph_edges SET properties_json=? WHERE edge_id=?",
+            (b"not-json", "audit-edge"),
+        )
+        report = self.memory.validate_knowledge(persist=False)
+        self.assertFalse(report["healthy"])
+        self.assertFalse(report["audit_persisted"])
+        self.assertGreater(report["summary"]["projection_error_count"], 0)
+        self.assertEqual(report["claims"], [])
+        self.assertIn("GRAPH_STORAGE_INTEGRITY_FAILURE", [
+            item["code"] for item in report["integrity_issues"]
+        ])
+
     def test_event_chain_detects_payload_tampering_after_trigger_bypass(self):
         self.memory.append_node("tamper-node", "claim", {"statement": "original"})
         self.memory._db.execute("DROP TRIGGER graph_events_no_update")
