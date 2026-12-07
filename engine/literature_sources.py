@@ -748,9 +748,15 @@ class LiteratureKnowledgeAcquirer:
         payload = canonicalize_to_bytes([source_id, target_id, relation])
         return hashlib.sha256(b"FORESELL-LITERATURE-GRAPH-EDGE-1\0" + payload).hexdigest()
 
-    def acquire(self, query: str, *, artifact_store, graph_memory) -> LiteratureAcquisitionReport:
-        """Search both research indexes; isolate provider errors and preserve every successful result."""
+    def acquire(
+        self, query: str, *, artifact_store, graph_memory, scope: str = "",
+    ) -> LiteratureAcquisitionReport:
+        """Search domain-relevant indexes using both the question and the research scope."""
         normalized_query = _validate_query(query)
+        if type(scope) is not str or len(scope) > 4_000:
+            raise ValueError("literature scope must be a string up to 4000 characters")
+        if any(ord(char) < 32 for char in scope):
+            raise ValueError("literature scope contains control characters")
         captured_at = datetime.now(timezone.utc).isoformat()
         search_node_ids: list[str] = []
         source_node_ids: list[str] = []
@@ -784,7 +790,7 @@ class LiteratureKnowledgeAcquirer:
             ),
         ]
         from engine.research_domains import identify_research_domains
-        active_domains = set(identify_research_domains(normalized_query))
+        active_domains = set(identify_research_domains(normalized_query, scope))
         if {"quranic_studies", "hadith_studies", "islamic_scholarship"} & active_domains:
             from engine.islamic_scholarship import catalog_search
             searches.append((

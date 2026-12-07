@@ -358,6 +358,66 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                 finally:
                     memory.close()
 
+
+    def test_literature_routing_uses_scope_when_question_is_short(self):
+        from unittest.mock import patch
+
+        def no_records(provider):
+            def search(query, **_options):
+                return LiteratureSearchResult(
+                    provider=provider, query=query, total_hits=0,
+                    records=(), captured_at="2026-12-07T00:00:00Z",
+                )
+            return search
+
+        class QuranClient:
+            def search(self, query, **_options):
+                return LiteratureSearchResult(
+                    provider="Quran Foundation", query=query, total_hits=0,
+                    records=(), captured_at="2026-12-07T00:00:00Z",
+                )
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with ContentAddressedArtifactStore(root / "artifacts") as store:
+                memory = GraphMemory(root / "graph.sqlite3")
+                try:
+                    acquirer = LiteratureKnowledgeAcquirer(
+                        europe_pmc_search=no_records("Europe PMC"),
+                        arxiv_search=no_records("arXiv"),
+                        clinical_trials_search=no_records("ClinicalTrials.gov"),
+                        openalex_search=no_records("OpenAlex"),
+                    )
+                    with patch(
+                        "engine.quran_sources.quran_search_from_environment",
+                        return_value=QuranClient(),
+                    ), patch(
+                        "engine.islamic_scholarship.catalog_search",
+                        return_value=LiteratureSearchResult(
+                            provider="forSell Islamic Scholarship Catalog",
+                            query="What is being tested?",
+                            total_hits=0, records=(),
+                            captured_at="2026-12-07T00:00:00Z",
+                        ),
+                    ) as catalog:
+                        report = acquirer.acquire(
+                            "What is being tested?",
+                            scope="Quranic studies and tafsir source review",
+                            artifact_store=store,
+                            graph_memory=memory,
+                        )
+                    self.assertTrue(catalog.called)
+                    providers = {
+                        memory.get_node(node_id).content["provider"]
+                        for node_id in report.search_node_ids
+                    }
+                    self.assertIn("forSell Islamic Scholarship Catalog", providers)
+                    self.assertIn("Quran Foundation", providers)
+                    self.assertEqual(memory.verify_event_chain(), ())
+                    self.assertEqual(memory.verify_projection(), ())
+                finally:
+                    memory.close()
+
     def test_clinical_trial_registry_record_is_persisted_and_linked_to_workspace_graph(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
