@@ -320,6 +320,17 @@ def _numbers(value: Any, label: str, *, minimum: int = 1,
     return result
 
 
+def _scaled_mean(values: list[float]) -> float:
+    """Compute a float64 mean without overflowing the unscaled intermediate sum."""
+    scale = max(abs(item) for item in values)
+    if scale == 0.0:
+        return 0.0
+    result = scale * (math.fsum(item / scale for item in values) / len(values))
+    if not math.isfinite(result):
+        raise ExperimentRequestError("mean exceeds finite float64 range")
+    return result
+
+
 def _quantile(values: list[float], probability: float) -> float:
     ordered = sorted(values)
     position = (len(ordered) - 1) * probability
@@ -344,11 +355,7 @@ def _describe(inputs: tuple[Any, ...], parameters: dict[str, Any], seed: int | N
     payload = _single_input(inputs)
     values = payload.get("values") if type(payload) is dict else payload
     data = _numbers(values, "values")
-    scale = max(abs(item) for item in data)
-    mean = (
-        0.0 if scale == 0.0
-        else scale * (math.fsum(item / scale for item in data) / len(data))
-    )
+    mean = _scaled_mean(data)
     try:
         squared = math.fsum((item - mean) ** 2 for item in data)
     except OverflowError as exc:
@@ -388,23 +395,64 @@ def _linear_regression(inputs: tuple[Any, ...], parameters: dict[str, Any],
     if len(x) != len(y):
         raise ExperimentRequestError("x and y must have equal lengths")
     n = len(x)
-    x_mean = math.fsum(x) / n
-    y_mean = math.fsum(y) / n
-    sxx = math.fsum((item - x_mean) ** 2 for item in x)
-    syy = math.fsum((item - y_mean) ** 2 for item in y)
-    sxy = math.fsum((left - x_mean) * (right - y_mean) for left, right in zip(x, y))
-    if sxx <= 0:
+    x_scale = max(abs(item) for item in x)
+    y_scale = max(abs(item) for item in y)
+    if x_scale == 0.0:
         raise ExperimentRequestError("linear regression requires non-constant x values")
-    slope = sxy / sxx
-    intercept = y_mean - slope * x_mean
-    residuals = [observed - (intercept + slope * predictor)
-                 for predictor, observed in zip(x, y)]
-    sse = math.fsum(item * item for item in residuals)
-    r_squared = 1.0 - sse / syy if syy > 0 else None
+    x_normalized = [item / x_scale for item in x]
+    y_normalized = [item / y_scale for item in y] if y_scale else [0.0] * n
+    x_mean_normalized = math.fsum(x_normalized) / n
+    y_mean_normalized = math.fsum(y_normalized) / n
+    centered_x = [item - x_mean_normalized for item in x_normalized]
+    centered_y = [item - y_mean_normalized for item in y_normalized]
+    sxx_normalized = math.fsum(item * item for item in centered_x)
+    syy_normalized = math.fsum(item * item for item in centered_y)
+    sxy_normalized = math.fsum(
+        left * right for left, right in zip(centered_x, centered_y)
+    )
+    if sxx_normalized <= 0.0:
+        raise ExperimentRequestError("linear regression requires non-constant x values")
+    normalized_slope = sxy_normalized / sxx_normalized
+    slope = (
+        0.0 if y_scale == 0.0
+        else normalized_slope * (y_scale / x_scale)
+    )
+    intercept = y_scale * (
+        y_mean_normalized - normalized_slope * x_mean_normalized
+    )
+    normalized_residuals = [
+        observed - (y_mean_normalized + normalized_slope * predictor)
+        for predictor, observed in zip(x_normalized, y_normalized)
+    ]
+    normalized_sse = math.fsum(item * item for item in normalized_residuals)
+    sse = 0.0 if normalized_sse == 0.0 or y_scale == 0.0 else (
+        y_scale * y_scale * normalized_sse
+    )
+    r_squared = 1.0 - normalized_sse / syy_normalized if syy_normalized > 0 else None
     degrees_of_freedom = n - 2
-    residual_se = math.sqrt(sse / degrees_of_freedom) if degrees_of_freedom > 0 else None
-    slope_se = math.sqrt((sse / degrees_of_freedom) / sxx) if degrees_of_freedom > 0 else None
-    correlation = sxy / math.sqrt(sxx * syy) if syy > 0 else None
+    residual_se = (
+        y_scale * math.sqrt(normalized_sse / degrees_of_freedom)
+        if degrees_of_freedom > 0 else None
+    )
+    slope_se = (
+        math.sqrt((normalized_sse / degrees_of_freedom) / sxx_normalized)
+        * (y_scale / x_scale)
+        if degrees_of_freedom > 0 and y_scale > 0 else
+        0.0 if degrees_of_freedom > 0 else None
+    )
+    correlation = (
+        sxy_normalized / math.sqrt(sxx_normalized * syy_normalized)
+        if syy_normalized > 0 else None
+    )
+    finite_outputs = [slope, intercept, sse]
+    finite_outputs.extend(
+        value for value in (r_squared, residual_se, slope_se, correlation)
+        if value is not None
+    )
+    if any(not math.isfinite(value) for value in finite_outputs):
+        raise ExperimentRequestError(
+            "linear regression result exceeds finite float64 range"
+        )
     return {
         "method": "statistics.linear_regression_ols.v1",
         "n": n,
@@ -443,16 +491,22 @@ def _permutation_test(inputs: tuple[Any, ...], parameters: dict[str, Any],
             "permutation test exceeds the deterministic computation budget "
             f"of {MAX_EXPERIMENT_COMPUTATION_UNITS} shuffled values"
         )
-    difference = math.fsum(group_a) / len(group_a) - math.fsum(group_b) / len(group_b)
+    difference = _scaled_mean(group_a) - _scaled_mean(group_b)
+    if not math.isfinite(difference):
+        raise ExperimentRequestError("observed mean difference exceeds finite float64 range")
     rng = random.Random(seed)
     extreme = 0
     for _ in range(iterations):
         shuffled = pooled.copy()
         rng.shuffle(shuffled)
         permuted = (
-            math.fsum(shuffled[:len(group_a)]) / len(group_a)
-            - math.fsum(shuffled[len(group_a):]) / len(group_b)
+            _scaled_mean(shuffled[:len(group_a)])
+            - _scaled_mean(shuffled[len(group_a):])
         )
+        if not math.isfinite(permuted):
+            raise ExperimentRequestError(
+                "permutation mean difference exceeds finite float64 range"
+            )
         if abs(permuted) >= abs(difference):
             extreme += 1
     p_value = (extreme + 1) / (iterations + 1)

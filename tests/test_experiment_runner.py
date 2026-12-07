@@ -94,6 +94,31 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(execution.result["median"], 1e308)
         self.assertEqual(execution.result["variance_population"], 0.0)
 
+    def test_ols_normalizes_extreme_finite_inputs_before_centering(self):
+        execution = self.request(
+            "statistics.linear_regression_ols.v1",
+            {"x": [-10**308, 10**308], "y": [-10**308, 10**308]},
+        )
+        self.assertEqual(execution.status, "succeeded", execution.error)
+        self.assertEqual(execution.result["slope"], 1.0)
+        self.assertEqual(execution.result["intercept"], 0.0)
+        self.assertEqual(execution.result["residual_sum_squares"], 0.0)
+        self.assertEqual(execution.result["r_squared"], 1.0)
+
+    def test_permutation_test_uses_scaled_means_for_large_finite_groups(self):
+        execution = self.request(
+            "statistics.permutation_mean_difference.v1",
+            {
+                "group_a": [10**308, 10**308],
+                "group_b": [10**308, 10**308],
+            },
+            parameters={"iterations": 99},
+            seed=7,
+        )
+        self.assertEqual(execution.status, "succeeded", execution.error)
+        self.assertEqual(execution.result["observed_mean_difference"], 0.0)
+        self.assertEqual(execution.result["two_sided_p_value_monte_carlo"], 1.0)
+
     def test_ols_regression_computes_slope_intercept_and_residuals(self):
         execution = self.request(
             "statistics.linear_regression_ols.v1",
