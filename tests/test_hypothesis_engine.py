@@ -170,6 +170,36 @@ class HypothesisResearchEngineTests(unittest.TestCase):
             )
 
 
+
+    def test_hypothesis_run_persists_versioned_prior_knowledge_provenance(self):
+        prior = self.core.graph_memory.append_node(
+            "prior-research-note", "obsidian_note_version",
+            {"title": "Prior statistics note", "body": "Mean and variance definitions"},
+        )
+        provider = DeterministicResearchProvider()
+        result = self.core.run_hypothesis_research(
+            HypothesisResearchRequest(
+                question="Check a bounded arithmetic claim.",
+                scope="Use prior statistics knowledge as context.",
+            ),
+            provider,
+            max_iterations=1,
+        )
+        run_node = self.core.graph_memory.get_node("research-run:" + result.run_id)
+        self.assertEqual(run_node.content["prior_knowledge_refs"], [{
+            "node_id": prior.node_id,
+            "version": prior.version,
+            "node_type": prior.node_type,
+        }])
+        edges = self.core.graph_memory.neighbors(
+            "research-run:" + result.run_id, "USES_PRIOR_KNOWLEDGE",
+        )
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0].target_id, prior.node_id)
+        self.assertEqual(edges[0].properties["context_version"], prior.version)
+        artifact = self.store.get("research.agent_run", result.artifact_id)
+        self.assertEqual(artifact["prior_knowledge_refs"], run_node.content["prior_knowledge_refs"])
+
     def test_hypothesis_citations_must_resolve_and_are_linked_in_graph_memory(self):
         source_id = "c" * 64
         self.core.graph_memory.append_node(

@@ -361,6 +361,14 @@ class HypothesisResearchEngine:
         })
 
         run_node_id = "research-run:" + run_id
+        prior_knowledge_refs = [
+            {
+                "node_id": item["node_id"],
+                "version": item["version"],
+                "node_type": item["node_type"],
+            }
+            for item in context
+        ]
         with memory.transaction():
             memory.append_node(run_node_id, "hypothesis_research_run", {
                 "run_id": run_id,
@@ -370,7 +378,17 @@ class HypothesisResearchEngine:
                 "created_at": request.created_at,
                 "status": "running",
                 "evidence_level": "computational",
+                "prior_knowledge_refs": prior_knowledge_refs,
             })
+            for reference in prior_knowledge_refs:
+                self._append_edge(
+                    memory, run_id, "USES_PRIOR_KNOWLEDGE",
+                    run_node_id, reference["node_id"],
+                    properties={
+                        "context_version": reference["version"],
+                        "context_node_type": reference["node_type"],
+                    },
+                )
 
         # Ensure each persisted run reaches a terminal state, including initial provider failures.
         observations: list[dict[str, Any]] = []
@@ -663,6 +681,7 @@ class HypothesisResearchEngine:
                 "question": request.question,
                 "scope": request.scope,
                 "domain_context": domain_context,
+                "prior_knowledge_refs": prior_knowledge_refs,
                 "author": request.author,
                 "created_at": request.created_at,
                 "hypotheses": [
@@ -703,6 +722,7 @@ class HypothesisResearchEngine:
                     ),
                     "question": request.question,
                     "scope": request.scope,
+                    "prior_knowledge_refs": prior_knowledge_refs,
                     "iteration_count": iteration_count,
                     "observation_count": len(observations),
                     "termination_reason": termination_reason,
@@ -727,6 +747,7 @@ class HypothesisResearchEngine:
                         "run_id": run_id,
                         "question": request.question,
                         "scope": request.scope,
+                        "prior_knowledge_refs": prior_knowledge_refs,
                         "status": "failed",
                         "failure_type": type(exc).__name__,
                         "failure_message": str(exc)[:1_000],
@@ -884,12 +905,18 @@ class HypothesisResearchEngine:
         }
 
     @staticmethod
-    def _append_edge(memory: Any, run_id: str, relation: str,
-                     source_id: str, target_id: str) -> None:
+    def _append_edge(
+        memory: Any, run_id: str, relation: str,
+        source_id: str, target_id: str, *,
+        properties: dict[str, Any] | None = None,
+    ) -> None:
         edge_id = _digest(b"FORESELL-HYPOTHESIS-GRAPH-EDGE-1", {
             "run_id": run_id,
             "relation": relation,
             "source_id": source_id,
             "target_id": target_id,
         })
-        memory.append_edge(edge_id, source_id, target_id, relation, {"run_id": run_id})
+        memory.append_edge(
+            edge_id, source_id, target_id, relation,
+            {"run_id": run_id, **(properties or {})},
+        )
