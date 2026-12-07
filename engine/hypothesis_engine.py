@@ -94,10 +94,13 @@ class ExperimentPlan:
             raise ValueError("experiment plan input_payload and parameters must be objects")
         if (type(self.hypothesis_ids) is not tuple or not self.hypothesis_ids
                 or len(self.hypothesis_ids) > 32
+                or len(set(self.hypothesis_ids)) != len(self.hypothesis_ids)
                 or any(type(item) is not str or len(item) != 64
                        or any(char not in "0123456789abcdef" for char in item)
                        for item in self.hypothesis_ids)):
-            raise ValueError("hypothesis_ids must contain one or more SHA-256 hypothesis identifiers")
+            raise ValueError(
+                "hypothesis_ids must contain one or more unique SHA-256 hypothesis identifiers"
+            )
         if self.seed is not None and (type(self.seed) is not int or not 0 <= self.seed < 2**63):
             raise ValueError("seed must be an integer in [0, 2^63) or None")
         if type(self.rationale) is not str or len(self.rationale) > 4_096:
@@ -130,8 +133,17 @@ class HypothesisAssessment:
             raise ValueError("assessment confidence must be finite")
         if not 0.0 <= float(self.confidence) <= 1.0:
             raise ValueError("assessment confidence must be in [0, 1]")
-        if type(self.observation_ids) is not tuple:
-            raise ValueError("observation_ids must be a tuple")
+        if (type(self.observation_ids) is not tuple
+                or len(self.observation_ids) > 128
+                or len(set(self.observation_ids)) != len(self.observation_ids)
+                or any(
+                    type(item) is not str or len(item) != 64
+                    or any(char not in "0123456789abcdef" for char in item)
+                    for item in self.observation_ids
+                )):
+            raise ValueError(
+                "observation_ids must contain at most 128 unique SHA-256 identifiers"
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -754,6 +766,11 @@ class HypothesisResearchEngine:
             raise HypothesisResearchError("provider must return a tuple of at most 32 hypotheses")
         if any(type(item) is not HypothesisDraft for item in value):
             raise HypothesisResearchError("provider returned an untyped hypothesis")
+        statements = [item.statement for item in value]
+        if len(set(statements)) != len(statements):
+            raise HypothesisResearchError(
+                "provider returned duplicate hypothesis statements with the same identity"
+            )
         return value
 
     def _validate_plans(
@@ -793,6 +810,15 @@ class HypothesisResearchEngine:
                 raise HypothesisResearchError("assessment contains an unknown or duplicate hypothesis")
             if not set(item.observation_ids) <= set(observations):
                 raise HypothesisResearchError("assessment references an unknown observation")
+            unrelated = sorted(
+                observation_id for observation_id in item.observation_ids
+                if item.hypothesis_id not in observations[observation_id].get("hypothesis_ids", [])
+            )
+            if unrelated:
+                raise HypothesisResearchError(
+                    "assessment references observations that did not test this hypothesis: "
+                    + repr(unrelated)
+                )
             if item.status in {
                 "supported_by_computation", "contradicted_by_computation",
             }:

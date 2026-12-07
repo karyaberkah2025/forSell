@@ -12,6 +12,7 @@ from engine.hypothesis_engine import (
     HypothesisDraft,
     HypothesisResearchError,
     HypothesisResearchRequest,
+    HypothesisResearchEngine,
 )
 
 
@@ -245,6 +246,74 @@ class HypothesisResearchEngineTests(unittest.TestCase):
             len(self.core.graph_memory.neighbors(result.hypothesis_ids[0], "CITES_SOURCE_RECORD")),
             1,
         )
+
+
+    def test_assessment_cannot_borrow_successful_observation_from_another_hypothesis(self):
+        first_hypothesis = "a" * 64
+        second_hypothesis = "b" * 64
+        observation_id = "c" * 64
+        observations = {
+            observation_id: {
+                "observation_id": observation_id,
+                "status": "succeeded",
+                "hypothesis_ids": [first_hypothesis],
+            }
+        }
+        assessments = (
+            HypothesisAssessment(
+                hypothesis_id=first_hypothesis,
+                status="supported_by_computation",
+                rationale="This observation was designed to test the first hypothesis.",
+                confidence=1.0,
+                observation_ids=(observation_id,),
+            ),
+            HypothesisAssessment(
+                hypothesis_id=second_hypothesis,
+                status="supported_by_computation",
+                rationale="Deliberately attempts to borrow the first hypothesis observation.",
+                confidence=1.0,
+                observation_ids=(observation_id,),
+            ),
+        )
+        with self.assertRaisesRegex(
+            HypothesisResearchError, "did not test this hypothesis",
+        ):
+            HypothesisResearchEngine._validate_assessments(
+                assessments,
+                {first_hypothesis, second_hypothesis},
+                observations,
+            )
+
+    def test_assessment_rejects_duplicate_observation_ids(self):
+        with self.assertRaisesRegex(ValueError, "unique SHA-256"):
+            HypothesisAssessment(
+                hypothesis_id="a" * 64,
+                status="inconclusive",
+                rationale="Duplicate observation IDs are ambiguous.",
+                confidence=0.5,
+                observation_ids=("b" * 64, "b" * 64),
+            )
+
+    def test_experiment_plan_rejects_duplicate_hypothesis_links(self):
+        with self.assertRaisesRegex(ValueError, "unique SHA-256"):
+            ExperimentPlan(
+                name="Duplicate links",
+                method="statistics.descriptive.v1",
+                input_payload={"values": [1, 2]},
+                parameters={},
+                hypothesis_ids=("a" * 64, "a" * 64),
+            )
+
+    def test_initial_hypotheses_reject_duplicate_statements(self):
+        duplicate = HypothesisDraft(
+            title="Same claim",
+            statement="The same hypothesis statement.",
+            rationale="Duplicated deliberately.",
+            predictions=("A measurable prediction.",),
+            falsification_conditions=("A measurable falsifier.",),
+        )
+        with self.assertRaisesRegex(HypothesisResearchError, "duplicate hypothesis statements"):
+            HypothesisResearchEngine._validate_hypotheses((duplicate, duplicate))
 
     def test_failed_computational_run_cannot_be_assessed_as_support(self):
         class FailedExperimentProvider(DeterministicResearchProvider):
