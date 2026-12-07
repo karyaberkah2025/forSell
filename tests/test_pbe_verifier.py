@@ -70,13 +70,24 @@ class PBEIndependentVerifierTests(unittest.TestCase):
         self.assertEqual(verify_program(malformed, examples), (0,))
         self.assertEqual(verify_program(division_by_zero, examples), (0,))
 
-    def test_reference_quantile_rejects_overflow_from_finite_extreme_inputs(self):
-        expression = Expr("quantile", (
-            field("values"),
-            const(0.5),
-        ))
-        with self.assertRaisesRegex(ArithmeticError, "non-finite"):
-            reference_evaluate(expression, {"values": [-1.7e308, 1.7e308]})
+    def test_reference_scaled_mean_median_and_quantile_handle_extreme_values(self):
+        self.assertEqual(
+            reference_evaluate(Expr("mean", (field("values"),)),
+                               {"values": [1.7e308, 1.7e308]}),
+            1.7e308,
+        )
+        self.assertEqual(
+            reference_evaluate(Expr("median", (field("values"),)),
+                               {"values": [1.7e308, 1.7e308]}),
+            1.7e308,
+        )
+        self.assertEqual(
+            reference_evaluate(
+                Expr("quantile", (field("values"), const(0.5))),
+                {"values": [-1.7e308, 1.7e308]},
+            ),
+            0.0,
+        )
 
     def test_reference_conditional_is_lazy(self):
         program = Expr("if", (

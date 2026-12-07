@@ -198,7 +198,11 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
         if lower == upper:
             return ordered[lower]
         fraction = position - lower
-        result = ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+        left, right = ordered[lower], ordered[upper]
+        if left < 0 < right:
+            result = left * (1.0 - fraction) + right * fraction
+        else:
+            result = left + (right - left) * fraction
         if not math.isfinite(result):
             raise ArithmeticError("quantile interpolation produced a non-finite result")
         return result
@@ -239,17 +243,37 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
                 or any(type(item) not in (int, float) or not math.isfinite(float(item)) for item in data)):
             raise TypeError(op + " requires a non-empty finite numeric list")
         numbers = [float(item) for item in data]
-        average = math.fsum(numbers) / len(numbers)
+        scale = max(abs(item) for item in numbers)
+        average = (
+            0.0 if scale == 0.0
+            else scale * (math.fsum(item / scale for item in numbers) / len(numbers))
+        )
+        if not math.isfinite(average):
+            raise ArithmeticError("mean calculation produced a non-finite result")
         if op == "mean":
             return average
         if op == "median":
             ordered = sorted(numbers)
             middle = len(ordered) // 2
-            return ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) / 2
+            if len(ordered) % 2:
+                return ordered[middle]
+            left, right = ordered[middle - 1], ordered[middle]
+            median = left / 2.0 + right / 2.0 if left < 0 < right else left + (right - left) / 2.0
+            if not math.isfinite(median):
+                raise ArithmeticError("median calculation produced a non-finite result")
+            return median
         if len(numbers) < 2:
             raise TypeError(op + " requires at least two values")
-        variance = math.fsum((item - average) ** 2 for item in numbers) / (len(numbers) - 1)
-        return variance if op == "variance" else math.sqrt(variance)
+        try:
+            variance = math.fsum((item - average) ** 2 for item in numbers) / (len(numbers) - 1)
+        except OverflowError as exc:
+            raise ArithmeticError("variance exceeds the finite numeric range") from exc
+        if not math.isfinite(variance):
+            raise ArithmeticError("variance calculation produced a non-finite result")
+        deviation = math.sqrt(variance)
+        if not math.isfinite(deviation):
+            raise ArithmeticError("standard deviation produced a non-finite result")
+        return variance if op == "variance" else deviation
     if op in ("min", "max"):
         if type(values[0]) not in (list, str) or not values[0]:
             raise TypeError(op + " requires a non-empty list or string")

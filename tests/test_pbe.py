@@ -119,13 +119,25 @@ class ProgramByExampleTests(unittest.TestCase):
         with self.assertRaisesRegex(SynthesisError, "256 KiB size budget"):
             synthesize((oversized,), (), SynthesisConfig(max_candidates=1))
 
-    def test_quantile_rejects_overflow_from_finite_extreme_inputs(self):
+    def test_scaled_mean_median_and_quantile_handle_finite_extreme_values(self):
+        self.assertEqual(
+            evaluate(Expr("mean", (Expr("field", value=("values",)),)),
+                     {"values": [1.7e308, 1.7e308]}),
+            1.7e308,
+        )
+        self.assertEqual(
+            evaluate(Expr("median", (Expr("field", value=("values",)),)),
+                     {"values": [1.7e308, 1.7e308]}),
+            1.7e308,
+        )
         expression = Expr("quantile", (
             Expr("field", value=("values",)),
             Expr("const", value=0.5),
         ))
-        with self.assertRaisesRegex(ArithmeticError, "non-finite"):
-            evaluate(expression, {"values": [-1.7e308, 1.7e308]})
+        self.assertEqual(
+            evaluate(expression, {"values": [-1.7e308, 1.7e308]}),
+            0.0,
+        )
 
     def test_pbe_cli_rejects_unsupported_spec_keys(self):
         import json

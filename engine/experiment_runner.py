@@ -328,7 +328,15 @@ def _quantile(values: list[float], probability: float) -> float:
     if lower == upper:
         return ordered[lower]
     fraction = position - lower
-    return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+    left, right = ordered[lower], ordered[upper]
+    result = (
+        left * (1.0 - fraction) + right * fraction
+        if left < 0 < right
+        else left + (right - left) * fraction
+    )
+    if not math.isfinite(result):
+        raise ExperimentRequestError("quantile interpolation exceeds finite float64 range")
+    return result
 
 
 def _describe(inputs: tuple[Any, ...], parameters: dict[str, Any], seed: int | None) -> Any:
@@ -336,10 +344,22 @@ def _describe(inputs: tuple[Any, ...], parameters: dict[str, Any], seed: int | N
     payload = _single_input(inputs)
     values = payload.get("values") if type(payload) is dict else payload
     data = _numbers(values, "values")
-    mean = math.fsum(data) / len(data)
-    squared = math.fsum((item - mean) ** 2 for item in data)
+    scale = max(abs(item) for item in data)
+    mean = (
+        0.0 if scale == 0.0
+        else scale * (math.fsum(item / scale for item in data) / len(data))
+    )
+    try:
+        squared = math.fsum((item - mean) ** 2 for item in data)
+    except OverflowError as exc:
+        raise ExperimentRequestError(
+            "descriptive variance exceeds finite float64 range"
+        ) from exc
     population_variance = squared / len(data)
     sample_variance = squared / (len(data) - 1) if len(data) > 1 else None
+    if (not math.isfinite(mean) or not math.isfinite(population_variance)
+            or (sample_variance is not None and not math.isfinite(sample_variance))):
+        raise ExperimentRequestError("descriptive statistics exceed finite float64 range")
     return {
         "method": "statistics.descriptive.v1",
         "n": len(data),
