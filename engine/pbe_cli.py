@@ -21,7 +21,15 @@ def _expr_to_dict(expr: Expr) -> dict[str, Any]:
 
 
 def load_spec(path: Path) -> tuple[tuple[Example, ...], tuple[Example, ...], SynthesisConfig]:
-    raw = parse_json_strict(path.read_bytes())
+    raw_bytes = path.read_bytes()
+    if len(raw_bytes) > 10 * 1024 * 1024:
+        raise ValueError("PBE specification exceeds 10 MiB")
+    raw = parse_json_strict(raw_bytes)
+    allowed = {
+        "schema", "name", "related_research_result_id", "training", "validation", "config",
+    }
+    if type(raw) is not dict or set(raw) - allowed:
+        raise ValueError("PBE specification contains unsupported top-level fields")
     if type(raw) is not dict or raw.get("schema") != "FRONTIER-PBE-SPEC-1":
         raise ValueError("unsupported PBE specification schema")
     def parse_examples(key: str) -> tuple[Example, ...]:

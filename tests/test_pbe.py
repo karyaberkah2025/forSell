@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from engine.pbe import (
-    Example, Expr, SynthesisConfig, evaluate, render, synthesize, verify_program,
+    Example, Expr, SynthesisConfig, SynthesisError, evaluate, render, synthesize, verify_program,
 )
 
 
@@ -90,6 +90,61 @@ class ProgramByExampleTests(unittest.TestCase):
         )
         self.assertEqual(result.explored_candidates, 1)
         self.assertIn("budget exhausted", result.reason)
+
+    def test_synthesis_enforces_candidate_example_work_budget_for_all_callers(self):
+        training = (Example({"x": 0}, 0),)
+        validation = tuple(Example({"x": index}, index) for index in range(1, 21))
+        with self.assertRaisesRegex(SynthesisError, "candidate-example evaluation budget"):
+            synthesize(
+                training,
+                validation,
+                SynthesisConfig(max_cost=1, max_candidates=250_000),
+            )
+
+    def test_synthesis_bounds_iterable_materialization_and_example_size(self):
+        consumed = []
+
+        def unbounded_examples():
+            index = 0
+            while True:
+                consumed.append(index)
+                yield Example({"x": index}, index)
+                index += 1
+
+        with self.assertRaisesRegex(SynthesisError, "at most 2000 examples"):
+            synthesize(unbounded_examples(), (), SynthesisConfig(max_candidates=1))
+        self.assertEqual(len(consumed), 2_001)
+
+        oversized = Example({"text": "x" * (256 * 1024 + 1)}, "too large")
+        with self.assertRaisesRegex(SynthesisError, "256 KiB size budget"):
+            synthesize((oversized,), (), SynthesisConfig(max_candidates=1))
+
+    def test_quantile_rejects_overflow_from_finite_extreme_inputs(self):
+        expression = Expr("quantile", (
+            Expr("field", value=("values",)),
+            Expr("const", value=0.5),
+        ))
+        with self.assertRaisesRegex(ArithmeticError, "non-finite"):
+            evaluate(expression, {"values": [-1.7e308, 1.7e308]})
+
+    def test_pbe_cli_rejects_unsupported_spec_keys(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from engine.pbe_cli import load_spec
+
+        spec = {
+            "schema": "FRONTIER-PBE-SPEC-1",
+            "training": [{"input": {"x": 1}, "output": 2}],
+            "validation": [],
+            "config": {},
+            "unexpected": True,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "spec.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "unsupported top-level fields"):
+                load_spec(path)
 
     def test_interpreter_does_not_execute_input_strings(self):
         expression = Expr("field", value=("payload",))

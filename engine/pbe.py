@@ -11,6 +11,13 @@ from dataclasses import dataclass
 import json
 import math
 from typing import Any, Iterable
+from itertools import islice
+
+
+MAX_EXAMPLES_PER_SPLIT = 2_000
+MAX_EXAMPLE_BYTES = 256 * 1024
+MAX_TOTAL_EXAMPLE_BYTES = 8 * 1024 * 1024
+MAX_SYNTHESIS_EXAMPLE_EVALUATIONS = 5_000_000
 
 
 class SynthesisError(ValueError):
@@ -191,7 +198,10 @@ def evaluate(expr: Expr, record: dict[str, Any]) -> Any:
         if lower == upper:
             return ordered[lower]
         fraction = position - lower
-        return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+        result = ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+        if not math.isfinite(result):
+            raise ArithmeticError("quantile interpolation produced a non-finite result")
+        return result
     if op in ("and", "or"):
         if type(values[0]) is not bool or type(values[1]) is not bool:
             raise TypeError("boolean operator requires booleans")
@@ -369,12 +379,32 @@ def synthesize(
     verified. The search is bounded and makes no completeness claim.
     """
     cfg = config or SynthesisConfig()
-    train = tuple(training_examples)
-    validation = tuple(validation_examples)
+    # Consume at most one item over each split limit; do not materialize unbounded iterables.
+    try:
+        train = tuple(islice(iter(training_examples), MAX_EXAMPLES_PER_SPLIT + 1))
+        validation = tuple(islice(iter(validation_examples), MAX_EXAMPLES_PER_SPLIT + 1))
+    except TypeError as exc:
+        raise SynthesisError("training and validation examples must be iterable") from exc
+    if len(train) > MAX_EXAMPLES_PER_SPLIT or len(validation) > MAX_EXAMPLES_PER_SPLIT:
+        raise SynthesisError(
+            f"training and validation sets must each contain at most {MAX_EXAMPLES_PER_SPLIT} examples"
+        )
     if not train:
         raise SynthesisError("at least one training example is required")
+    if (len(train) + len(validation)) * cfg.max_candidates > MAX_SYNTHESIS_EXAMPLE_EVALUATIONS:
+        raise SynthesisError(
+            "synthesis exceeds the configured candidate-example evaluation budget"
+        )
     if any(type(item) is not Example or type(item.input) is not dict for item in train + validation):
         raise SynthesisError("examples must be Example instances with dict inputs")
+    aggregate_bytes = 0
+    for index, item in enumerate(train + validation):
+        example_size = len(_canonical({"input": item.input, "output": item.output}).encode("utf-8"))
+        if example_size > MAX_EXAMPLE_BYTES:
+            raise SynthesisError(f"example {index} exceeds the 256 KiB size budget")
+        aggregate_bytes += example_size
+        if aggregate_bytes > MAX_TOTAL_EXAMPLE_BYTES:
+            raise SynthesisError("training and validation examples exceed the 8 MiB aggregate size budget")
     train_inputs = {_canonical(item.input) for item in train}
     if any(_canonical(item.input) in train_inputs for item in validation):
         raise SynthesisError("validation inputs must be disjoint from training inputs")

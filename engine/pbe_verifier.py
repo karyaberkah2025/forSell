@@ -108,7 +108,10 @@ def reference_evaluate(expression: Expr, record: dict[str, Any]) -> Any:
         if lower == upper:
             return ordered[lower]
         fraction = position - lower
-        return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+        result = ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+        if not math.isfinite(result):
+            raise ArithmeticError("quantile interpolation produced a non-finite result")
+        return result
     if op in ("and", "or"):
         if any(type(value) is not bool for value in values):
             raise TypeError("boolean operator requires booleans")
