@@ -589,15 +589,21 @@ class GraphMemory:
         for row in rows:
             if row["previous_hash"] != previous_hash:
                 errors.append(f"event {row['sequence']} previous hash mismatch")
-            payload = parse_json_strict(bytes(row["payload"]))
-            envelope = canonicalize_to_bytes({
-                "event_type": row["event_type"], "entity_id": row["entity_id"],
-                "payload": payload, "previous_hash": row["previous_hash"],
-                "created_at": row["created_at"],
-            })
-            actual = hashlib.sha256(b"RESEARCH-GRAPH-EVENT-1\0" + envelope).hexdigest()
-            if actual != row["event_hash"]:
-                errors.append(f"event {row['sequence']} hash mismatch")
+            try:
+                payload = parse_json_strict(bytes(row["payload"]))
+                envelope = canonicalize_to_bytes({
+                    "event_type": row["event_type"], "entity_id": row["entity_id"],
+                    "payload": payload, "previous_hash": row["previous_hash"],
+                    "created_at": row["created_at"],
+                })
+                actual = hashlib.sha256(b"RESEARCH-GRAPH-EVENT-1\0" + envelope).hexdigest()
+                if actual != row["event_hash"]:
+                    errors.append(f"event {row['sequence']} hash mismatch")
+            except (TypeError, ValueError, RecursionError) as exc:
+                errors.append(
+                    f"event {row['sequence']} payload invalid: {type(exc).__name__}: {exc}"
+                )
+            # Continue from the stored hash so a corrupt payload cannot mask later link breaks.
             previous_hash = row["event_hash"]
         return tuple(errors)
 
@@ -1403,12 +1409,13 @@ class GraphMemory:
                 raise
 
     def persist_evidence_graph(self, graph: Any) -> None:
-        """Compatibility projection for an evidence graph without a result bundle."""
-        for source in graph.sources.values():
-            self.append_node(source.source_id, "source", source.to_dict())
-        for claim in graph.claims.values():
-            self.append_node(claim.claim_id, "claim", claim.to_dict())
-        for link in graph.links.values():
-            self.append_edge(link.link_id, link.claim_id, link.source_id,
-                             link.relation.value.upper(),
-                             {"locator": link.locator, "rationale": link.rationale})
+        """Atomically project an evidence graph without a ResearchResult bundle."""
+        with self.transaction():
+            for source in graph.sources.values():
+                self.append_node(source.source_id, "source", source.to_dict())
+            for claim in graph.claims.values():
+                self.append_node(claim.claim_id, "claim", claim.to_dict())
+            for link in graph.links.values():
+                self.append_edge(link.link_id, link.claim_id, link.source_id,
+                                 link.relation.value.upper(),
+                                 {"locator": link.locator, "rationale": link.rationale})

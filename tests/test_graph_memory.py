@@ -309,6 +309,68 @@ class GraphMemoryTests(unittest.TestCase):
         errors = self.memory.verify_event_chain()
         self.assertTrue(any("hash mismatch" in error for error in errors))
 
+
+    def test_event_chain_reports_unparseable_payload_instead_of_raising(self):
+        self.memory.append_node("invalid-json-node", "claim", {"statement": "original"})
+        self.memory._db.execute("DROP TRIGGER graph_events_no_update")
+        self.memory._db.execute(
+            "UPDATE graph_events SET payload=? WHERE sequence=1",
+            (b"\\xffnot-json",),
+        )
+        errors = self.memory.verify_event_chain()
+        self.assertTrue(any("payload invalid" in item for item in errors))
+        integrity = self.memory.integrity_check()
+        self.assertFalse(integrity["healthy"])
+        self.assertTrue(any("payload invalid" in item for item in integrity["event_chain_errors"]))
+
+    def test_persist_evidence_graph_rolls_back_all_nodes_and_edges_on_failure(self):
+        from types import SimpleNamespace
+        from engine.domain import Claim, EvidenceLink, EvidenceRelation, SourceSnapshot
+
+        source = SourceSnapshot.create(
+            uri="https://example.org/source",
+            captured_at="2026-12-07T00:00:00Z",
+            media_type="text/plain",
+            content_digest="a" * 64,
+            content_artifact_id="b" * 64,
+        )
+        claim = Claim.create(
+            statement="The source supports a bounded claim.",
+            created_at="2026-12-07T00:00:00Z",
+            author="test",
+            scope="atomic graph projection",
+        )
+        link = EvidenceLink.create(
+            claim_id=claim.claim_id,
+            source_id=source.source_id,
+            relation=EvidenceRelation.SUPPORTS,
+            locator="line 1",
+            rationale="Injected failure validates atomicity.",
+        )
+        graph = SimpleNamespace(
+            sources={source.source_id: source},
+            claims={claim.claim_id: claim},
+            links={link.link_id: link},
+        )
+        original_append_edge = self.memory.append_edge
+
+        def fail_edge(*args, **kwargs):
+            raise RuntimeError("injected evidence-edge failure")
+
+        self.memory.append_edge = fail_edge
+        try:
+            with self.assertRaisesRegex(RuntimeError, "injected evidence-edge failure"):
+                self.memory.persist_evidence_graph(graph)
+        finally:
+            self.memory.append_edge = original_append_edge
+
+        with self.assertRaises(KeyError):
+            self.memory.get_node(source.source_id)
+        with self.assertRaises(KeyError):
+            self.memory.get_node(claim.claim_id)
+        self.assertEqual(self.memory.verify_event_chain(), ())
+        self.assertEqual(self.memory.verify_projection(), ())
+
     def test_event_log_cannot_be_updated_or_deleted(self):
         self.memory.append_node("n", "claim", {"statement": "immutable event"})
         with self.assertRaises(Exception):
