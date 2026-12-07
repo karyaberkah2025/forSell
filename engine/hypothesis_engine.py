@@ -338,10 +338,9 @@ class HypothesisResearchEngine:
                         "message": str(exc)[:1_000],
                     }],
                 }
-        knowledge_nodes = self._core.retrieve_knowledge(
+        context = self._core.retrieve_knowledge_context(
             request.question + " " + request.scope, limit=20, max_depth=1,
         )
-        context = tuple(self._core._knowledge_context_record(node) for node in knowledge_nodes)
         run_id = _digest(b"FORESELL-HYPOTHESIS-RUN-1", {
             "question": request.question,
             "scope": request.scope,

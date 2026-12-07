@@ -411,6 +411,34 @@ class GraphMemory:
                                row["relation"], parse_json_strict(bytes(row["properties_json"])),
                                row["created_at"]) for row in rows)
 
+    def edges_for_nodes(
+        self, node_ids: tuple[str, ...], *, limit: int = 128,
+    ) -> tuple[GraphEdge, ...]:
+        """Return a bounded set of incident edges for a retrieved context window."""
+        if (type(node_ids) is not tuple or len(node_ids) > 400
+                or any(type(item) is not str or not item.strip() for item in node_ids)
+                or len(set(node_ids)) != len(node_ids)):
+            raise ValueError("node_ids must be a tuple of up to 400 unique non-empty strings")
+        if type(limit) is not int or not 1 <= limit <= 512:
+            raise ValueError("edge context limit must be in [1, 512]")
+        if not node_ids:
+            return ()
+        placeholders = ",".join("?" for _ in node_ids)
+        query = (
+            "SELECT edge_id,source_id,target_id,relation,properties_json,created_at "
+            "FROM graph_edges WHERE source_id IN (" + placeholders + ") "
+            "OR target_id IN (" + placeholders + ") ORDER BY edge_id LIMIT ?"
+        )
+        args = (*node_ids, *node_ids, limit)
+        rows = self._db.execute(query, args).fetchall()
+        return tuple(
+            GraphEdge(
+                row["edge_id"], row["source_id"], row["target_id"], row["relation"],
+                parse_json_strict(bytes(row["properties_json"])), row["created_at"],
+            )
+            for row in rows
+        )
+
     def backlinks(self, node_id: str, relation: str | None = None) -> tuple[GraphEdge, ...]:
         """Return directed incoming edges, analogous to note backlinks."""
         query = ("SELECT edge_id,source_id,target_id,relation,properties_json,created_at "

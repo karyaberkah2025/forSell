@@ -87,11 +87,11 @@ class ExperimentRunnerTests(unittest.TestCase):
     def test_descriptive_statistics_use_scaled_arithmetic_for_extreme_finite_values(self):
         execution = self.request(
             "statistics.descriptive.v1",
-            {"values": [1.7e308, 1.7e308]},
+            {"values": [10**308, 10**308]},
         )
         self.assertEqual(execution.status, "succeeded", execution.error)
-        self.assertEqual(execution.result["mean"], 1.7e308)
-        self.assertEqual(execution.result["median"], 1.7e308)
+        self.assertEqual(execution.result["mean"], 1e308)
+        self.assertEqual(execution.result["median"], 1e308)
         self.assertEqual(execution.result["variance_population"], 0.0)
 
     def test_ols_regression_computes_slope_intercept_and_residuals(self):

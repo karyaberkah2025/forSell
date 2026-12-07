@@ -434,8 +434,43 @@ class ResearchIntelligenceCore:
             raise RuntimeError("Research Core has no persistent GraphMemory configured")
         return memory.retrieve_context(query, limit=limit, max_depth=max_depth)
 
+    def retrieve_knowledge_context(
+        self, query: str, limit: int = 10, max_depth: int = 1,
+        *, max_edges: int = 128,
+    ) -> tuple[dict[str, Any], ...]:
+        """Retrieve bounded node excerpts together with their typed graph relationships."""
+        nodes = self.retrieve_knowledge(query, limit=limit, max_depth=max_depth)
+        if not nodes:
+            return ()
+        memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
+        edge_reader = getattr(memory, "edges_for_nodes", None)
+        relationships: dict[str, list[dict[str, Any]]] = {
+            node.node_id: [] for node in nodes
+        }
+        if callable(edge_reader):
+            edges = edge_reader(tuple(relationships), limit=max_edges)
+            for edge in edges:
+                item = {
+                    "edge_id": edge.edge_id,
+                    "source_id": edge.source_id,
+                    "target_id": edge.target_id,
+                    "relation": edge.relation,
+                    "properties": edge.properties,
+                }
+                for endpoint in (edge.source_id, edge.target_id):
+                    if endpoint in relationships and len(relationships[endpoint]) < 16:
+                        relationships[endpoint].append(item)
+        return tuple(
+            self._knowledge_context_record(
+                node, relationships=tuple(relationships[node.node_id]),
+            )
+            for node in nodes
+        )
+
     @staticmethod
-    def _knowledge_context_record(node: Any) -> dict[str, Any]:
+    def _knowledge_context_record(
+        node: Any, *, relationships: tuple[dict[str, Any], ...] = (),
+    ) -> dict[str, Any]:
         """Create a bounded, version-pinned excerpt for the research provider."""
         allowed = (
             "title", "statement", "summary", "body", "text", "path", "uri",
@@ -474,11 +509,35 @@ class ResearchIntelligenceCore:
                     if type(item) in (str, int, bool) or item is None
                 ]
                 truncated = truncated or len(value) > 32
+        relationship_records = []
+        for relationship in relationships[:16]:
+            if type(relationship) is not dict:
+                continue
+            properties = relationship.get("properties", {})
+            selected_properties = {}
+            if type(properties) is dict:
+                for key in (
+                    "locator", "rationale", "artifact_id", "provider",
+                    "context_version", "context_node_type",
+                ):
+                    value = properties.get(key)
+                    if type(value) is str:
+                        selected_properties[key] = value[:2_000]
+                    elif type(value) in (int, bool) or value is None:
+                        selected_properties[key] = value
+            relationship_records.append({
+                "edge_id": str(relationship.get("edge_id", ""))[:128],
+                "source_id": str(relationship.get("source_id", ""))[:512],
+                "target_id": str(relationship.get("target_id", ""))[:512],
+                "relation": str(relationship.get("relation", ""))[:128],
+                "properties": selected_properties,
+            })
         return {
             "node_id": node.node_id,
             "node_type": node.node_type,
             "version": node.version,
             "content": excerpt,
+            "relationships": relationship_records,
             "truncated": truncated,
         }
 

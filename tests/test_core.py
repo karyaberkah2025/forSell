@@ -117,6 +117,37 @@ class ResearchCoreTests(unittest.TestCase):
         backup_memory.close()
         second.close()
 
+    def test_hypothesis_context_preserves_graph_evidence_relationships(self):
+        source_id = "a" * 64
+        claim_id = "b" * 64
+        self.core.graph_memory.append_node(source_id, "literature_source", {
+            "title": "Glucose transporter membrane study",
+            "uri": "https://example.org/glucose-transporter",
+            "source_type": "journal_article",
+            "source_artifact_id": source_id,
+        })
+        self.core.graph_memory.append_node(claim_id, "claim", {
+            "statement": "Glucose transporter expression is associated with uptake.",
+        })
+        self.core.graph_memory.append_edge(
+            "c" * 64,
+            claim_id,
+            source_id,
+            "SUPPORTS",
+            {"locator": "abstract, sentence 2", "rationale": "The record states an association."},
+        )
+        context = self.core.retrieve_knowledge_context(
+            "glucose transporter expression uptake", limit=10, max_depth=1,
+        )
+        claim = next(item for item in context if item["node_id"] == claim_id)
+        self.assertEqual(len(claim["relationships"]), 1)
+        edge = claim["relationships"][0]
+        self.assertEqual(edge["source_id"], claim_id)
+        self.assertEqual(edge["target_id"], source_id)
+        self.assertEqual(edge["relation"], "SUPPORTS")
+        self.assertEqual(edge["properties"]["locator"], "abstract, sentence 2")
+        self.assertEqual(edge["properties"]["rationale"], "The record states an association.")
+
     def test_scholar_opinion_is_persisted_with_unverified_interpretation_status(self):
         result = self.core.add_scholar_opinion(
             scholar="Named scholar",
