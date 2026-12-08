@@ -323,7 +323,7 @@
         "TCB_VERIFIER_DISAGREEMENT"
       ],
       "host_lean_and_normalizer_fallback": "prohibited for production theorem acceptance when FORESELL_REQUIRE_TCB_MATH=1",
-      "known_runtime_blocker": "ci/tcb_runtime_deployment_probe.py records clone3_worker_launch=NOT_VALIDATED because the native launcher cannot transition from the distinct backend UID/GID to worker UID/GID without a privileged mechanism",
+      "known_runtime_blocker": "The source-pinned ci/tcb_runtime_deployment_probe.py validates TCB enrollment and lifecycle but does not execute SandboxExecutionBackend.execute_artifacts; production clone3/Bubblewrap worker execution under aSelf TCB therefore remains NOT_VALIDATED. The backend/worker UID distinction is a recorded hypothesis, not a conclusive test of the actual backend path.",
       "runtime_acceptance_command": "FORESELL_REQUIRE_TCB_MATH=1 python ci/verify_aself_tcb_math.py",
       "runtime_acceptance_state": "NOT_YET_EXECUTED_ON_DEPLOYED_HOST",
       "runtime_acceptance_scope": "Real sealed polynomial worker through LanePExecutor and external aSelf TCB, signed attestation, independent exact certificate verification, termination and cgroup cleanup",
