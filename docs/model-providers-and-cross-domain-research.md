@@ -108,7 +108,11 @@ Hadith records retain their collection/reference and available named graders. A 
 
 The current Islamic catalogue is bibliographic discovery, not a full-text corpus. Hadith retrieval currently uses ayah-linked Quran Foundation endpoints and exact collection-number lookups through Sunnah.com where a valid key is configured. General free-text retrieval over every hadith and all scholarly books is not yet implemented.
 
-## 5. Evidence and provenance rules
+## 5. Research workspace publication
+
+The hypothesis CLI and the BedRock research API attach an Obsidian-compatible Markdown vault to the Research Core's existing Graph Memory before starting the provider workflow. By default, notes are written under `<artifact-dir>/obsidian-vault`; deployments may set `FORESELL_OBSIDIAN_VAULT_DIR` or pass `--obsidian-vault` to select an operator-managed vault. The vault and Research Core share the same `GraphMemory` object and SQLite database. Successful runs publish `hypotheses/<run-id>.md`; a supplied polynomial conjecture publishes a separate mathematical research note. The result reports the vault-relative `published_note_path`. Publication errors fail the research run instead of hiding a missing note.
+
+## 6. Evidence and provenance rules
 
 Keep source and conclusion classes explicit:
 
@@ -123,7 +127,7 @@ For physical experiments, preserve apparatus, calibration, units, raw measuremen
 
 GraphMemory preserves relationships and history; content-addressed artifacts preserve exact research inputs and outputs. Production persistence still depends on mounting a durable workspace volume and maintaining off-host backups.
 
-## 6. Verification status
+## 7. Verification status
 
 Provider-adapter unit tests use mocked HTTP responses. They verify request format, credentials header, local schema validation, truncation rejection, provider-specific environment selection and endpoint policy. This is not a live credential/API smoke test. Real inference requires valid API access, the correct model identifier and actual Qwen region/Workspace endpoint. Ollama inference additionally requires the local service and model weights to be running.
 
