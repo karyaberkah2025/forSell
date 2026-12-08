@@ -16,6 +16,22 @@ def const(value):
 
 
 class PBEIndependentVerifierTests(unittest.TestCase):
+    def test_verifier_bounds_generator_consumption(self):
+        from engine.pbe import MAX_EXAMPLES_PER_SPLIT
+
+        consumed = []
+
+        def unbounded():
+            index = 0
+            while True:
+                consumed.append(index)
+                yield Example({"x": index}, index)
+                index += 1
+
+        with self.assertRaisesRegex(ValueError, "at most 2000 examples"):
+            verify_program(Expr("const", value=0), unbounded())
+        self.assertEqual(len(consumed), MAX_EXAMPLES_PER_SPLIT + 1)
+
     def test_reference_interpreter_matches_search_interpreter_for_dsl_operators(self):
         expressions = (
             Expr("add", (field("n"), const(2))),
