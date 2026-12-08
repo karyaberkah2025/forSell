@@ -361,6 +361,23 @@ mod tests {
     }
 
     #[test]
+    fn expired_terminal_jobs_are_pruned_on_store_reopen() {
+        let (path, store) = temporary_store();
+        let id = "job-4123456789abcdef0123456789abcdef";
+        let mut expired = record(id);
+        expired.status = "completed".into();
+        expired.updated_at_epoch_seconds =
+            now().saturating_sub(TERMINAL_RETENTION_SECONDS + 1);
+        store.enqueue(expired).unwrap();
+        drop(store);
+
+        let reopened = JobStore::open(path.clone()).unwrap();
+        assert!(reopened.get(id).is_none());
+        assert!(!path.join(format!("{id}.json")).exists());
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn queued_and_running_jobs_support_cancellation() {
         let (path, store) = temporary_store();
         let queued_id = "job-2123456789abcdef0123456789abcdef";
