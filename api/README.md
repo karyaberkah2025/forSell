@@ -46,7 +46,31 @@ Content-Type: application/json
   "question": "Does the arithmetic mean of [1, 2, 3] equal 2?",
   "scope": "Evaluate only the supplied finite vector using a deterministic descriptive-statistics experiment.",
   "max_iterations": 1,
-  "acquire_literature": false
+  "acquire_literature": false,
+  "polynomial_conjecture": {
+    "schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
+    "name": "square function from sparse observations",
+    "training_examples": [
+      {"input": {"x": 1}, "output": 1}
+    ],
+    "validation_examples": [
+      {"input": {"x": 0}, "output": 0}
+    ],
+    "specification": {
+      "op": "mul",
+      "args": [
+        {"op": "field", "value": ["x"]},
+        {"op": "field", "value": ["x"]}
+      ]
+    },
+    "config": {
+      "max_cost": 4,
+      "max_candidates": 30000,
+      "max_per_training_signature": 64
+    },
+    "max_iterations": 4,
+    "max_counterexample_evaluations": 25
+  }
 }
 ```
 
@@ -62,6 +86,10 @@ Request fields:
 | `acquire_literature` | No | Boolean; defaults to true |
 
 An optional `Idempotency-Key` header makes client retries safe. Keys must contain 1–128 visible ASCII characters. Repeating a key with the same research request and literature setting returns the original job ID and current status, including after an API restart. Reusing a key for a different request returns HTTP 409 with `IDEMPOTENCY_KEY_REUSED`. The key is stored with the durable job record and expires when that record is pruned after the 30-day terminal retention period.
+
+The optional `polynomial_conjecture` block starts a bounded counterexample-guided polynomial investigation after the provider-backed hypothesis run. Its request schema is `FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1`: training/validation rows must contain exact integer inputs and outputs, and the explicit specification accepts only field, integer constant, addition, subtraction, multiplication and negation nodes. The mathematical block is limited to 32 KiB; the overall request remains limited to 64 KiB.
+
+The CEGIS stage synthesizes a candidate from training rows, checks held-out rows, derives exact rational polynomial forms, searches a bounded integer domain for counterexamples, and repeats synthesis when a counterexample is found. A theorem is reported only when the exact polynomial identity verifier accepts it and the Lean backend either corroborates it or is explicitly unavailable; Lean rejection versus exact-normalizer acceptance is reported as verifier disagreement. The final job result includes a separate `mathematical_research` object and provenance links to the hypothesis run, synthesis artifacts, proof attempt and counterexamples. This proves equivalence to the supplied symbolic specification over `Q`; it does not prove that the specification models a real-world phenomenon or that finite observations establish a universal law.
 
 The complete HTTP request body is limited to 64 KiB. API keys and provider credentials are never accepted in the request body. Configure the provider through the root-owned `/etc/forsell/research.env` file, which is loaded by the API systemd unit. The research CLI supports OpenAI, Anthropic, DeepSeek, Gemini, Qwen, Grok, and local Ollama providers through their provider-specific environment settings.
 
