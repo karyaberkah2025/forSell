@@ -561,6 +561,35 @@ class ObsidianVaultTests(unittest.TestCase):
             }],
             "counterexamples_added": 1,
             "formal_proof_artifact_id": "c" * 64,
+            "related_hypothesis_run_node_id": "research-run:" + "e" * 64,
+            "related_hypothesis_artifact_id": "e" * 64,
+            "research_delta": {
+                "NEW": [
+                    {
+                        "kind": "exact_counterexample",
+                        "counterexample_id": "f" * 64,
+                        "iteration": 1,
+                        "input": {"x": -2},
+                        "expected": 4,
+                        "actual": -2,
+                    },
+                    {
+                        "kind": "formal_theorem",
+                        "statement": "forall x : Q, x * x = x^2",
+                        "proof_method": "lean4_mathlib_kernel",
+                        "formal_proof_artifact_id": "c" * 64,
+                    },
+                ],
+                "CHANGED": [{"from": "x", "to": "mul(x, x)", "iteration": 2}],
+                "UNCHANGED": [{"item": "symbolic specification", "expression": "mul(x, x)"}],
+                "NOT_PROVEN": ["No empirical claim was established."],
+                "RETRACTED": [{
+                    "iteration": 1,
+                    "candidate_expression": "x",
+                    "status": "RETRACTED_BY_EXACT_COUNTEREXAMPLE",
+                    "counterexample_id": "f" * 64,
+                }],
+            },
             "artifact_id": "b" * 64,
             "graph_node_id": "polynomial-research:" + "b" * 64,
             "execution_receipt_sha256": "d" * 64,
@@ -575,6 +604,15 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertIn("Specification value: `4`", note)
         self.assertIn("Candidate value: `-2`", note)
         self.assertIn("Execution receipt SHA-256: " + "d" * 64, note)
+        self.assertIn("## Research delta", note)
+        self.assertIn("### NEW", note)
+        self.assertIn("### CHANGED", note)
+        self.assertIn("### UNCHANGED", note)
+        self.assertIn("### NOT_PROVEN", note)
+        self.assertIn("### RETRACTED", note)
+        self.assertIn("Candidate retracted: x", note)
+        self.assertIn("Candidate changed: x → mul(x, x)", note)
+        self.assertIn("Preceding hypothesis run: research-run:" + "e" * 64, note)
         self.assertIn("No empirical claim was established.", note)
         self.assertEqual(self.memory.verify_event_chain(), ())
 
