@@ -688,8 +688,20 @@ class ResearchIntelligenceCore:
             related_node = self._graph_memory.get_node(
                 "pbe-synthesis:" + related_synthesis_artifact_id
             )
-            if related_node.node_type != "program_synthesis":
+            if (related_node.node_type != "program_synthesis"
+                    or related_node.content.get("artifact_id") != related_synthesis_artifact_id):
                 raise ValueError("related artifact must identify a persisted PBE synthesis")
+            related_artifact = self._store.get(
+                "pbe.synthesis", related_synthesis_artifact_id,
+            )
+            if (type(related_artifact) is not dict
+                    or related_artifact.get("schema") != "FRONTIER-PBE-SYNTHESIS-ARTIFACT-1"
+                    or related_artifact.get("verified") is not True):
+                raise ValueError("formal proof can only attach to a verified PBE synthesis artifact")
+            if related_artifact.get("program") != _pbe_expr_dict(program):
+                raise ValueError(
+                    "formal proof program must exactly match the persisted synthesized program"
+                )
 
         from engine.pbe_formal import prove_pbe_equivalence
 
