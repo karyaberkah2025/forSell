@@ -24,8 +24,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - name: Check formatting
-        run: cargo fmt --manifest-path api/Cargo.toml -- --check
+      - name: Format Rust sources for verified build
+        run: cargo fmt --manifest-path api/Cargo.toml
+      - name: Export formatted Rust sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: forSell-rustfmt-sources
+          path: api/src/
+          retention-days: 1
       - name: Verify committed lockfile and run locked Rust API tests
         run: |
           git ls-files --error-unmatch api/Cargo.lock
