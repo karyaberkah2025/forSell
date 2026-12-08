@@ -27,7 +27,7 @@ def derive_backend_config(
     tcb_uid: int,
     tcb_gid: int,
 ) -> dict:
-    """Bind the backend trust file to the actual BedRock API and TCB accounts."""
+    """Bind the backend trust file to the dedicated backend and TCB accounts."""
     if type(tcb_config) is not dict:
         raise ValueError("TCB daemon config must be a JSON object")
     required = (
@@ -53,7 +53,7 @@ def derive_backend_config(
         type(worker_uid) is not int or worker_uid <= 0 or worker_uid == backend_uid
         or type(worker_gid) is not int or worker_gid <= 0 or worker_gid == backend_gid
     ):
-        raise ValueError("TCB worker UID/GID must be valid and distinct from the API backend")
+        raise ValueError("TCB worker UID/GID must be valid and distinct from the backend process")
     allowed = tcb_config["allowed_client_uids"]
     if (
         type(allowed) is not list
@@ -185,8 +185,9 @@ def provision(*, check_only: bool = False) -> dict:
     backend = pwd.getpwnam("frontier-backend")
     tcb = pwd.getpwnam("frontier-tcb")
     tcb_group = grp.getgrnam("frontier-tcb")
-    if tcb.pw_gid != tcb_group.gr_gid:
-        raise ValueError("frontier-tcb account primary group is inconsistent")
+    backend_group = grp.getgrnam("frontier-backend")
+    if tcb.pw_gid != tcb_group.gr_gid or backend.pw_gid != backend_group.gr_gid:
+        raise ValueError("TCB/backend account primary group is inconsistent")
     tcb_config = _read_secure_json(_TCB_CONFIG, owner_uid=tcb.pw_uid, mode=0o400)
     backend_config = derive_backend_config(
         tcb_config,
