@@ -8,7 +8,7 @@ sources. A configured reasoning provider must implement the protocol.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import math
@@ -34,6 +34,7 @@ class HypothesisResearchRequest:
     author: str = "forSell Research Core"
     created_at: str = ""
     polynomial_conjecture: Any = None
+    domain_context: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         for name in ("question", "scope", "author"):
@@ -45,6 +46,15 @@ class HypothesisResearchRequest:
                 raise ValueError("created_at must be an ISO-8601 timestamp string")
         else:
             object.__setattr__(self, "created_at", datetime.now(timezone.utc).isoformat())
+        if self.domain_context is not None:
+            if (
+                type(self.domain_context) is not dict
+                or self.domain_context.get("schema") != "FORESELL-RESEARCH-DOMAIN-PROFILES-1"
+            ):
+                raise ValueError("domain_context must be a research-domain profile object")
+            encoded_domain_context = canonicalize_to_bytes(self.domain_context)
+            if len(encoded_domain_context) > 32_768:
+                raise ValueError("domain_context exceeds the 32 KiB limit")
         if self.polynomial_conjecture is not None:
             from engine.polynomial_research import (
                 PolynomialConjectureRequest,
@@ -243,6 +253,8 @@ class HypothesisResearchResult:
     empirical_validation: str = "not_performed"
     published_note_path: str | None = None
     provider_metadata: dict[str, Any] | None = None
+    domain_context: dict[str, Any] | None = None
+    available_methods: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -276,6 +288,8 @@ class HypothesisResearchResult:
             "empirical_validation": self.empirical_validation,
             "published_note_path": self.published_note_path,
             "provider_metadata": self.provider_metadata or {},
+            "domain_context": self.domain_context or {},
+            "available_methods": list(self.available_methods),
         }
 
 
@@ -371,6 +385,12 @@ class HypothesisResearchEngine:
         store = self._core.artifact_store
         memory = self._core.graph_memory
         available_methods = self._core.experiment_methods()
+        available_method_set = set(available_methods)
+        for domain in domain_context["domains"]:
+            method_ids = domain.get("method_ids", [])
+            domain["executable_methods"] = [item for item in method_ids if item in available_method_set]
+            domain["unavailable_methods"] = [item for item in method_ids if item not in available_method_set]
+        provider_request = replace(request, domain_context=domain_context)
         literature_report = None
         if self._literature_acquirer is not None:
             try:
@@ -398,6 +418,7 @@ class HypothesisResearchEngine:
             "scope": request.scope,
             "created_at": request.created_at,
             "provider_metadata": provider_metadata,
+            "domain_context": domain_context,
             "polynomial_conjecture": (
                 request.polynomial_conjecture.to_payload()
                 if request.polynomial_conjecture is not None else None
@@ -420,6 +441,7 @@ class HypothesisResearchEngine:
                 "question": request.question,
                 "scope": request.scope,
                 "domain_context": domain_context,
+                "available_methods": list(available_methods),
                 "provider_metadata": provider_metadata,
                 "created_at": request.created_at,
                 "status": "running",
@@ -486,7 +508,7 @@ class HypothesisResearchEngine:
                 try:
                     plans = self._validate_plans(
                         provider.design_experiments(
-                            request, active, tuple(observations), available_methods, iteration,
+                            provider_request, active, tuple(observations), available_methods, iteration,
                         ),
                         hypothesis_ids=set(hypotheses),
                         available_methods=set(available_methods),
@@ -727,6 +749,7 @@ class HypothesisResearchEngine:
                 "question": request.question,
                 "scope": request.scope,
                 "domain_context": domain_context,
+                "available_methods": list(available_methods),
                 "prior_knowledge_refs": prior_knowledge_refs,
                 "provider_metadata": provider_metadata,
                 "author": request.author,
@@ -771,6 +794,8 @@ class HypothesisResearchEngine:
                     "scope": request.scope,
                     "prior_knowledge_refs": prior_knowledge_refs,
                     "provider_metadata": provider_metadata,
+                    "domain_context": domain_context,
+                    "available_methods": list(available_methods),
                     "iteration_count": iteration_count,
                     "observation_count": len(observations),
                     "termination_reason": termination_reason,
@@ -800,6 +825,8 @@ class HypothesisResearchEngine:
                 termination_reason=termination_reason,
                 published_note_path=published_note_path,
                 provider_metadata=provider_metadata,
+                domain_context=domain_context,
+                available_methods=available_methods,
             )
 
         except Exception as exc:
