@@ -2,6 +2,35 @@
   "schema": "FRONTIER-FORSELL-INTEGRATION-4",
   "status": "SOURCE_INTEGRATED_CI_VERIFIED_HOST_ACCEPTANCE_PENDING",
   "project_identity": "Provably Correct Development OS — Lane L artifact/source integrity, Lane P trusted execution, BedRock VM isolation",
+  "model_provider_routing": {
+    "cloud_byok": [
+      "openai",
+      "anthropic",
+      "gemini",
+      "deepseek",
+      "qwen",
+      "grok"
+    ],
+    "local_provider": {
+      "name": "ollama",
+      "protocol": "OpenAI-compatible Chat Completions JSON mode",
+      "default_base_url": "http://127.0.0.1:11434/v1",
+      "model_environment": "FORESELL_OLLAMA_MODEL",
+      "base_url_environment": "FORESELL_OLLAMA_BASE_URL",
+      "optional_api_key_environment": "FORESELL_OLLAMA_API_KEY",
+      "plain_http_policy": "loopback hosts only"
+    },
+    "default_ensemble": [
+      "openai",
+      "anthropic",
+      "gemini",
+      "deepseek",
+      "qwen",
+      "grok"
+    ],
+    "explicit_ensemble_max_members": 7,
+    "ollama_in_ensemble": "explicit opt-in via FORESELL_ENSEMBLE_PROVIDERS; all members must succeed"
+  },
   "repository": "karyaberkah2025/forSell",
   "source_pins": "integrations/source-pins.json",
   "source_pin_verifier": "scripts/verify_source_pins.py",
@@ -307,7 +336,7 @@
         }
       }
     },
-    "live_external_provider_acceptance": "NOT_CLAIMED: CI exercises the production OpenAI-compatible DeepSeek adapter against a deterministic local HTTP fixture; no live external provider credentials or production network were available in this CI run.",
+    "live_external_provider_acceptance": "NOT_CLAIMED: CI validates the DeepSeek and Ollama adapters against deterministic local HTTP fixtures; it does not claim live cloud credentials, a running Ollama model, or production network acceptance.",
     "polynomial_math_execution": {
       "production_requirement": "aSelf_TCB_Lane_P_required",
       "worker": "engine/polynomial_tcb_worker.py",
