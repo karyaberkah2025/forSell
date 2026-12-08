@@ -1022,7 +1022,7 @@ def hypothesis_provider_from_environment(
     if selected == "ensemble":
         if model is not None:
             raise ModelProviderError("set provider-specific model environment variables for ensemble mode")
-        raw_members = os.environ.get("FORESELL_ENSEMBLE_PROVIDERS", "openai,anthropic,gemini")
+        raw_members = os.environ.get("FORESELL_ENSEMBLE_PROVIDERS", "openai,gemini")
         members = [item.strip().casefold() for item in raw_members.split(",") if item.strip()]
         if len(members) != len(set(members)) or not 2 <= len(members) <= 5:
             raise ModelProviderError("FORESELL_ENSEMBLE_PROVIDERS must name 2 to 5 unique providers")
