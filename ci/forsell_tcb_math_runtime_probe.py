@@ -512,7 +512,7 @@ worker_source = (
 worker_source_id = artifact_store.put(
     "worker-source", canonicalize_to_bytes({"source": worker_source})
 )
-worker_input_id = artifact_store.put("worker-input", b"{}")
+worker_input_id = artifact_store.put("worker-input", b"{{}}")
 worker_binding = client.policy_binding()["tcb_execution"]
 expected_worker_uid = int(worker_binding["worker_uid"])
 expected_worker_gid = int(worker_binding["worker_gid"])
