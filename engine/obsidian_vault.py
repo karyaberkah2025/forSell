@@ -980,7 +980,7 @@ class ObsidianVault:
             "candidate_expression", "specification_expression",
             "what_was_proved", "what_was_not_proved", "termination_reason",
             "iterations", "counterexamples_added", "formal_proof_artifact_id",
-            "artifact_id", "graph_node_id",
+            "research_delta", "artifact_id", "graph_node_id",
         }
         if type(execution) is not dict or not required <= set(execution):
             raise VaultError("polynomial research execution is missing required fields")
@@ -1017,6 +1017,16 @@ class ObsidianVault:
             or re.fullmatch(r"[0-9a-f]{64}", related_hypothesis_artifact) is None
         ):
             raise VaultError("related hypothesis provenance is invalid")
+        research_delta = execution["research_delta"]
+        delta_categories = {"NEW", "CHANGED", "UNCHANGED", "NOT_PROVEN", "RETRACTED"}
+        if type(research_delta) is not dict or set(research_delta) != delta_categories:
+            raise VaultError("polynomial research delta categories are invalid")
+        for category, entries in research_delta.items():
+            if (
+                type(entries) is not list or len(entries) > 512
+                or any(type(item) not in (str, dict) for item in entries)
+            ):
+                raise VaultError("polynomial research delta entries are invalid: " + category)
         proof_id = execution["formal_proof_artifact_id"]
         if proof_id is not None and (
             type(proof_id) is not str or re.fullmatch(r"[0-9a-f]{64}", proof_id) is None
@@ -1078,6 +1088,53 @@ class ObsidianVault:
             f"- Termination reason: {execution['termination_reason']}",
             "",
         ]
+        lines.extend(["## Research delta", ""])
+        for category in ("NEW", "CHANGED", "UNCHANGED", "NOT_PROVEN", "RETRACTED"):
+            lines.extend([f"### {category}", ""])
+            entries = research_delta[category]
+            if not entries:
+                lines.extend(["- None recorded", ""])
+                continue
+            for entry in entries:
+                if type(entry) is str:
+                    lines.append("- " + entry)
+                elif entry.get("kind") == "exact_counterexample":
+                    lines.append(
+                        "- Exact counterexample at iteration "
+                        + str(entry.get("iteration"))
+                        + ": input "
+                        + json.dumps(entry.get("input"), ensure_ascii=False, sort_keys=True)
+                        + ", specification="
+                        + str(entry.get("expected"))
+                        + ", candidate="
+                        + str(entry.get("actual"))
+                    )
+                elif entry.get("kind") == "formal_theorem":
+                    lines.append(
+                        "- Theorem established: "
+                        + str(entry.get("statement"))
+                        + " ("
+                        + str(entry.get("proof_method"))
+                        + ")"
+                    )
+                elif entry.get("status") == "RETRACTED_BY_EXACT_COUNTEREXAMPLE":
+                    lines.append(
+                        "- Candidate retracted: "
+                        + str(entry.get("candidate_expression"))
+                        + " (counterexample "
+                        + str(entry.get("counterexample_id"))
+                        + ")"
+                    )
+                elif "from" in entry and "to" in entry:
+                    lines.append(
+                        "- Candidate changed: "
+                        + str(entry.get("from"))
+                        + " → "
+                        + str(entry.get("to"))
+                    )
+                else:
+                    lines.append("- " + json.dumps(entry, ensure_ascii=False, sort_keys=True))
+            lines.append("")
         for item in iterations:
             lines.extend([
                 f"### Iteration {item.get('iteration', '?')}",
