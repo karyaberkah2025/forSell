@@ -151,19 +151,28 @@
       "persisted queued/running/completed/failed/cancelled states with startup recovery",
       "queued jobs resume after restart; running jobs fail closed as INTERRUPTED_BY_RESTART",
       "bounded queue (256 pending), retained history (10,000), and 30-day terminal-record pruning",
-      "cancellation flag terminates the active Research Core child process"
+      "cancellation flag terminates the active Research Core child process",
+      "optional client Idempotency-Key is persisted with each job; identical retries resolve to the original job across service restart",
+      "reusing an idempotency key with a different request or literature setting is rejected with HTTP 409"
+    ],
+    "research_subprocess": [
+      "stdout is piped to a bounded reader that retains at most 8 MiB plus one detection byte per job",
+      "the supervisor terminates the child immediately when stdout exceeds the configured bound",
+      "with two concurrent workers, captured stdout memory is bounded to approximately 16 MiB plus two detection bytes, excluding JSON parsing overhead"
     ]
   },
   "verification": {
-    "source_pins": "PASS: exact source pin workflow run 48011378922 on commit 8db651942c567924360bb57848e4a049277fb3dd.",
-    "lane_l_golden_vectors": "PASS: Lane L CI run 48011666201 on final manifest commit 262f633b5505d651c733cf9c8f3f1c23a57e3e00.",
-    "lane_p_contracts": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd.",
-    "rust_api": "PASS: Rust API CI run 48011629056 on commit bfceb8ff838cd50b41cafd73ba6e61ba582445e9.",
-    "bedrock_qemu_runtime": "PASS: BedRock runtime CI run 48011629116 on commit bfceb8ff838cd50b41cafd73ba6e61ba582445e9; unit-tests and vm-tests passed, including provider-backed research API execution and QEMU guest lifecycle. Target-host acceptance is not established.",
+    "source_pins": "PASS: exact source pin workflow run 48011378922 on commit 8db651942c567924360bb57848e4a049277fb3dd; source-pinned trees were unchanged by this API hardening.",
+    "lane_l_golden_vectors": "PASS: Lane L CI run 48017925501 on final integration commit aaeb3827b3511fbb922a3ad2647d571434182183.",
+    "lane_p_contracts": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd; Lane P source and contract files were unchanged by this API hardening.",
+    "rust_api": "PASS: Rust API CI run 48017612327 on commit 24e7dd5ee5aa3be3f77d400bb143925590fad519; formatting, 14 unit tests, and Clippy all passed. The tested API source is identical to the final integration commit.",
+    "bedrock_qemu_runtime": "PASS: BedRock runtime CI run 48017925687 on final integration commit aaeb3827b3511fbb922a3ad2647d571434182183; unit-tests and vm-tests passed, including authenticated provider-backed async research, idempotency replay/conflict, durable result persistence, Graph Memory integrity, QEMU guest lifecycle, per-run UID isolation, and QEMU hardening/attack tests. This is CI-host acceptance, not deployment acceptance on the user's production host.",
+    "research_job_queue": "PASS: durable queued/running/completed/failed/cancelled lifecycle, restart recovery, cancellation, retention, and end-to-end provider-backed job execution verified by Rust API CI 48017612327 and BedRock runtime CI 48017925687.",
+    "research_api_idempotency": "PASS: store restart and conflict unit tests in Rust API CI 48017612327; HTTP replay and conflicting-payload test in BedRock runtime CI 48017925687.",
+    "research_output_bounds": "PASS: bounded-reader unit tests in Rust API CI 48017612327; normal provider-backed API execution in BedRock runtime CI 48017925687. Over-limit child termination is implemented but has not yet had a dedicated hostile-child integration test.",
     "host_kernel_acceptance": "NOT_CLAIMED",
     "scientific_correctness": "NOT_CLAIMED",
-    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd.",
-    "research_job_queue": "PENDING_CI"
+    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd."
   },
   "removed_or_not_claimed": [
     "No source evidence of a complete aSelf E1-E6 mathematical synthesis engine was found in the pinned aSelf main tree or Lane L seed archive.",
