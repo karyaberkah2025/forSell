@@ -894,7 +894,8 @@ mod tests {
     fn polynomial_research_request_is_object_and_bounded() {
         let base = CreateResearchRequest {
             question: "Investigate an exact polynomial identity".into(),
-            scope: "Use supplied integer observations and an explicit rational specification".into(),
+            scope: "Use supplied integer observations and an explicit rational specification"
+                .into(),
             author: None,
             created_at: None,
             max_iterations: Some(2),
