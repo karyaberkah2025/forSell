@@ -60,10 +60,16 @@ struct CreateResearchRequest {
     created_at: Option<String>,
     #[serde(default)]
     max_iterations: Option<u8>,
+    #[serde(default = "default_acquire_literature")]
+    acquire_literature: bool,
 }
 
 fn default_capabilities() -> Vec<String> {
     vec!["ping".to_string()]
+}
+
+fn default_acquire_literature() -> bool {
+    true
 }
 
 struct ApiError {
@@ -264,6 +270,7 @@ fn run_research(
     input: Vec<u8>,
     runtime_root: String,
     workspace: String,
+    acquire_literature: bool,
 ) -> Result<Value, ApiError> {
     let sequence = RESEARCH_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let epoch_nanos = SystemTime::now()
@@ -286,14 +293,19 @@ fn run_research(
         .mode(0o600)
         .open(stdout_path.clone())
         .map_err(|_| ApiError::unavailable())?;
-    let mut child = Command::new("/usr/bin/python3")
+    let mut command = Command::new("/usr/bin/python3");
+    command
         .arg("-m")
         .arg("engine.hypothesis_cli")
         .arg("-")
         .arg("--artifact-dir")
         .arg(workspace)
         .current_dir(&runtime_root)
-        .env("PYTHONPATH", &runtime_root)
+        .env("PYTHONPATH", &runtime_root);
+    if !acquire_literature {
+        command.arg("--no-literature");
+    }
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::null())
@@ -416,9 +428,10 @@ async fn create_research(
                 "research capacity is currently full",
             )
         })?;
+    let acquire_literature = request.acquire_literature;
     let report = spawn_blocking(move || {
         let _permit = permit;
-        run_research(input, runtime_root, workspace)
+        run_research(input, runtime_root, workspace, acquire_literature)
     })
     .await
     .map_err(|_| ApiError::unavailable())??;
@@ -531,6 +544,7 @@ mod tests {
             author: None,
             created_at: None,
             max_iterations: Some(3),
+            acquire_literature: true,
         };
         assert!(validate_research_request(&valid));
 
