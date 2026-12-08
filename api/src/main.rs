@@ -168,9 +168,17 @@ fn validate_research_request(request: &CreateResearchRequest) -> bool {
     let valid_text = |value: &str| !value.trim().is_empty() && value.len() <= 16_384;
     valid_text(&request.question)
         && valid_text(&request.scope)
-        && request.author.as_ref().is_none_or(|value| valid_text(value))
-        && request.created_at.as_ref().is_none_or(|value| value.len() <= 64)
-        && request.max_iterations.is_none_or(|value| (1..=8).contains(&value))
+        && request
+            .author
+            .as_ref()
+            .is_none_or(|value| valid_text(value))
+        && request
+            .created_at
+            .as_ref()
+            .is_none_or(|value| value.len() <= 64)
+        && request
+            .max_iterations
+            .is_none_or(|value| (1..=8).contains(&value))
 }
 
 fn control_rpc(socket_path: &PathBuf, request: Value) -> Result<Value, ApiError> {
@@ -293,11 +301,13 @@ fn run_research(
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
         .spawn()
-        .map_err(|_| ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "RESEARCH_UNAVAILABLE",
-            "research runtime could not be started",
-        ))?;
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "RESEARCH_UNAVAILABLE",
+                "research runtime could not be started",
+            )
+        })?;
 
     let write_result = child
         .stdin
@@ -345,7 +355,10 @@ fn run_research(
 
     let mut output = Vec::new();
     fs::File::open(stdout_path)
-        .and_then(|file| file.take((MAX_RESEARCH_REPLY + 1) as u64).read_to_end(&mut output))
+        .and_then(|file| {
+            file.take((MAX_RESEARCH_REPLY + 1) as u64)
+                .read_to_end(&mut output)
+        })
         .map_err(|_| ApiError::unavailable())?;
     if output.is_empty() || output.len() > MAX_RESEARCH_REPLY {
         return Err(ApiError::new(
@@ -390,8 +403,8 @@ async fn create_research(
         return Err(ApiError::bad_request());
     }
 
-    let runtime_root = env::var("FORSELL_RUNTIME_ROOT")
-        .unwrap_or_else(|_| "/opt/forsell/current".to_string());
+    let runtime_root =
+        env::var("FORSELL_RUNTIME_ROOT").unwrap_or_else(|_| "/opt/forsell/current".to_string());
     let workspace = env::var("FORSELL_RESEARCH_WORKSPACE")
         .unwrap_or_else(|_| "/var/lib/forsell/research".to_string());
 
