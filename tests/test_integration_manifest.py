@@ -33,6 +33,38 @@ def test_manifest_describes_the_durable_asynchronous_research_api():
         "max_iterations": {"minimum": 1, "maximum": 8},
         "literature_acquisition_default": True,
         "literature_sources": ["Europe PMC", "arXiv"],
+        "polynomial_conjecture": {
+            "request_schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
+            "request_max_bytes": 32768,
+            "max_examples_per_split": 128,
+            "max_expression_depth": 64,
+            "max_expression_nodes": 256,
+            "max_cegis_iterations": 8,
+            "max_counterexample_evaluations": 250000,
+            "numeric_domain": "Q",
+            "accepted_specification_grammar": [
+                "field", "integer_const", "add", "sub", "mul", "neg",
+            ],
+            "execution_order": [
+                "provider_backed_hypothesis_research",
+                "bounded_pbe_synthesis",
+                "held_out_validation",
+                "exact_rational_counterexample_search",
+                "exact_polynomial_identity_normalization",
+                "Lean_4_Mathlib_kernel_check",
+                "research_delta_report",
+            ],
+            "proof_acceptance": "exact_normalization_and_no_Lean_rejection",
+            "research_delta_categories": [
+                "NEW", "CHANGED", "UNCHANGED", "NOT_PROVEN", "RETRACTED",
+            ],
+            "limitations": [
+                "proves equivalence only to the supplied symbolic specification over Q",
+                "finite observations do not establish universal equivalence",
+                "does not prove empirical or real-world claims",
+                "Lean process is process-supervised, not kernel-sandboxed by aSelf",
+            ],
+        },
     }
     assert "one API instance" in integration["api_limitation"]
     assert "distributed scheduling" in integration["api_limitation"]
