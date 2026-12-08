@@ -32,14 +32,14 @@ def test_manifest_describes_the_durable_asynchronous_research_api():
         },
         "max_iterations": {"minimum": 1, "maximum": 8},
         "literature_acquisition_default": True,
-        "literature_sources": ["Europe PMC", "arXiv"],
+        "literature_sources": ["OpenAlex","Europe PMC","arXiv","ClinicalTrials.gov","PubChem compound identity lookup when a compound: or drug: identifier is supplied","Quran Foundation Search and Content API when QF credentials are configured","Sunnah.com exact-reference lookup when SUNNAH_COM_API_KEY is configured","forSell Islamic Scholarship bibliography catalogue"],
         "reasoning_provider_modes": {
             "single": [
                 "openai", "anthropic", "deepseek", "gemini", "qwen", "grok", "ollama",
             ],
             "ensemble": {
                 "environment_variable": "FORESELL_ENSEMBLE_PROVIDERS",
-                "default_members": ["openai", "anthropic", "gemini"],
+                "default_members": ["openai", "gemini"],
                 "minimum_members": 2,
                 "maximum_members": 5,
                 "failure_policy": "fail_closed_if_any_configured_provider_fails",
@@ -68,6 +68,24 @@ def test_manifest_describes_the_durable_asynchronous_research_api():
                 "physics.ideal_gas_law.v1",
                 "physics.newton_second_law.v1",
                 "physics.scalar_ode.rk4.v1",
+            ],
+            "mathematics": [
+                "math.exact_rational.v1", "math.decimal.high_precision.v1",
+                "math.rational_matrix_multiply.v1", "math.rational_determinant.v1",
+                "math.rational_solve_linear_system.v1", "math.rational_inverse.v1",
+                "math.rational_rank.v1", "math.polynomial.derivative.v1",
+                "math.polynomial.antiderivative.v1", "math.proof.polynomial_identity.v1",
+                "math.proof.verify_certificate.v1", "math.proof.lean4_mathlib.v1",
+                "math.decimal_matrix_multiply.v1", "math.decimal_solve_linear_system.v1",
+                "science.quantity.evaluate.v1",
+            ],
+            "chemistry": [
+                "chemistry.balance_reaction.v1", "chemistry.molarity.v1", "chemistry.dilution.v1",
+            ],
+            "statistics": [
+                "statistics.descriptive.v1", "statistics.linear_regression_ols.v1",
+                "statistics.permutation_mean_difference.v1",
+                "statistics.random_effects_meta_analysis_dl.v1",
             ],
             "computer_science": [
                 "cs.dijkstra_shortest_path.v1",
