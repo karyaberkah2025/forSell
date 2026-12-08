@@ -26,7 +26,9 @@ jobs:
           components: rustfmt, clippy
       - name: Check formatting
         run: cargo fmt --manifest-path api/Cargo.toml -- --check
-      - name: Run Rust API tests
-        run: cargo test --manifest-path api/Cargo.toml
+      - name: Verify committed lockfile and run locked Rust API tests
+        run: |
+          git ls-files --error-unmatch api/Cargo.lock
+          cargo test --locked --manifest-path api/Cargo.toml
       - name: Run Clippy
-        run: cargo clippy --manifest-path api/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path api/Cargo.toml --all-targets -- -D warnings
