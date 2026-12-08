@@ -71,8 +71,13 @@ impl JobStore {
         let mut records = HashMap::new();
         for entry in fs::read_dir(&root).map_err(|_| "job directory unreadable")? {
             let path = entry.map_err(|_| "job directory unreadable")?.path();
-            let filename = path.file_name().and_then(|value| value.to_str()).unwrap_or("");
-            if filename.starts_with(".") && path.extension().and_then(|value| value.to_str()) == Some("tmp") {
+            let filename = path
+                .file_name()
+                .and_then(|value| value.to_str())
+                .unwrap_or("");
+            if filename.starts_with(".")
+                && path.extension().and_then(|value| value.to_str()) == Some("tmp")
+            {
                 let temporary_metadata = fs::symlink_metadata(&path)
                     .map_err(|_| "temporary job record metadata unavailable")?;
                 if !temporary_metadata.file_type().is_file()
