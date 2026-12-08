@@ -729,6 +729,15 @@ class HypothesisResearchEngine:
                     "evidence_level": "computational",
                     "empirical_validation": "not_performed",
                 })
+            vault = getattr(self._core, "_obsidian_vault", None)
+            if vault is not None:
+                try:
+                    vault.publish_hypothesis_research_execution(summary, artifact_id)
+                except Exception as exc:
+                    raise HypothesisResearchError(
+                        "hypothesis report publication failed: "
+                        + type(exc).__name__ + ": " + str(exc)[:1000]
+                    ) from exc
             return HypothesisResearchResult(
                 run_id=run_id,
                 artifact_id=artifact_id,
