@@ -32,6 +32,16 @@ def test_manifest_describes_the_durable_asynchronous_research_api():
         },
         "max_iterations": {"minimum": 1, "maximum": 8},
         "literature_acquisition_default": True,
+        "obsidian_publication": {
+            "enabled_for_hypothesis_cli_and_research_api": True,
+            "default_directory": "<artifact-dir>/obsidian-vault",
+            "override_environment_variable": "FORESELL_OBSIDIAN_VAULT_DIR",
+            "override_cli_argument": "--obsidian-vault",
+            "graph_memory": "same Research Core GraphMemory instance and database",
+            "hypothesis_note_pattern": "hypotheses/<run-id>.md",
+            "mathematical_research_note": "separate polynomial-research Markdown note",
+            "failure_policy": "research_run_fails_if_note_publication_fails",
+        },
         "literature_sources": ["OpenAlex","Europe PMC","arXiv","ClinicalTrials.gov","PubChem compound identity lookup when a compound: or drug: identifier is supplied","Quran Foundation Search and Content API when QF credentials are configured","Sunnah.com exact-reference lookup when SUNNAH_COM_API_KEY is configured","forSell Islamic Scholarship bibliography catalogue"],
         "reasoning_provider_modes": {
             "single": [
