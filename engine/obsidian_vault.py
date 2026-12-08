@@ -970,6 +970,127 @@ class ObsidianVault:
         self.sync()
         return relative
 
+    def publish_polynomial_research_execution(
+        self, execution: dict[str, Any]
+    ) -> str:
+        """Publish a human-readable counterexample-guided polynomial research report."""
+        required = {
+            "schema", "name", "status", "proof_method", "theorem_statement",
+            "candidate_expression", "specification_expression",
+            "what_was_proved", "what_was_not_proved", "termination_reason",
+            "iterations", "counterexamples_added", "formal_proof_artifact_id",
+            "artifact_id", "graph_node_id",
+        }
+        if type(execution) is not dict or not required <= set(execution):
+            raise VaultError("polynomial research execution is missing required fields")
+        if execution["schema"] != "FORESELL-POLYNOMIAL-CEGIS-RESEARCH-1":
+            raise VaultError("unsupported polynomial research execution schema")
+        artifact_id = execution["artifact_id"]
+        if type(artifact_id) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact_id) is None:
+            raise VaultError("polynomial research artifact ID must be a SHA-256 digest")
+        name = execution["name"]
+        if type(name) is not str or not name.strip() or len(name) > 400:
+            raise VaultError("polynomial research name is invalid")
+        status = execution["status"]
+        if type(status) is not str or status not in {
+            "THEOREM_PROVED", "VERIFIER_DISAGREEMENT", "NO_VERIFIED_CANDIDATE",
+            "UNSUPPORTED_FORMAL_GRAMMAR", "CANDIDATE_REJECTED_NO_WITNESS",
+            "TRAINING_SPECIFICATION_CONFLICT", "VALIDATION_SPECIFICATION_CONFLICT",
+            "COUNTEREXAMPLE_FOUND_BUDGET_EXHAUSTED", "INCONCLUSIVE",
+        }:
+            raise VaultError("polynomial research status is invalid")
+        for key in ("what_was_proved", "what_was_not_proved", "termination_reason"):
+            if type(execution[key]) is not str or not execution[key] or len(execution[key]) > 8000:
+                raise VaultError("polynomial research narrative is invalid: " + key)
+        iterations = execution["iterations"]
+        if type(iterations) is not list or len(iterations) > 8:
+            raise VaultError("polynomial research iterations are invalid")
+        proof_id = execution["formal_proof_artifact_id"]
+        if proof_id is not None and (
+            type(proof_id) is not str or re.fullmatch(r"[0-9a-f]{64}", proof_id) is None
+        ):
+            raise VaultError("formal proof artifact ID is invalid")
+        title = "Polynomial research — " + name.replace("\n", " ").replace("\r", " ")
+        theorem = execution["theorem_statement"]
+        theorem_text = (
+            "`" + theorem + "`"
+            if type(theorem) is str and theorem else
+            "No universal theorem statement was established."
+        )
+        candidate = execution["candidate_expression"]
+        specification = execution["specification_expression"]
+        method = execution["proof_method"] or "none"
+        proof_link = (
+            f"[[proofs/{proof_id[:20]}]]"
+            if proof_id is not None else "No formal proof artifact was produced."
+        )
+        lines = [
+            "---",
+            f"title: {self._yaml_string(title)}",
+            f"artifact_id: {self._yaml_string(artifact_id)}",
+            f"status: {status}",
+            "tags:",
+            "  - mathematical-research",
+            "  - counterexample-guided-synthesis",
+            "---",
+            "",
+            f"# {title}",
+            "",
+            f"**Research status:** {status}",
+            "",
+            f"**Research conclusion:** {execution['what_was_proved']}",
+            "",
+            "## Conjectured identity",
+            "",
+            theorem_text,
+            "",
+            "## Candidate and specification",
+            "",
+            f"- Synthesized candidate: `{candidate if isinstance(candidate, str) else 'not available'}`",
+            f"- Supplied specification: `{specification if isinstance(specification, str) else 'not available'}`",
+            "",
+            "## Counterexample-guided search",
+            "",
+            f"- Iterations: {len(iterations)}",
+            f"- Counterexamples added: {execution['counterexamples_added']}",
+            f"- Termination reason: {execution['termination_reason']}",
+            "",
+        ]
+        for item in iterations:
+            lines.extend([
+                f"### Iteration {item.get('iteration', '?')}",
+                "",
+                f"- Finite-example fit: {item.get('candidate_verified_on_finite_examples')}",
+                f"- PBE synthesis artifact: [[synthesis/{str(item.get('synthesis_artifact_id', ''))[:20]}]]",
+                f"- Formal check: {item.get('formal_proof_status') or 'not run'}",
+            ])
+            witness = item.get("counterexample")
+            if type(witness) is dict:
+                lines.extend([
+                    f"- Exact counterexample input: `{json.dumps(witness.get('input'), ensure_ascii=False, sort_keys=True)}`",
+                    f"- Specification value: `{witness.get('expected')}`",
+                    f"- Candidate value: `{witness.get('actual')}`",
+                ])
+            lines.append("")
+        lines.extend([
+            "## Proof provenance",
+            "",
+            f"- Proof method: {method}",
+            f"- Formal proof artifact: {proof_link}",
+            f"- Execution receipt SHA-256: {execution.get('execution_receipt_sha256') or 'not recorded'}",
+            f"- Research artifact: `{artifact_id}`",
+            f"- Graph Memory node: `{execution['graph_node_id']}`",
+            "",
+            "## What this does not prove",
+            "",
+            execution["what_was_not_proved"],
+            "",
+        ])
+        relative = "mathematics/research_runs/" + artifact_id[:20] + ".md"
+        self._write_note(relative, "\n".join(lines))
+        self.sync()
+        return relative
+
     def export_canvas(self, destination: str | Path,
                       note_paths: Iterable[str] | None = None) -> Path:
         self.scan()
