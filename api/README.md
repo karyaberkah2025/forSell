@@ -39,6 +39,7 @@ The response returns a generated `run_id`. The only enabled guest capability in 
 POST /v1/research HTTP/1.1
 Host: 127.0.0.1:8080
 Authorization: Bearer <operator-token>
+Idempotency-Key: research-2026-0001
 Content-Type: application/json
 
 {
@@ -59,6 +60,8 @@ Request fields:
 | `created_at` | No | Timestamp string, at most 64 bytes |
 | `max_iterations` | No | Integer from 1 through 8; defaults to 3 |
 | `acquire_literature` | No | Boolean; defaults to true |
+
+An optional `Idempotency-Key` header makes client retries safe. Keys must contain 1–128 visible ASCII characters. Repeating a key with the same research request and literature setting returns the original job ID and current status, including after an API restart. Reusing a key for a different request returns HTTP 409 with `IDEMPOTENCY_KEY_REUSED`. The key is stored with the durable job record and expires when that record is pruned after the 30-day terminal retention period.
 
 The complete HTTP request body is limited to 64 KiB. API keys and provider credentials are never accepted in the request body. Configure the provider through the root-owned `/etc/forsell/research.env` file, which is loaded by the API systemd unit. The research CLI supports OpenAI, Anthropic, DeepSeek, Gemini, Qwen, Grok, and local Ollama providers through their provider-specific environment settings.
 
@@ -96,11 +99,12 @@ Queued jobs transition directly to `cancelled`. Running jobs set a cancellation 
 ### Queue durability and execution limits
 
 - Job records are atomically written and fsynced under `/var/lib/forsell/jobs`, a private `bedrock-api`-owned directory with mode 0700; individual records use mode 0600.
+- Optional idempotency keys are persisted with job records; identical retries resolve to the original job instead of enqueueing duplicate research work.
 - The queue accepts at most 256 queued/running jobs and retains at most 10,000 records.
 - At most two research jobs execute concurrently in one API process.
 - Completed, failed, and cancelled records older than 30 days are pruned when the store opens or a new job is submitted.
 - Queued jobs survive an API restart and resume after startup. Jobs persisted as running when the service restarts are marked failed with `INTERRUPTED_BY_RESTART`; they are not silently replayed because their external side effects may already have occurred.
-- Each execution has a 900 seconds deadline and output is limited to 8 MiB.
+- Each execution has a 900 seconds deadline; stdout is read through a hard 8 MiB + 1 byte bound, and the child is terminated immediately when the bound is exceeded.
 - Literature acquisition is enabled by default and uses Europe PMC and arXiv; set `acquire_literature: false` to disable it.
 
 Common failure responses:
@@ -111,6 +115,7 @@ Common failure responses:
 | 401 | `UNAUTHORIZED` | Missing or invalid bearer token |
 | 404 | `RESEARCH_JOB_NOT_FOUND` | Unknown job ID |
 | 409 | `RESEARCH_JOB_TERMINAL` | Job cannot be cancelled because it is terminal |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | Idempotency key already belongs to a different request |
 | 429 | `RESEARCH_QUEUE_FULL` | Queue has reached its 256 pending-job limit |
 | 507 | `RESEARCH_HISTORY_FULL` | Job history has reached its 10,000-record limit |
 | 502 | `RESEARCH_FAILED` / `INVALID_RESEARCH_RESULT` | Provider/execution failure or invalid result |
