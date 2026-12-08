@@ -399,7 +399,7 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(ModelProviderError, "gemini failed"):
             ensemble.propose_hypotheses(request, ())
 
-    def test_factory_defaults_to_gpt_and_gemini_without_live_calls(self):
+    def test_factory_defaults_to_six_byok_cloud_providers_and_excludes_ollama(self):
         from unittest.mock import patch
         from engine.model_providers import (
             MultiModelHypothesisResearchProvider, hypothesis_provider_from_environment,
@@ -407,8 +407,17 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         settings = {
             "FORESELL_OPENAI_API_KEY": "gpt-key",
             "FORESELL_OPENAI_MODEL": "gpt-test",
+            "FORESELL_ANTHROPIC_API_KEY": "claude-key",
+            "FORESELL_ANTHROPIC_MODEL": "claude-test",
             "FORESELL_GEMINI_API_KEY": "gemini-key",
             "FORESELL_GEMINI_MODEL": "gemini-test",
+            "FORESELL_DEEPSEEK_API_KEY": "deepseek-key",
+            "FORESELL_DEEPSEEK_MODEL": "deepseek-test",
+            "FORESELL_QWEN_API_KEY": "qwen-key",
+            "FORESELL_QWEN_MODEL": "qwen-test",
+            "FORESELL_QWEN_BASE_URL": "https://dashscope.example.invalid/compatible-mode/v1",
+            "FORESELL_GROK_API_KEY": "grok-key",
+            "FORESELL_GROK_MODEL": "grok-test",
             "FORESELL_REASONING_PROVIDER": "ensemble",
         }
         with patch.dict(os.environ, settings, clear=True):
@@ -416,8 +425,19 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         self.assertIsInstance(provider, MultiModelHypothesisResearchProvider)
         self.assertEqual(
             tuple(name for name, _ in provider.providers),
-            ("gemini", "openai"),
+            ("anthropic", "deepseek", "gemini", "grok", "openai", "qwen"),
         )
+        self.assertEqual(len(provider.providers), 6)
+
+    def test_ollama_is_not_an_ensemble_member_but_remains_a_single_provider_option(self):
+        from unittest.mock import patch
+        from engine.model_providers import ModelProviderError, hypothesis_provider_from_environment
+        with patch.dict(os.environ, {
+            "FORESELL_REASONING_PROVIDER": "ensemble",
+            "FORESELL_ENSEMBLE_PROVIDERS": "openai,ollama",
+        }, clear=True):
+            with self.assertRaisesRegex(ModelProviderError, "unsupported provider"):
+                hypothesis_provider_from_environment()
 
 
 class OpenAICompatibleProviderTests(unittest.TestCase):
