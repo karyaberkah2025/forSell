@@ -29,3 +29,12 @@ def test_public_api_identity_cannot_invoke_privileged_launcher():
     assert "CapabilityBoundingSet=" in unit
     assert "RestrictSUIDSGID=yes" in unit
     assert "RestrictAddressFamilies=AF_UNIX AF_INET" in unit
+
+
+
+def test_monitor_has_narrow_run_as_group_rule_for_launcher_cleanup():
+    policy = (ROOT / "integrations" / "forsell" / "deploy" / "bedrock-monitor-sudoers").read_text()
+    assert "bedrock-mon ALL=(root:bedrock)" in policy
+    assert "/usr/local/sbin/bedrock-launch prep *" in policy
+    assert "/usr/local/sbin/bedrock-launch start *" in policy
+    assert "/usr/local/sbin/bedrock-launch destroy *" in policy
