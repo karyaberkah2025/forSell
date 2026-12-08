@@ -16,6 +16,7 @@ use std::{
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 pub const MAX_PENDING: usize = 256;
 pub const MAX_STORED: usize = 10_000;
+const TERMINAL_RETENTION_SECONDS: u64 = 30 * 24 * 60 * 60;
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -105,6 +106,12 @@ impl JobStore {
             ) {
                 return Err("job record has unknown state".into());
             }
+            if matches!(record.status.as_str(), "completed" | "failed" | "cancelled")
+                && now().saturating_sub(record.updated_at_epoch_seconds) > TERMINAL_RETENTION_SECONDS
+            {
+                fs::remove_file(&path).map_err(|_| "expired job record cleanup failed")?;
+                continue;
+            }
             records.insert(record.job_id.clone(), record);
         }
         if records.len() > MAX_STORED {
@@ -151,6 +158,21 @@ impl JobStore {
 
     pub fn enqueue(&self, record: JobRecord) -> Result<(), &'static str> {
         let mut records = self.records.lock().map_err(|_| "INTERNAL")?;
+        let current_time = now();
+        let expired: Vec<String> = records
+            .iter()
+            .filter(|(_, record)| {
+                matches!(record.status.as_str(), "completed" | "failed" | "cancelled")
+                    && current_time.saturating_sub(record.updated_at_epoch_seconds)
+                        > TERMINAL_RETENTION_SECONDS
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in expired {
+            if fs::remove_file(self.root.join(format!("{id}.json"))).is_ok() {
+                records.remove(&id);
+            }
+        }
         if records.len() >= MAX_STORED {
             return Err("STORAGE_FULL");
         }
