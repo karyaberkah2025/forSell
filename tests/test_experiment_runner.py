@@ -13,6 +13,7 @@ from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to
 from engine.experiment_runner import (
     ArtifactReference,
     ExperimentRequest,
+    ExperimentRequestError,
     ExperimentRunner,
     decode_experiment_result,
 )
@@ -248,6 +249,20 @@ class ExperimentRunnerTests(unittest.TestCase):
                         "host-side proof methods are disabled",
                         execution.error["message"],
                     )
+
+    def test_invalid_tcb_math_policy_fails_closed(self):
+        with patch.dict(os.environ, {"FORESELL_REQUIRE_TCB_MATH": "enabled"}):
+            with self.assertRaisesRegex(ExperimentRequestError, "exactly 0 or 1"):
+                self.runner.methods()
+            execution = self.request(
+                "math.proof.lean4_mathlib.v1",
+                {
+                    "left": {"op": "const", "value": 1, "args": []},
+                    "right": {"op": "const", "value": 1, "args": []},
+                },
+            )
+            self.assertEqual(execution.status, "failed")
+            self.assertIn("exactly 0 or 1", execution.error["message"])
 
     def test_unknown_method_does_not_import_or_execute_user_code(self):
         payload = {"source": "__import__('os').system('touch /tmp/forSell-pwned')"}
