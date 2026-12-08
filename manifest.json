@@ -323,8 +323,7 @@
         "TCB_VERIFIER_DISAGREEMENT"
       ],
       "host_lean_and_normalizer_fallback": "prohibited for production theorem acceptance when FORESELL_REQUIRE_TCB_MATH=1",
-      "runtime_acceptance_probe": "ci/tcb_runtime_deployment_probe.py exercises SandboxExecutionBackend.execute_artifacts with sealed source/input artifacts, clone3, Bubblewrap worker UID/GID, worker seccomp, signed aSelf TCB attestation, verified termination and cgroup cleanup",
-      "runtime_acceptance_state": "NOT_YET_EXECUTED_ON_DEPLOYED_HOST",
+      "known_runtime_blocker": "ci/tcb_runtime_deployment_probe.py records clone3_worker_launch=NOT_VALIDATED because the native launcher cannot transition from the distinct backend UID/GID to worker UID/GID without a privileged mechanism",
       "ci_scope": "BedRock API acceptance explicitly sets FORESELL_REQUIRE_TCB_MATH=0; it does not validate aSelf TCB theorem execution"
     }
   },
