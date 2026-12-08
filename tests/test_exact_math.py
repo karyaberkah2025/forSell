@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 from fractions import Fraction
+import hashlib
 import os
 import shutil
 import tempfile
@@ -238,6 +239,14 @@ class Lean4AdapterTests(unittest.TestCase):
             self.assertTrue(execution_receipt["kernel_checked"])
             self.assertFalse(execution_receipt["kernel_enforced_sandbox"])
             self.assertEqual(len(execution_receipt["receipt_sha256"]), 64)
+            receipt_payload = {
+                key: value for key, value in execution_receipt.items()
+                if key != "receipt_sha256"
+            }
+            self.assertEqual(
+                execution_receipt["receipt_sha256"],
+                hashlib.sha256(canonicalize_to_bytes(receipt_payload)).hexdigest(),
+            )
         elif shutil.which("lean") is None:
             self.assertEqual(result["status"], "backend_unavailable")
             self.assertFalse(result["proved"])
