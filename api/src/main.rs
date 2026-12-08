@@ -30,6 +30,7 @@ use tokio::task::{JoinSet, spawn_blocking};
 const MAX_CONTROL_REPLY: usize = 8192;
 const MAX_TOKEN_BYTES: usize = 4096;
 const MAX_RESEARCH_REQUEST: usize = 64 * 1024;
+const MAX_POLYNOMIAL_RESEARCH_REQUEST: usize = 32 * 1024;
 const MAX_RESEARCH_REPLY: usize = 8 * 1024 * 1024;
 const RESEARCH_TIMEOUT: Duration = Duration::from_secs(900);
 
@@ -60,6 +61,8 @@ struct CreateResearchRequest {
     max_iterations: Option<u8>,
     #[serde(default = "default_acquire_literature")]
     acquire_literature: bool,
+    #[serde(default)]
+    polynomial_conjecture: Option<Value>,
 }
 
 fn default_capabilities() -> Vec<String> {
@@ -193,6 +196,11 @@ fn validate_research_request(request: &CreateResearchRequest) -> bool {
         && request
             .max_iterations
             .is_none_or(|value| (1..=8).contains(&value))
+        && request.polynomial_conjecture.as_ref().is_none_or(|value| {
+            value.is_object()
+                && serde_json::to_vec(value)
+                    .is_ok_and(|encoded| encoded.len() <= MAX_POLYNOMIAL_RESEARCH_REQUEST)
+        })
 }
 
 fn control_rpc(socket_path: &PathBuf, request: Value) -> Result<Value, ApiError> {
@@ -459,6 +467,9 @@ async fn create_research(
     });
     if let Some(created_at) = request.created_at {
         payload["created_at"] = Value::String(created_at);
+    }
+    if let Some(polynomial_conjecture) = request.polynomial_conjecture {
+        payload["polynomial_conjecture"] = polynomial_conjecture;
     }
     if serde_json::to_vec(&payload)
         .map_err(|_| ApiError::bad_request())?
@@ -880,6 +891,37 @@ mod tests {
     }
 
     #[test]
+    fn polynomial_research_request_is_object_and_bounded() {
+        let base = CreateResearchRequest {
+            question: "Investigate an exact polynomial identity".into(),
+            scope: "Use supplied integer observations and an explicit rational specification".into(),
+            author: None,
+            created_at: None,
+            max_iterations: Some(2),
+            acquire_literature: false,
+            polynomial_conjecture: Some(json!({
+                "schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1"
+            })),
+        };
+        assert!(validate_research_request(&base));
+
+        let non_object = CreateResearchRequest {
+            polynomial_conjecture: Some(json!(["not", "an", "object"])),
+            ..base.clone()
+        };
+        assert!(!validate_research_request(&non_object));
+
+        let oversized = CreateResearchRequest {
+            polynomial_conjecture: Some(json!({
+                "schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
+                "padding": "x".repeat(MAX_POLYNOMIAL_RESEARCH_REQUEST)
+            })),
+            ..base
+        };
+        assert!(!validate_research_request(&oversized));
+    }
+
+    #[test]
     fn research_request_requires_bounded_question_scope_and_iterations() {
         let valid = CreateResearchRequest {
             question: "Does this bounded model fit the observations?".into(),
@@ -888,6 +930,7 @@ mod tests {
             created_at: None,
             max_iterations: Some(3),
             acquire_literature: true,
+            polynomial_conjecture: None,
         };
         assert!(validate_research_request(&valid));
 
