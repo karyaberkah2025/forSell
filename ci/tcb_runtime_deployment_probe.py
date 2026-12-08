@@ -505,6 +505,9 @@ worker_source_id = artifact_store.put(
     "worker-source", canonicalize_to_bytes({"source": worker_source})
 )
 worker_input_id = artifact_store.put("worker-input", b"{}")
+worker_binding = client.policy_binding()["tcb_execution"]
+expected_worker_uid = int(worker_binding["worker_uid"])
+expected_worker_gid = int(worker_binding["worker_gid"])
 worker_result = backend.execute_artifacts(worker_source_id, worker_input_id)
 try:
     worker_identity_text = worker_result.stdout.decode("ascii", "strict").strip().splitlines()[-1]
@@ -526,8 +529,8 @@ if (
     or worker_result.cleanup_error is not None
     or type(worker_result.tcb_attestation_artifact_id) is not str
     or len(worker_result.tcb_attestation_artifact_id) != 64
-    or observed_worker_uid != client.expected_worker_uid
-    or observed_worker_gid != client.expected_worker_gid
+    or observed_worker_uid != expected_worker_uid
+    or observed_worker_gid != expected_worker_gid
 ):
     raise RuntimeError(
         "production Lane P worker failed the real aSelf TCB execution contract: "
