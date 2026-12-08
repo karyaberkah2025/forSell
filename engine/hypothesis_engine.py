@@ -464,7 +464,7 @@ class HypothesisResearchEngine:
         try:
             try:
                 current_drafts = self._validate_hypotheses(
-                    provider.propose_hypotheses(request, context)
+                    provider.propose_hypotheses(provider_request, context)
                 )
             except Exception as exc:
                 raise HypothesisResearchError(
@@ -619,14 +619,14 @@ class HypothesisResearchEngine:
                     }
                     final_assessments = self._validate_assessments(
                         provider.evaluate_results(
-                            request, active, tuple(observations), iteration,
+                            provider_request, active, tuple(observations), iteration,
                         ),
                         set(hypotheses),
                         observation_index,
                     )
                     final_critiques = self._validate_critiques(
                         provider.adversarial_critique(
-                            request, active, tuple(observations),
+                            provider_request, active, tuple(observations),
                             final_assessments, iteration,
                         ),
                         set(hypotheses),
@@ -702,7 +702,7 @@ class HypothesisResearchEngine:
                 try:
                     revised = self._validate_hypotheses(
                         provider.revise_hypotheses(
-                            request, active, final_assessments, final_critiques,
+                            provider_request, active, final_assessments, final_critiques,
                             tuple(observations), iteration,
                         )
                     )
