@@ -256,7 +256,6 @@ jobs:
           PY
           python3 - "$job_id" <<'PY'
           import json
-          import os
           import sys
           job_id = sys.argv[1]
           with open("/tmp/forsell-research-result.json", encoding="utf-8") as stream:
@@ -272,11 +271,12 @@ jobs:
           assert report["graph_event_chain_valid"] is True, report
           assert report["graph_projection_valid"] is True, report
           assert report["workspace_graph_nodes"] >= 1, report
-          record = f"/var/lib/forsell/jobs/{job_id}.json"
-          assert os.path.isfile(record), record
-          assert os.stat(record).st_mode & 0o077 == 0, oct(os.stat(record).st_mode)
-          print("ASYNC_RESEARCH_API_QUEUE_STATUS_RESULT_AND_DURABLE_PERSISTENCE=PASS")
+          print("ASYNC_RESEARCH_API_QUEUE_STATUS_RESULT=PASS")
           PY
+          sudo test -f "/var/lib/forsell/jobs/$job_id.json"
+          sudo test "$(sudo stat -c '%a' "/var/lib/forsell/jobs/$job_id.json")" = "600"
+          sudo test "$(sudo stat -c '%u' "/var/lib/forsell/jobs/$job_id.json")" = "$(id -u bedrock-api)"
+          echo "ASYNC_RESEARCH_API_DURABLE_PRIVATE_PERSISTENCE=PASS"
           sudo test -s /var/lib/forsell/research/graph-memory.sqlite3
           test -n "$(sudo find /var/lib/forsell/research -type f -name '*.json' -print -quit)"
       - name: Verify end-to-end Rust API to QEMU guest lifecycle
