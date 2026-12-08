@@ -110,7 +110,12 @@ class ResearchCoreTests(unittest.TestCase):
         artifact = self.store.get("pbe.synthesis", execution.artifact_id)
         self.assertEqual(artifact["schema"], "FRONTIER-PBE-SYNTHESIS-ARTIFACT-1")
         self.assertTrue(artifact["verified"])
-        self.assertEqual(artifact["rendered_program"], "mul(quantity, 2)")
+        self.assertIsInstance(artifact["rendered_program"], str)
+        from engine.pbe import evaluate
+        self.assertEqual(
+            evaluate(execution.result.program, {"quantity": 13}),
+            26,
+        )
         graph_node = self.core.graph_memory.get_node(execution.graph_node_id)
         self.assertEqual(graph_node.node_type, "program_synthesis")
         self.assertTrue(graph_node.content["verified"])
