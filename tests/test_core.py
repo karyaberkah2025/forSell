@@ -86,6 +86,36 @@ class ResearchCoreTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "at most 2000 examples"):
             self.core.synthesize_program("oversized-input", oversized, ())
 
+    def test_pbe_runs_through_research_core_and_persists_verified_artifacts(self):
+        from engine.pbe import Example, SynthesisConfig
+
+        training = (
+            Example({"quantity": 1}, 2),
+            Example({"quantity": 2}, 4),
+            Example({"quantity": 3}, 6),
+        )
+        validation = (
+            Example({"quantity": 7}, 14),
+            Example({"quantity": 11}, 22),
+        )
+        execution = self.core.synthesize_program(
+            "quantity doubling",
+            training,
+            validation,
+            SynthesisConfig(max_cost=3),
+        )
+
+        self.assertTrue(execution.result.verified, execution.result.reason)
+        self.assertIsNotNone(execution.result.program)
+        artifact = self.store.get("pbe.synthesis", execution.artifact_id)
+        self.assertEqual(artifact["schema"], "FRONTIER-PBE-SYNTHESIS-ARTIFACT-1")
+        self.assertTrue(artifact["verified"])
+        self.assertEqual(artifact["rendered_program"], "mul(quantity, 2)")
+        graph_node = self.core.graph_memory.get_node(execution.graph_node_id)
+        self.assertEqual(graph_node.node_type, "program_synthesis")
+        self.assertTrue(graph_node.content["verified"])
+        self.assertEqual(graph_node.content["artifact_id"], execution.artifact_id)
+
     def test_graph_memory_is_durable_by_default_across_core_restarts(self):
         database = self.store.storage_dir / "graph-memory.sqlite3"
         self.assertTrue(database.is_file())
