@@ -678,6 +678,8 @@ class ResearchIntelligenceCore:
         config: SynthesisConfig | None = None,
         max_iterations: int = 4,
         max_counterexample_evaluations: int = 25_000,
+        related_hypothesis_run_node_id: str | None = None,
+        related_hypothesis_artifact_id: str | None = None,
     ) -> dict[str, Any]:
         """Run counterexample-guided synthesis, exact rational checking, and Lean proof.
 
@@ -695,6 +697,8 @@ class ResearchIntelligenceCore:
             config=config,
             max_iterations=max_iterations,
             max_counterexample_evaluations=max_counterexample_evaluations,
+            related_hypothesis_run_node_id=related_hypothesis_run_node_id,
+            related_hypothesis_artifact_id=related_hypothesis_artifact_id,
         )
         return execution.to_dict()
 
