@@ -244,6 +244,39 @@ class RandomEffectsMetaAnalysisTests(unittest.TestCase):
             registered_extended_methods(),
         )
 
+    def test_meta_analysis_runs_through_persistent_experiment_runner(self):
+        import tempfile
+        from pathlib import Path
+
+        from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes
+        from engine.experiment_runner import ArtifactReference, ExperimentRequest, ExperimentRunner
+        from engine.graph_memory import GraphMemory
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with ContentAddressedArtifactStore(root / "artifacts") as store:
+                memory = GraphMemory(root / "graph.sqlite3")
+                try:
+                    payload = {"studies": [
+                        {"study_id": "trial-a", "effect": "0.2", "standard_error": "0.1"},
+                        {"study_id": "trial-b", "effect": "0.5", "standard_error": "0.2"},
+                    ]}
+                    input_id = store.put(
+                        "experiment.input", canonicalize_to_bytes(payload),
+                    )
+                    execution = ExperimentRunner(store, memory).run(ExperimentRequest(
+                        name="cross-study evidence synthesis",
+                        method="statistics.random_effects_meta_analysis_dl.v1",
+                        inputs=(ArtifactReference("experiment.input", input_id),),
+                        parameters={},
+                    ))
+                    self.assertEqual(execution.status, "succeeded", execution.error)
+                    self.assertAlmostEqual(execution.result["random_effects_der_simonian_laird"]["estimate"], 0.3)
+                    self.assertTrue(execution.graph_persisted, execution.graph_error)
+                    self.assertEqual(memory.verify_event_chain(), ())
+                finally:
+                    memory.close()
+
 
 if __name__ == "__main__":
     unittest.main()
