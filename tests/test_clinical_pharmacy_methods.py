@@ -34,15 +34,29 @@ class DiagnosticAccuracyTests(unittest.TestCase):
         self.assertIn("does not diagnose", result["limitations"][2])
 
     def test_zero_denominators_are_explicitly_undefined(self):
+        # Sensitivity is defined as 0/5 = 0 here; PPV is undefined because
+        # there are no positive test results, and LR+ is undefined because
+        # the false-positive rate is zero.
         result = diagnostic_accuracy_2x2({
             "true_positive": 0,
             "false_positive": 0,
             "false_negative": 5,
             "true_negative": 10,
         })
-        self.assertIsNone(result["sensitivity"])
+        self.assertEqual(result["sensitivity"], Fraction(0, 1))
         self.assertIsNone(result["positive_predictive_value"])
         self.assertIsNone(result["positive_likelihood_ratio"])
+
+        # With no reference-positive observations, the sensitivity denominator
+        # itself is zero and the metric must be undefined rather than fabricated.
+        no_reference_positives = diagnostic_accuracy_2x2({
+            "true_positive": 0,
+            "false_positive": 5,
+            "false_negative": 0,
+            "true_negative": 10,
+        })
+        self.assertIsNone(no_reference_positives["sensitivity"])
+        self.assertEqual(no_reference_positives["positive_predictive_value"], Fraction(0, 1))
 
     def test_rejects_boolean_counts_and_empty_table(self):
         with self.assertRaises(ClinicalPharmacyMethodError):
