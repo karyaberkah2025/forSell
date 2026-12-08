@@ -18,7 +18,11 @@ from engine.lane_p import LanePExecutor
 
 
 def _node(op: str, value=None, *args):
-    return {"op": op, "value": value, "args": list(args)}
+    if op == "const":
+        return {"op": op, "value": value}
+    if op == "var":
+        return {"op": op, "name": value}
+    return {"op": op, "args": list(args)}
 
 
 def run_acceptance() -> dict:
@@ -27,7 +31,7 @@ def run_acceptance() -> dict:
             "set FORESELL_REQUIRE_TCB_MATH=1; host-only execution is not an acceptance path"
         )
 
-    x = _node("field", "x")
+    x = _node("var", "x")
     two = _node("const", 2)
     left = _node(
         "add", None,
