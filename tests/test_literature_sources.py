@@ -507,14 +507,14 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
             def hadiths_by_ayah(self, ayah_key, **_options):
                 quran_calls["hadith"].append(ayah_key)
                 return LiteratureSearchResult(
-                    provider="Quran Foundation", query=ayah_key, total_hits=0,
+                    provider="Quran Foundation Hadith", query=ayah_key, total_hits=0,
                     records=(), captured_at="2026-12-07T00:00:00Z",
                 )
 
             def tafsir_by_ayah(self, ayah_key, resource_id):
                 quran_calls["tafsir"].append((ayah_key, resource_id))
                 return LiteratureSearchResult(
-                    provider="Quran Foundation", query=ayah_key, total_hits=0,
+                    provider="Quran Foundation Tafsir", query=ayah_key, total_hits=0,
                     records=(), captured_at="2026-12-07T00:00:00Z",
                 )
 
@@ -554,7 +554,8 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     }
                     self.assertIn("forSell Islamic Scholarship Catalog", providers)
                     self.assertIn("Quran Foundation", providers)
-                    self.assertEqual(providers.count("Quran Foundation"), 1)
+                    self.assertIn("Quran Foundation Hadith", providers)
+                    self.assertIn("Quran Foundation Tafsir", providers)
                     self.assertTrue(any("2:255" in query for query in quran_calls["search"]))
                     self.assertEqual(quran_calls["hadith"], ["2:255"])
                     self.assertEqual(set(quran_calls["tafsir"]), {("2:255", 169), ("2:255", 168)})
