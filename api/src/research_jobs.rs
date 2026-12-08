@@ -121,38 +121,55 @@ impl JobStore {
 
     pub fn claim_next(&self) -> Option<(JobRecord, Arc<AtomicBool>)> {
         let mut records = self.records.lock().ok()?;
-        let id = records.values().filter(|r| r.status == "queued")
-            .min_by_key(|r| (r.created_at_epoch_seconds, r.job_id.clone()))?.job_id.clone();
-        let record = records.get_mut(&id)?;
-        record.status = "running".into();
-        record.updated_at_epoch_seconds = now();
-        if Self::persist_at(&self.root, record).is_err() {
-            record.status = "failed".into();
-            record.error = Some(JobFailure { code: "PERSISTENCE_FAILED".into(), message: "could not persist running state".into() });
-            return None;
-        }
-        let claimed = record.clone();
+        let id = records
+            .values()
+            .filter(|record| record.status == "queued")
+            .min_by_key(|record| (record.created_at_epoch_seconds, record.job_id.clone()))?
+            .job_id
+            .clone();
+        let mut candidate = records.get(&id)?.clone();
+        candidate.status = "running".into();
+        candidate.updated_at_epoch_seconds = now();
+        Self::persist_at(&self.root, &candidate).ok()?;
+        records.insert(id.clone(), candidate.clone());
         let flag = Arc::new(AtomicBool::new(false));
         self.cancel_flags.lock().ok()?.insert(id, flag.clone());
-        Some((claimed, flag))
+        Some((candidate, flag))
     }
 
     pub fn finish(&self, id: &str, result: Result<Value, (String, String)>) {
-        let Ok(mut records) = self.records.lock() else { return };
-        let Some(record) = records.get_mut(id) else { return };
-        if record.cancel_requested {
-            record.status = "cancelled".into();
-            record.result = None;
-            record.error = None;
+        let Ok(mut records) = self.records.lock() else {
+            return;
+        };
+        let Some(current) = records.get(id) else {
+            return;
+        };
+        let mut candidate = current.clone();
+        if candidate.cancel_requested {
+            candidate.status = "cancelled".into();
+            candidate.result = None;
+            candidate.error = None;
         } else {
             match result {
-                Ok(value) => { record.status = "completed".into(); record.result = Some(value); record.error = None; }
-                Err((code, message)) => { record.status = "failed".into(); record.result = None; record.error = Some(JobFailure { code, message }); }
+                Ok(value) => {
+                    candidate.status = "completed".into();
+                    candidate.result = Some(value);
+                    candidate.error = None;
+                }
+                Err((code, message)) => {
+                    candidate.status = "failed".into();
+                    candidate.result = None;
+                    candidate.error = Some(JobFailure { code, message });
+                }
             }
         }
-        record.updated_at_epoch_seconds = now();
-        let _ = Self::persist_at(&self.root, record);
-        if let Ok(mut flags) = self.cancel_flags.lock() { flags.remove(id); }
+        candidate.updated_at_epoch_seconds = now();
+        if Self::persist_at(&self.root, &candidate).is_ok() {
+            records.insert(id.to_string(), candidate);
+        }
+        if let Ok(mut flags) = self.cancel_flags.lock() {
+            flags.remove(id);
+        }
     }
 
     pub fn get(&self, id: &str) -> Option<JobRecord> {
@@ -161,19 +178,108 @@ impl JobStore {
 
     pub fn cancel(&self, id: &str) -> Result<JobRecord, &'static str> {
         let mut records = self.records.lock().map_err(|_| "INTERNAL")?;
-        let record = records.get_mut(id).ok_or("NOT_FOUND")?;
-        match record.status.as_str() {
-            "queued" => { record.status = "cancelled".into(); record.updated_at_epoch_seconds = now(); }
+        let current = records.get(id).ok_or("NOT_FOUND")?;
+        let mut candidate = current.clone();
+        match candidate.status.as_str() {
+            "queued" => {
+                candidate.status = "cancelled".into();
+                candidate.updated_at_epoch_seconds = now();
+            }
             "running" => {
-                record.cancel_requested = true;
-                record.updated_at_epoch_seconds = now();
-                if let Some(flag) = self.cancel_flags.lock().map_err(|_| "INTERNAL")?.get(id) {
-                    flag.store(true, Ordering::Release);
-                }
+                candidate.cancel_requested = true;
+                candidate.updated_at_epoch_seconds = now();
             }
             _ => return Err("TERMINAL"),
         }
-        Self::persist_at(&self.root, record).map_err(|_| "PERSISTENCE")?;
-        Ok(record.clone())
+        Self::persist_at(&self.root, &candidate).map_err(|_| "PERSISTENCE")?;
+        if candidate.status == "running" {
+            if let Some(flag) = self.cancel_flags.lock().map_err(|_| "INTERNAL")?.get(id) {
+                flag.store(true, Ordering::Release);
+            }
+        }
+        records.insert(id.to_string(), candidate.clone());
+        Ok(candidate)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn temporary_store() -> (PathBuf, JobStore) {
+        let path = std::env::temp_dir().join(format!(
+            "forsell-job-store-{}-{}",
+            std::process::id(),
+            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        let store = JobStore::open(path.clone()).unwrap();
+        (path, store)
+    }
+
+    fn record(id: &str) -> JobRecord {
+        JobRecord {
+            schema: "FORESELL-RESEARCH-JOB-1".into(),
+            job_id: id.into(),
+            status: "queued".into(),
+            created_at_epoch_seconds: now(),
+            updated_at_epoch_seconds: now(),
+            request: json!({"question":"bounded test"}),
+            acquire_literature: false,
+            cancel_requested: false,
+            result: None,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn completed_job_survives_store_reopen() {
+        let (path, store) = temporary_store();
+        let id = "job-0123456789abcdef0123456789abcdef";
+        store.enqueue(record(id)).unwrap();
+        let (claimed, _) = store.claim_next().unwrap();
+        assert_eq!(claimed.status, "running");
+        store.finish(id, Ok(json!({"answer":42})));
+        drop(store);
+
+        let reopened = JobStore::open(path.clone()).unwrap();
+        let restored = reopened.get(id).unwrap();
+        assert_eq!(restored.status, "completed");
+        assert_eq!(restored.result, Some(json!({"answer":42})));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn running_job_is_failed_closed_after_service_restart() {
+        let (path, store) = temporary_store();
+        let id = "job-1123456789abcdef0123456789abcdef";
+        store.enqueue(record(id)).unwrap();
+        store.claim_next().unwrap();
+        drop(store);
+
+        let reopened = JobStore::open(path.clone()).unwrap();
+        let restored = reopened.get(id).unwrap();
+        assert_eq!(restored.status, "failed");
+        assert_eq!(restored.error.unwrap().code, "INTERRUPTED_BY_RESTART");
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn queued_and_running_jobs_support_cancellation() {
+        let (path, store) = temporary_store();
+        let queued_id = "job-2123456789abcdef0123456789abcdef";
+        store.enqueue(record(queued_id)).unwrap();
+        assert_eq!(store.cancel(queued_id).unwrap().status, "cancelled");
+
+        let running_id = "job-3123456789abcdef0123456789abcdef";
+        store.enqueue(record(running_id)).unwrap();
+        store.claim_next().unwrap();
+        let cancelled = store.cancel(running_id).unwrap();
+        assert!(cancelled.cancel_requested);
+        assert!(store.cancel_flags.lock().unwrap()[running_id].load(Ordering::Acquire));
+        fs::remove_dir_all(path).unwrap();
     }
 }
