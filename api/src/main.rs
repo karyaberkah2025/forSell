@@ -561,6 +561,41 @@ async fn cancel_research_job(
     ))
 }
 
+struct ResearchWorkerCompletion {
+    store: Arc<JobStore>,
+    job_id: String,
+    completed: bool,
+}
+
+impl ResearchWorkerCompletion {
+    fn new(store: Arc<JobStore>, job_id: String) -> Self {
+        Self {
+            store,
+            job_id,
+            completed: false,
+        }
+    }
+
+    fn complete(&mut self, result: Result<Value, (String, String)>) {
+        self.store.finish(&self.job_id, result);
+        self.completed = true;
+    }
+}
+
+impl Drop for ResearchWorkerCompletion {
+    fn drop(&mut self) {
+        if !self.completed {
+            self.store.finish(
+                &self.job_id,
+                Err((
+                    "WORKER_ABORTED".into(),
+                    "research worker task exited before recording a result".into(),
+                )),
+            );
+        }
+    }
+}
+
 async fn research_worker(store: Arc<JobStore>) {
     let mut tasks = JoinSet::new();
     loop {
@@ -571,6 +606,8 @@ async fn research_worker(store: Arc<JobStore>) {
             let worker_store = store.clone();
             tasks.spawn(async move {
                 let job_id = record.job_id.clone();
+                let mut completion =
+                    ResearchWorkerCompletion::new(worker_store.clone(), job_id.clone());
                 let input = serde_json::to_vec(&record.request);
                 let runtime_root = env::var("FORSELL_RUNTIME_ROOT")
                     .unwrap_or_else(|_| "/opt/forsell/current".to_string());
@@ -592,7 +629,7 @@ async fn research_worker(store: Arc<JobStore>) {
                 };
                 let persisted_result =
                     result.map_err(|error| (error.code.to_string(), error.message.to_string()));
-                worker_store.finish(&job_id, persisted_result);
+                completion.complete(persisted_result);
             });
         }
         if tasks.is_empty() {
@@ -690,6 +727,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn research_worker_guard_fails_job_when_task_exits_unexpectedly() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let path = std::env::temp_dir().join(format!(
+            "forsell-worker-guard-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&path);
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        let store = Arc::new(JobStore::open(path.clone()).unwrap());
+        let job_id = "job-9123456789abcdef0123456789abcdef";
+        store
+            .enqueue(JobRecord {
+                schema: "FORESELL-RESEARCH-JOB-1".into(),
+                job_id: job_id.into(),
+                idempotency_key: None,
+                status: "queued".into(),
+                created_at_epoch_seconds: job_now(),
+                updated_at_epoch_seconds: job_now(),
+                request: json!({"question":"worker guard"}),
+                acquire_literature: false,
+                cancel_requested: false,
+                result: None,
+                error: None,
+            })
+            .unwrap();
+        store.claim_next().unwrap();
+
+        drop(ResearchWorkerCompletion::new(store.clone(), job_id.into()));
+
+        let failed = store.get(job_id).unwrap();
+        assert_eq!(failed.status, "failed");
+        assert_eq!(failed.error.unwrap().code, "WORKER_ABORTED");
+        fs::remove_dir_all(path).unwrap();
+    }
 
     #[test]
     fn bounded_output_reader_never_reads_more_than_limit_plus_one() {
