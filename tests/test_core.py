@@ -60,6 +60,20 @@ class ResearchCoreTests(unittest.TestCase):
         self.store.close()
         self.temp.cleanup()
 
+    def test_obsidian_vault_attaches_to_the_core_owned_graph_memory(self):
+        vault_root = Path(self.temp.name) / "research-vault"
+        vault_root.mkdir()
+        vault = self.core.attach_obsidian_vault(vault_root)
+
+        self.assertIs(vault.memory, self.core.graph_memory)
+        self.assertIs(self.core.attach_obsidian_vault(vault_root), vault)
+        self.assertEqual(vault.root, vault_root.resolve())
+
+        other_root = Path(self.temp.name) / "other-vault"
+        other_root.mkdir()
+        with self.assertRaisesRegex(ValueError, "different Obsidian vault"):
+            self.core.attach_obsidian_vault(other_root)
+
     def test_core_rejects_unbounded_pbe_iterables_before_materialization(self):
         from engine.pbe import Example
 
