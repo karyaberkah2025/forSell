@@ -38,6 +38,8 @@ pub fn valid_id(value: &str) -> bool {
 pub struct JobRecord {
     pub schema: String,
     pub job_id: String,
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
     pub status: String,
     pub created_at_epoch_seconds: u64,
     pub updated_at_epoch_seconds: u64,
@@ -176,7 +178,7 @@ impl JobStore {
         Ok(())
     }
 
-    pub fn enqueue(&self, record: JobRecord) -> Result<(), &'static str> {
+    pub fn enqueue(&self, record: JobRecord) -> Result<Option<JobRecord>, &'static str> {
         let mut records = self.records.lock().map_err(|_| "INTERNAL")?;
         let current_time = now();
         let expired: Vec<String> = records
@@ -191,6 +193,21 @@ impl JobStore {
         for id in expired {
             if fs::remove_file(self.root.join(format!("{id}.json"))).is_ok() {
                 records.remove(&id);
+            }
+        }
+        if let Some(key) = record.idempotency_key.as_deref() {
+            if let Some(existing_id) = records
+                .values()
+                .find(|existing| existing.idempotency_key.as_deref() == Some(key))
+                .map(|existing| existing.job_id.clone())
+            {
+                let existing = self.read_at(&existing_id).ok_or("PERSISTENCE")?;
+                if existing.request == record.request
+                    && existing.acquire_literature == record.acquire_literature
+                {
+                    return Ok(Some(existing));
+                }
+                return Err("IDEMPOTENCY_CONFLICT");
             }
         }
         if records.len() >= MAX_STORED {
@@ -213,7 +230,7 @@ impl JobStore {
         records.insert(record.job_id.clone(), metadata);
         drop(records);
         self.notify.notify_one();
-        Ok(())
+        Ok(None)
     }
 
     pub fn claim_next(&self) -> Option<(JobRecord, Arc<AtomicBool>)> {
@@ -356,6 +373,7 @@ mod tests {
         JobRecord {
             schema: "FORESELL-RESEARCH-JOB-1".into(),
             job_id: id.into(),
+            idempotency_key: None,
             status: "queued".into(),
             created_at_epoch_seconds: now(),
             updated_at_epoch_seconds: now(),
@@ -384,6 +402,45 @@ mod tests {
         let restored = reopened.get(id).unwrap();
         assert_eq!(restored.status, "completed");
         assert_eq!(restored.result, Some(json!({"answer":42})));
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn idempotency_key_returns_the_original_job_after_restart() {
+        let (path, store) = temporary_store();
+        let id = "job-5123456789abcdef0123456789abcdef";
+        let mut original = record(id);
+        original.idempotency_key = Some("request-123".into());
+        assert!(store.enqueue(original.clone()).unwrap().is_none());
+        drop(store);
+
+        let reopened = JobStore::open(path.clone()).unwrap();
+        let mut retry = record("job-6123456789abcdef0123456789abcdef");
+        retry.idempotency_key = Some("request-123".into());
+        let existing = reopened.enqueue(retry).unwrap().unwrap();
+        assert_eq!(existing.job_id, id);
+        assert_eq!(existing.request, original.request);
+        assert_eq!(
+            fs::read_dir(&path).unwrap().filter_map(Result::ok).count(),
+            1
+        );
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn idempotency_key_rejects_a_different_request_payload() {
+        let (path, store) = temporary_store();
+        let mut original = record("job-7123456789abcdef0123456789abcdef");
+        original.idempotency_key = Some("request-456".into());
+        store.enqueue(original).unwrap();
+
+        let mut conflicting = record("job-8123456789abcdef0123456789abcdef");
+        conflicting.idempotency_key = Some("request-456".into());
+        conflicting.request = json!({"question":"different payload"});
+        assert_eq!(
+            store.enqueue(conflicting).unwrap_err(),
+            "IDEMPOTENCY_CONFLICT"
+        );
         fs::remove_dir_all(path).unwrap();
     }
 
