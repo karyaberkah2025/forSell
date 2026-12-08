@@ -13,7 +13,7 @@ import signal
 import subprocess
 import time
 
-MAX_CAPTURE_BYTES = 1024 * 1024
+MAX_CAPTURE_BYTES = 8 * 1024 * 1024
 _READ_CHUNK_BYTES = 64 * 1024
 
 
