@@ -701,6 +701,7 @@ class ObsidianVault:
         """Publish a human-readable, scope-bounded formal proof record."""
         required = {
             "schema", "name", "artifact_id", "program", "specification",
+            "program_expression", "specification_expression",
             "related_synthesis_artifact_id", "proved", "status", "backend",
             "source_digest", "verification_scope",
         }
@@ -731,6 +732,9 @@ class ObsidianVault:
                 type(source_digest) is not str or
                 re.fullmatch(r"[0-9a-f]{64}", source_digest) is None):
             raise VaultError("formal source digest must be a SHA-256 digest")
+        if any(type(execution[key]) is not str or not execution[key] or len(execution[key]) > 4096
+               for key in ("program_expression", "specification_expression")):
+            raise VaultError("human-readable formal expressions are invalid")
         scope = execution["verification_scope"]
         if type(scope) is not str or not scope or len(scope) > 4000:
             raise VaultError("formal proof verification scope is invalid")
@@ -779,6 +783,11 @@ class ObsidianVault:
             f"# {title}\n\n"
             f"**Formal status:** {'PROVED' if execution['proved'] else 'NOT PROVED'}\n\n"
             f"{proof_wording}\n\n"
+            "## Exact mathematical statement\n\n"
+            f"- Candidate program: {execution['program_expression']}\n"
+            f"- Reference specification: {execution['specification_expression']}\n"
+            "- Formal claim: both expressions evaluate identically for every rational assignment "
+            "to the bound variables, within the supported polynomial grammar.\n\n"
             "## What was proved\n\n"
             f"{scope}\n\n"
             "## What this does not prove\n\n"
