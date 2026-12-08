@@ -104,6 +104,25 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
                          if result["formal_proof_status"] == "proved"
                          else "independent_exact_polynomial_normalization")
         self.assertGreaterEqual(result["counterexamples_added"], 1)
+        self.assertEqual(
+            result["research_delta"]["RETRACTED"][0]["status"],
+            "RETRACTED_BY_EXACT_COUNTEREXAMPLE",
+        )
+        self.assertEqual(
+            result["research_delta"]["CHANGED"][0]["from"],
+            "x",
+        )
+        self.assertEqual(
+            result["research_delta"]["CHANGED"][0]["to"],
+            "mul(x, x)",
+        )
+        self.assertTrue(any(
+            item["kind"] == "formal_theorem"
+            for item in result["research_delta"]["NEW"]
+        ))
+        self.assertFalse(
+            result["research_delta"]["UNCHANGED"][1]["used_to_generate_candidates"]
+        )
         if os.environ.get("FORESELL_REQUIRE_LEAN") == "1":
             self.assertEqual(result["proof_method"], "lean4_mathlib_kernel")
             self.assertEqual(result["formal_proof_status"], "proved")
@@ -198,6 +217,11 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
         self.assertEqual(witness["verification"], "exact_rational_evaluation")
         self.assertIsNone(result["theorem_statement"])
         self.assertIsNotNone(result["conjecture_statement"])
+        self.assertFalse(any(
+            item.get("kind") == "formal_theorem"
+            for item in result["research_delta"]["NEW"]
+        ))
+        self.assertTrue(result["research_delta"]["RETRACTED"])
         graph_node = self.core.graph_memory.get_node(result["graph_node_id"])
         self.assertEqual(graph_node.content["status"], "COUNTEREXAMPLE_FOUND_BUDGET_EXHAUSTED")
 
