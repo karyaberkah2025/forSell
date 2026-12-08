@@ -307,7 +307,25 @@
         }
       }
     },
-    "live_external_provider_acceptance": "NOT_CLAIMED: CI exercises the production OpenAI-compatible DeepSeek adapter against a deterministic local HTTP fixture; no live external provider credentials or production network were available in this CI run."
+    "live_external_provider_acceptance": "NOT_CLAIMED: CI exercises the production OpenAI-compatible DeepSeek adapter against a deterministic local HTTP fixture; no live external provider credentials or production network were available in this CI run.",
+    "polynomial_math_execution": {
+      "production_requirement": "aSelf_TCB_Lane_P_required",
+      "worker": "engine/polynomial_tcb_worker.py",
+      "accepted_execution_evidence": [
+        "isolation_status=VERIFIED",
+        "non-empty TCB attestation artifact id",
+        "verified process termination",
+        "confirmed cgroup cleanup",
+        "host certificate equals TCB worker certificate"
+      ],
+      "fail_closed_statuses": [
+        "TCB_UNAVAILABLE",
+        "TCB_VERIFIER_DISAGREEMENT"
+      ],
+      "host_lean_and_normalizer_fallback": "prohibited for production theorem acceptance when FORESELL_REQUIRE_TCB_MATH=1",
+      "known_runtime_blocker": "ci/tcb_runtime_deployment_probe.py records clone3_worker_launch=NOT_VALIDATED because the native launcher cannot transition from the distinct backend UID/GID to worker UID/GID without a privileged mechanism",
+      "ci_scope": "BedRock API acceptance explicitly sets FORESELL_REQUIRE_TCB_MATH=0; it does not validate aSelf TCB theorem execution"
+    }
   },
   "hardening": {
     "artifact_store": [
