@@ -1490,6 +1490,7 @@ def main():
                 "worker_execution": report.get("worker_execution"),
             }
             evidence["restart_recovery_contract"] = "REVOKE_AND_REAP_QUARANTINED"
+            evidence["clone3_worker_launch"] = report.get("worker_execution")
             evidence["status"] = "PASS"
             return
         evidence["rt66_daemon_restart_adoption"] = {
