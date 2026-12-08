@@ -389,7 +389,14 @@ class ObsidianVaultTests(unittest.TestCase):
             "backend": "lean4_mathlib",
             "source_digest": "e" * 64,
             "verification_scope": "Lean kernel proof of polynomial equivalence over Q.",
-            "proof": {"version": "Lean (version 4.15.0)", "diagnostic": "Build succeeded."},
+            "proof": {
+                "version": "Lean (version 4.15.0)",
+                "diagnostic": "Build succeeded.",
+                "execution_receipt": {
+                    "receipt_sha256": "a" * 64,
+                    "kernel_enforced_sandbox": False,
+                },
+            },
         }
         path = self.vault.publish_formal_proof_execution(execution)
         note = (self.root / path).read_text(encoding="utf-8")
@@ -401,6 +408,8 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertIn("What this does not prove", note)
         self.assertIn("does not establish that the specification correctly models", note)
         self.assertIn("Lean (version 4.15.0)", note)
+        self.assertIn("Execution receipt SHA-256: " + "a" * 64, note)
+        self.assertIn("Kernel-enforced sandbox: False", note)
         self.assertEqual(self.vault.backlinks(path), ())
         self.assertEqual(self.memory.verify_event_chain(), ())
 
