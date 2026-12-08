@@ -227,7 +227,9 @@ def reference_evaluate(expression: Expr, record: dict[str, Any]) -> Any:
 def verify_program(program: Expr, examples: Iterable[Example]) -> tuple[int, ...]:
     """Return indices of examples not satisfied by the reference interpreter."""
     from itertools import islice
-    from engine.pbe import MAX_EXAMPLES_PER_SPLIT
+    from engine.pbe import (
+        MAX_EXAMPLES_PER_SPLIT, MAX_EXAMPLE_BYTES, MAX_TOTAL_EXAMPLE_BYTES,
+    )
 
     # Bound consumption before evaluation. A caller may supply a generator;
     # never tuple() an untrusted or infinite iterable.
@@ -237,6 +239,19 @@ def verify_program(program: Expr, examples: Iterable[Example]) -> tuple[int, ...
         raise ValueError(
             f"verification set must contain at most {MAX_EXAMPLES_PER_SPLIT} examples"
         )
+    aggregate_bytes = 0
+    for index, example in enumerate(bounded):
+        if type(example) is not Example or type(example.input) is not dict:
+            continue
+        try:
+            encoded = _canonical({"input": example.input, "output": example.output}).encode("utf-8")
+        except (TypeError, ValueError, RecursionError) as exc:
+            raise ValueError(f"verification example {index} is not finite JSON data") from exc
+        if len(encoded) > MAX_EXAMPLE_BYTES:
+            raise ValueError(f"verification example {index} exceeds the 256 KiB size budget")
+        aggregate_bytes += len(encoded)
+        if aggregate_bytes > MAX_TOTAL_EXAMPLE_BYTES:
+            raise ValueError("verification examples exceed the 8 MiB aggregate size budget")
     failures = []
     for index, example in enumerate(bounded):
         try:
