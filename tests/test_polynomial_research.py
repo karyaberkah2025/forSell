@@ -81,6 +81,22 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported fields"):
             parse_polynomial_conjecture_request(unsupported_field)
 
+        oversized_integer = self.square_request_payload()
+        oversized_integer["training_examples"][0]["input"]["x"] = 2 ** 13001
+        with self.assertRaisesRegex(ValueError, "exact integer"):
+            parse_polynomial_conjecture_request(oversized_integer)
+
+        oversized_constant = self.square_request_payload()
+        oversized_constant["specification"] = {
+            "op": "add",
+            "args": [
+                {"op": "const", "value": 2 ** 13001},
+                {"op": "field", "value": ["x"]},
+            ],
+        }
+        with self.assertRaisesRegex(ValueError, "bounded exact integers"):
+            parse_polynomial_conjecture_request(oversized_constant)
+
     def test_counterexample_guided_synthesis_reaches_a_kernel_checked_theorem(self):
         # One positive and one zero observation cannot distinguish x from x^2.
         # The deterministic exact search finds x=-2, rejects x, adds (-2, 4),
