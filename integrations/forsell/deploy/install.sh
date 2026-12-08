@@ -130,6 +130,11 @@ install -o root -g root -m 0755 "$BUILD" /usr/local/bin/forsell-api
 install -d -o bedrock-mon -g bedrock-api -m 0700 /var/lib/bedrock/state
 install -d -o root -g root -m 0755 /etc/bedrock /etc/forsell
 install -d -o bedrock-api -g bedrock-api -m 0700 /var/lib/forsell/research
+install -d -o bedrock-api -g bedrock-api -m 0700 /var/lib/forsell/jobs
+[ ! -L /var/lib/forsell/jobs ] || fail "research job store must not be a symlink"
+[ -d /var/lib/forsell/jobs ] || fail "research job store must be a directory"
+[ "$(stat -c '%u' /var/lib/forsell/jobs)" = "$(id -u bedrock-api)" ] || fail "research job store owner must be bedrock-api"
+[ "$(stat -c '%a' /var/lib/forsell/jobs)" = "700" ] || fail "research job store permissions must be 0700"
 [ ! -L /var/lib/forsell/research ] || fail "research workspace must not be a symlink"
 [ -d /var/lib/forsell/research ] || fail "research workspace must be a directory"
 [ "$(stat -c '%u' /var/lib/forsell/research)" = "$(id -u bedrock-api)" ] || fail "research workspace owner must be bedrock-api"
