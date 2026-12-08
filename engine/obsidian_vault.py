@@ -697,6 +697,110 @@ class ObsidianVault:
         self.sync()
         return relative
 
+    def publish_formal_proof_execution(self, execution: dict[str, Any]) -> str:
+        """Publish a human-readable, scope-bounded formal proof record."""
+        required = {
+            "schema", "name", "artifact_id", "program", "specification",
+            "related_synthesis_artifact_id", "proved", "status", "backend",
+            "source_digest", "verification_scope",
+        }
+        if type(execution) is not dict or not required <= set(execution):
+            raise VaultError("formal proof execution is missing required fields")
+        if execution["schema"] != "FORESELL-PBE-FORMAL-PROOF-EXECUTION-1":
+            raise VaultError("unsupported formal proof execution schema")
+        artifact_id = execution["artifact_id"]
+        if type(artifact_id) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact_id) is None:
+            raise VaultError("formal proof artifact ID must be a SHA-256 digest")
+        name = execution["name"]
+        if type(name) is not str or not name.strip() or len(name) > 512:
+            raise VaultError("formal proof name must be non-empty and at most 512 characters")
+        if type(execution["proved"]) is not bool:
+            raise VaultError("formal proof status must be an explicit boolean")
+        status = execution["status"]
+        if type(status) is not str or not status or len(status) > 64:
+            raise VaultError("formal proof backend status is invalid")
+        if execution["proved"] is not (status == "proved"):
+            raise VaultError("formal proof boolean and backend status disagree")
+        related_id = execution["related_synthesis_artifact_id"]
+        if related_id is not None and (
+                type(related_id) is not str or
+                re.fullmatch(r"[0-9a-f]{64}", related_id) is None):
+            raise VaultError("related synthesis ID must be a SHA-256 digest")
+        source_digest = execution["source_digest"]
+        if source_digest is not None and (
+                type(source_digest) is not str or
+                re.fullmatch(r"[0-9a-f]{64}", source_digest) is None):
+            raise VaultError("formal source digest must be a SHA-256 digest")
+        scope = execution["verification_scope"]
+        if type(scope) is not str or not scope or len(scope) > 4000:
+            raise VaultError("formal proof verification scope is invalid")
+
+        relative = "proofs/" + artifact_id[:20] + ".md"
+        proof_wording = (
+            "Lean 4 accepted the generated theorem and its kernel checked the proof term."
+            if execution["proved"] else
+            "No formal theorem was established by this run. A failed, unavailable, "
+            "or timed-out backend result is not evidence that the statement is false."
+        )
+        what_is_not_proved = (
+            "This proof does not establish that the specification correctly models the "
+            "real-world task, that source data are true, that an empirical effect exists, "
+            "or that a Python floating-point implementation is equivalent."
+        )
+        related = (
+            "\n## Related synthesized program\n\n"
+            f"[[synthesis/{related_id[:20]}]]\n"
+            if related_id is not None else ""
+        )
+        program_json = json.dumps(execution["program"], ensure_ascii=False, sort_keys=True, indent=2)
+        specification_json = json.dumps(
+            execution["specification"], ensure_ascii=False, sort_keys=True, indent=2,
+        )
+        proof_details = execution.get("proof")
+        if type(proof_details) is not dict:
+            proof_details = {}
+        version = proof_details.get("version")
+        diagnostic = proof_details.get("diagnostic", proof_details.get("reason"))
+        if type(diagnostic) is not str:
+            diagnostic = "No backend diagnostic was recorded."
+        diagnostic = diagnostic[:4000]
+        title = "Formal proof — " + name.replace("\n", " ").replace("\r", " ")
+        content = (
+            "---\n"
+            f"title: {self._yaml_string(title)}\n"
+            f"artifact_id: {self._yaml_string(artifact_id)}\n"
+            f"status: {status}\n"
+            f"proved: {'true' if execution['proved'] else 'false'}\n"
+            f"backend: {self._yaml_string(str(execution['backend'])[:128])}\n"
+            f"source_digest: {self._yaml_string(source_digest or '')}\n"
+            "tags:\n  - formal-proof\n"
+            f"  - {'proved' if execution['proved'] else 'not-proved'}\n"
+            "---\n\n"
+            f"# {title}\n\n"
+            f"**Formal status:** {'PROVED' if execution['proved'] else 'NOT PROVED'}\n\n"
+            f"{proof_wording}\n\n"
+            "## What was proved\n\n"
+            f"{scope}\n\n"
+            "## What this does not prove\n\n"
+            f"{what_is_not_proved}\n\n"
+            "## Program candidate (typed expression)\n\n"
+            f"JSON: {program_json}\n\n"
+            "## Mathematical specification (typed expression)\n\n"
+            f"JSON: {specification_json}\n\n"
+            "## Verification provenance\n\n"
+            f"- Backend: {execution['backend']}\n"
+            f"- Backend status: {status}\n"
+            f"- Lean version: {version if isinstance(version, str) else 'not recorded'}\n"
+            f"- Generated source SHA-256: {source_digest or 'not available'}\n"
+            f"- Immutable proof artifact: {artifact_id}\n\n"
+            "## Backend diagnostic\n\n"
+            f"{diagnostic}\n"
+            f"{related}"
+        )
+        self._write_note(relative, content)
+        self.sync()
+        return relative
+
     def export_canvas(self, destination: str | Path,
                       note_paths: Iterable[str] | None = None) -> Path:
         self.scan()
