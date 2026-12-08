@@ -409,6 +409,8 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         report_text = report.read_text(encoding="utf-8")
         self.assertIn(result.artifact_id, report_text)
         self.assertIn("Provider assessments are recorded interpretations", report_text)
+        self.assertIn("Reasoning provider provenance", report_text)
+        self.assertIn("deterministic-test-provider", report_text)
         self.assertIn("not_performed", report_text)
         note_id = vault._note_id(relative)
         edges = self.core.graph_memory.neighbors(note_id, "DOCUMENTS_RESEARCH_RUN")
