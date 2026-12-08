@@ -377,7 +377,7 @@ def random_effects_meta_analysis(payload: Any) -> dict[str, Any]:
         standard_error_value = float(standard_error)
         variance = standard_error_value * standard_error_value
         if (not math.isfinite(effect_value) or not math.isfinite(variance)
-                or variance <= 0.0 or standard_error_value < 1e-150):
+                or variance <= 0.0 or standard_error_value < 1e-75):
             raise ScientificMethodError(
                 "effect and standard error must remain representable in the bounded binary64 model"
             )
@@ -386,6 +386,8 @@ def random_effects_meta_analysis(payload: Any) -> dict[str, Any]:
 
     fixed_weights = [1.0 / variance for variance in variances]
     fixed_weight_sum = math.fsum(fixed_weights)
+    if not math.isfinite(fixed_weight_sum) or fixed_weight_sum <= 0.0:
+        raise ScientificMethodError("fixed-effect weight accumulation exceeds the binary64 budget")
     fixed_mean = math.fsum(
         weight * effect for weight, effect in zip(fixed_weights, effects)
     ) / fixed_weight_sum
@@ -393,6 +395,8 @@ def random_effects_meta_analysis(payload: Any) -> dict[str, Any]:
         weight * (effect - fixed_mean) ** 2
         for weight, effect in zip(fixed_weights, effects)
     )
+    if not math.isfinite(fixed_mean) or not math.isfinite(q_statistic):
+        raise ScientificMethodError("fixed-effect estimate or heterogeneity statistic is non-finite")
     degrees_freedom = len(studies) - 1
     c_value = fixed_weight_sum - math.fsum(
         weight * weight for weight in fixed_weights
@@ -403,6 +407,8 @@ def random_effects_meta_analysis(payload: Any) -> dict[str, Any]:
     )
     random_weights = [1.0 / (variance + tau_squared) for variance in variances]
     random_weight_sum = math.fsum(random_weights)
+    if not math.isfinite(tau_squared) or not math.isfinite(random_weight_sum) or random_weight_sum <= 0.0:
+        raise ScientificMethodError("random-effects variance or weight accumulation is non-finite")
     random_mean = math.fsum(
         weight * effect for weight, effect in zip(random_weights, effects)
     ) / random_weight_sum
@@ -411,6 +417,10 @@ def random_effects_meta_analysis(payload: Any) -> dict[str, Any]:
     z_critical = 1.959963984540054
     fixed_z = fixed_mean / fixed_se
     random_z = random_mean / random_se
+    if not all(math.isfinite(value) for value in (
+        fixed_se, random_mean, random_se, fixed_z, random_z,
+    )):
+        raise ScientificMethodError("pooled estimate or uncertainty exceeds the binary64 budget")
     i_squared = (
         max(0.0, (q_statistic - degrees_freedom) / q_statistic) * 100.0
         if q_statistic > 0.0 else 0.0
