@@ -15,6 +15,7 @@ Environment=FORSELL_RESEARCH_JOBS_DIR=/var/lib/forsell/jobs
 Environment=FORSELL_API_BIND=127.0.0.1:8080
 Environment=FORSELL_API_TOKEN_FILE=/etc/forsell/api.token
 Environment=FORSELL_CONTROL_SOCKET=/run/bedrock-control/control.sock
+Environment=FORESELL_REQUIRE_TCB_MATH=1
 EnvironmentFile=-/etc/forsell/research.env
 ExecStart=/usr/local/bin/forsell-api
 Restart=on-failure
