@@ -121,6 +121,32 @@ class ResearchCoreTests(unittest.TestCase):
         self.assertTrue(graph_node.content["verified"])
         self.assertEqual(graph_node.content["artifact_id"], execution.artifact_id)
 
+    def test_research_core_persists_lean_pbe_proof_attempt(self):
+        from engine.pbe import Expr
+
+        program = Expr("add", (
+            Expr("field", value=("x",)),
+            Expr("field", value=("x",)),
+        ))
+        specification = Expr("mul", (
+            Expr("const", value=2),
+            Expr("field", value=("x",)),
+        ))
+        execution = self.core.prove_program_equivalence(
+            "doubling identity",
+            program,
+            specification,
+        )
+
+        self.assertIn(execution["status"], {"proved", "backend_unavailable", "backend_error"})
+        artifact = self.store.get("pbe.formal_proof", execution["artifact_id"])
+        self.assertEqual(artifact["schema"], "FORESELL-PBE-FORMAL-PROOF-ARTIFACT-1")
+        self.assertEqual(artifact["proof"]["schema"], "FORESELL-PBE-FORMAL-EQUIVALENCE-1")
+        node = self.core.graph_memory.get_node(execution["graph_node_id"])
+        self.assertEqual(node.node_type, "formal_program_proof")
+        self.assertEqual(node.content["artifact_id"], execution["artifact_id"])
+        self.assertEqual(node.content["proved"], execution["proved"])
+
     def test_graph_memory_is_durable_by_default_across_core_restarts(self):
         database = self.store.storage_dir / "graph-memory.sqlite3"
         self.assertTrue(database.is_file())
