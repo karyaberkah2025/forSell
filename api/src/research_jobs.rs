@@ -242,7 +242,7 @@ impl JobStore {
         let Some(mut candidate) = self.read_at(id) else {
             return;
         };
-        candidate.cancel_requested = current.cancel_requested;
+        candidate.cancel_requested |= current.cancel_requested;
         if candidate.cancel_requested {
             candidate.status = "cancelled".into();
             candidate.result = None;
