@@ -313,8 +313,16 @@ jobs:
           assert delta["RETRACTED"], delta
           assert report["graph_event_chain_valid"] is True, report
           assert report["graph_projection_valid"] is True, report
+          note = report["published_note_path"]
+          assert note == "hypotheses/" + report["run_id"][:20] + ".md", report
           print("ASYNC_RESEARCH_API_HYPOTHESIS_TO_CEGIS_THEOREM=PASS")
+          print("ASYNC_RESEARCH_API_OBSIDIAN_NOTE=" + note)
           PY
+          published_note=$(python3 -c 'import json; report=json.load(open("/tmp/forsell-research-result.json"))["result"]; print(report["published_note_path"])')
+          case "$published_note" in hypotheses/*.md) ;; *) echo "invalid Obsidian note path: $published_note"; exit 1;; esac
+          sudo test -s "/var/lib/forsell/research/obsidian-vault/$published_note"
+          sudo grep -q 'evidence_level: "computational"' "/var/lib/forsell/research/obsidian-vault/$published_note"
+          echo "ASYNC_RESEARCH_API_OBSIDIAN_GRAPH_PUBLICATION=PASS"
           sudo test -f "/var/lib/forsell/jobs/$job_id.json"
           sudo test "$(sudo stat -c '%a' "/var/lib/forsell/jobs/$job_id.json")" = "600"
           sudo test "$(sudo stat -c '%u' "/var/lib/forsell/jobs/$job_id.json")" = "$(id -u bedrock-api)"
