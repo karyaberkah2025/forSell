@@ -9,22 +9,31 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     env, fs,
+    fs::OpenOptions,
     io::{BufRead, BufReader, Read, Write},
-    process::Stdio,
     net::SocketAddr,
-    os::unix::{fs::MetadataExt, net::UnixStream},
+    os::unix::{
+        fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+        net::UnixStream,
+    },
     path::PathBuf,
-    sync::Arc,
-    time::Duration,
+    process::{Command, Stdio},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc,
+    },
+    thread,
+    time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
-use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
+use tokio::task::spawn_blocking;
 
 const MAX_CONTROL_REPLY: usize = 8192;
 const MAX_TOKEN_BYTES: usize = 4096;
 const MAX_RESEARCH_REQUEST: usize = 64 * 1024;
 const MAX_RESEARCH_REPLY: usize = 8 * 1024 * 1024;
 const RESEARCH_TIMEOUT: Duration = Duration::from_secs(900);
+static RESEARCH_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 struct AppState {
@@ -234,6 +243,126 @@ async fn create_run(
     Ok((StatusCode::CREATED, Json(result)))
 }
 
+struct ResearchTempDir(PathBuf);
+
+impl Drop for ResearchTempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run_research(
+    input: Vec<u8>,
+    runtime_root: String,
+    workspace: String,
+) -> Result<Value, ApiError> {
+    let sequence = RESEARCH_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let temp_dir = env::temp_dir().join(format!(
+        "forsell-research-{}-{sequence}",
+        std::process::id()
+    ));
+    fs::create_dir(&temp_dir).map_err(|_| ApiError::unavailable())?;
+    fs::set_permissions(&temp_dir, fs::Permissions::from_mode(0o700))
+        .map_err(|_| ApiError::unavailable())?;
+    let _cleanup = ResearchTempDir(temp_dir.clone());
+
+    let stdout_path = temp_dir.join("stdout.json");
+    let stderr_path = temp_dir.join("stderr.log");
+    let stdout = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(stdout_path.clone())
+        .map_err(|_| ApiError::unavailable())?;
+    let stderr = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(stderr_path)
+        .map_err(|_| ApiError::unavailable())?;
+
+    let mut child = Command::new("/usr/bin/python3")
+        .arg("-m")
+        .arg("engine.hypothesis_cli")
+        .arg("-")
+        .arg("--artifact-dir")
+        .arg(workspace)
+        .current_dir(&runtime_root)
+        .env("PYTHONPATH", &runtime_root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::from(stdout))
+        .stderr(Stdio::from(stderr))
+        .spawn()
+        .map_err(|_| ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "RESEARCH_UNAVAILABLE",
+            "research runtime could not be started",
+        ))?;
+
+    let write_result = child
+        .stdin
+        .as_mut()
+        .ok_or_else(ApiError::unavailable)?
+        .write_all(&input);
+    if write_result.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(ApiError::unavailable());
+    }
+    drop(child.stdin.take());
+
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if started.elapsed() >= RESEARCH_TIMEOUT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(ApiError::new(
+                        StatusCode::GATEWAY_TIMEOUT,
+                        "RESEARCH_TIMEOUT",
+                        "research execution exceeded its time limit",
+                    ));
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(ApiError::unavailable());
+            }
+        }
+    };
+
+    if !status.success() {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "RESEARCH_FAILED",
+            "research provider or execution failed; check protected service logs",
+        ));
+    }
+
+    let mut output = Vec::new();
+    fs::File::open(stdout_path)
+        .and_then(|file| file.take((MAX_RESEARCH_REPLY + 1) as u64).read_to_end(&mut output))
+        .map_err(|_| ApiError::unavailable())?;
+    if output.is_empty() || output.len() > MAX_RESEARCH_REPLY {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "INVALID_RESEARCH_RESULT",
+            "research runtime returned an invalid result",
+        ));
+    }
+    serde_json::from_slice(&output).map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "INVALID_RESEARCH_RESULT",
+            "research runtime returned an invalid result",
+        )
+    })
+}
+
 async fn create_research(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -256,8 +385,7 @@ async fn create_research(
     if let Some(created_at) = request.created_at {
         payload["created_at"] = Value::String(created_at);
     }
-    let input = serde_json::to_vec(&payload)
-        .map_err(|_| ApiError::bad_request())?;
+    let input = serde_json::to_vec(&payload).map_err(|_| ApiError::bad_request())?;
     if input.len() > MAX_RESEARCH_REQUEST {
         return Err(ApiError::bad_request());
     }
@@ -267,59 +395,9 @@ async fn create_research(
     let workspace = env::var("FORSELL_RESEARCH_WORKSPACE")
         .unwrap_or_else(|_| "/var/lib/forsell/research".to_string());
 
-    let mut child = Command::new("/usr/bin/python3")
-        .arg("-m")
-        .arg("engine.hypothesis_cli")
-        .arg("-")
-        .arg("--artifact-dir")
-        .arg(workspace)
-        .current_dir(&runtime_root)
-        .env("PYTHONPATH", &runtime_root)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "RESEARCH_UNAVAILABLE",
-            "research runtime could not be started",
-        ))?;
-
-    let mut stdin = child.stdin.take().ok_or_else(ApiError::unavailable)?;
-    stdin.write_all(&input).await.map_err(|_| ApiError::unavailable())?;
-    drop(stdin);
-
-    let output = timeout(RESEARCH_TIMEOUT, child.wait_with_output())
+    let report = spawn_blocking(move || run_research(input, runtime_root, workspace))
         .await
-        .map_err(|_| ApiError::new(
-            StatusCode::GATEWAY_TIMEOUT,
-            "RESEARCH_TIMEOUT",
-            "research execution exceeded its time limit",
-        ))?
-        .map_err(|_| ApiError::unavailable())?;
-
-    if !output.status.success() {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "RESEARCH_FAILED",
-            "research provider or execution failed; check protected service logs",
-        ));
-    }
-    if output.stdout.is_empty() || output.stdout.len() > MAX_RESEARCH_REPLY {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "INVALID_RESEARCH_RESULT",
-            "research runtime returned an invalid result",
-        ));
-    }
-    let report: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "INVALID_RESEARCH_RESULT",
-            "research runtime returned an invalid result",
-        )
-    })?;
+        .map_err(|_| ApiError::unavailable())??;
     Ok(Json(report))
 }
 
