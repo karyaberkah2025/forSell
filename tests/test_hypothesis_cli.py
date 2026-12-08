@@ -7,6 +7,7 @@ from pathlib import Path
 
 from engine.hypothesis_cli import load_request, load_request_bytes
 from engine.hypothesis_engine import HypothesisResearchRequest
+from engine.polynomial_research import PolynomialConjectureRequest
 
 
 class HypothesisCliRequestTests(unittest.TestCase):
@@ -36,6 +37,34 @@ class HypothesisCliRequestTests(unittest.TestCase):
         request, iterations = load_request_bytes(payload)
         self.assertEqual(request.question, "Can the registered method reproduce the supplied result?")
         self.assertEqual(iterations, 2)
+
+    def test_loads_optional_bounded_polynomial_conjecture_request(self):
+        polynomial = {
+            "schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
+            "name": "square function",
+            "training_examples": [{"input": {"x": 1}, "output": 1}],
+            "validation_examples": [{"input": {"x": 0}, "output": 0}],
+            "specification": {
+                "op": "mul",
+                "args": [
+                    {"op": "field", "value": ["x"]},
+                    {"op": "field", "value": ["x"]},
+                ],
+            },
+            "max_iterations": 4,
+            "max_counterexample_evaluations": 25,
+        }
+        payload = json.dumps({
+            "schema": "FORESELL-HYPOTHESIS-REQUEST-1",
+            "question": "Investigate the supplied square-function hypothesis",
+            "scope": "Use the explicit polynomial specification and exact integer observations",
+            "polynomial_conjecture": polynomial,
+        }).encode("utf-8")
+        request, iterations = load_request_bytes(payload)
+        self.assertEqual(iterations, 3)
+        self.assertIsInstance(request.polynomial_conjecture, PolynomialConjectureRequest)
+        self.assertEqual(request.polynomial_conjecture.name, "square function")
+        self.assertEqual(request.polynomial_conjecture.max_iterations, 4)
 
     def test_stream_request_size_limit_is_enforced(self):
         with self.assertRaises(ValueError):
