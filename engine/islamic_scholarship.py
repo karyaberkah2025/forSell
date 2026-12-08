@@ -116,9 +116,14 @@ def catalog_search(query: str, *, max_results: int = 12) -> LiteratureSearchResu
         "a", "an", "and", "or", "the", "of", "for", "to", "in", "on",
         "dan", "atau", "yang", "tentang", "untuk", "dengan", "pada", "dari",
     }
+    broad_topic_terms = {
+        "quran", "qur'an", "al-qur'an", "alquran", "honey", "madu",
+        "islam", "islamic", "tafsir", "hadith", "hadis", "fiqh",
+        "scholar", "scholars", "ulama",
+    }
     tokens = tuple(
         token for token in query.casefold().split()
-        if len(token) > 2 and token not in stopwords
+        if len(token) > 2 and token not in stopwords and token not in broad_topic_terms
     )
     ranked = []
     for work in _CATALOG:
