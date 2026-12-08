@@ -215,10 +215,13 @@ jobs:
           sudo systemctl restart forsell-api.service
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8080/healthz
           token=$(sudo cat /etc/forsell/api.token)
+          idempotency_key="forsell-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          research_payload='{"question":"Compute the arithmetic mean of 1, 2 and 3, and test the competing claim that it equals 3.","scope":"Only the finite vector [1,2,3]; run one deterministic descriptive-statistics experiment.","max_iterations":1,"acquire_literature":false}'
           submit_code=$(curl --max-time 30 -sS -o /tmp/forsell-research-submission.json -w '%{http_code}' \
             -H "Authorization: Bearer $token" \
+            -H "Idempotency-Key: $idempotency_key" \
             -H 'Content-Type: application/json' \
-            -d '{"question":"Compute the arithmetic mean of 1, 2 and 3, and test the competing claim that it equals 3.","scope":"Only the finite vector [1,2,3]; run one deterministic descriptive-statistics experiment.","max_iterations":1,"acquire_literature":false}' \
+            -d "$research_payload" \
             -X POST http://127.0.0.1:8080/v1/research)
           if [ "$submit_code" != "202" ]; then
             echo "Research API returned HTTP $submit_code"
@@ -229,6 +232,30 @@ jobs:
           fi
           job_id=$(python3 -c 'import json; print(json.load(open("/tmp/forsell-research-submission.json"))["job_id"])')
           case "$job_id" in job-*) ;; *) echo "invalid research job id: $job_id"; exit 1;; esac
+          retry_code=$(curl --max-time 30 -sS -o /tmp/forsell-research-retry.json -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H "Idempotency-Key: $idempotency_key" \
+            -H 'Content-Type: application/json' \
+            -d "$research_payload" \
+            -X POST http://127.0.0.1:8080/v1/research)
+          test "$retry_code" = "202"
+          retry_job_id=$(python3 -c 'import json; print(json.load(open("/tmp/forsell-research-retry.json"))["job_id"])')
+          test "$retry_job_id" = "$job_id"
+          conflict_payload='${research_payload/Compute the arithmetic mean/Compute the median}'
+          conflict_code=$(curl --max-time 30 -sS -o /tmp/forsell-research-idempotency-conflict.json -w '%{http_code}' \
+            -H "Authorization: Bearer $token" \
+            -H "Idempotency-Key: $idempotency_key" \
+            -H 'Content-Type: application/json' \
+            -d "$conflict_payload" \
+            -X POST http://127.0.0.1:8080/v1/research)
+          test "$conflict_code" = "409"
+          python3 - <<'PY'
+          import json
+          with open("/tmp/forsell-research-idempotency-conflict.json", encoding="utf-8") as stream:
+              response = json.load(stream)
+          assert response["error"]["code"] == "IDEMPOTENCY_KEY_REUSED", response
+          print("ASYNC_RESEARCH_API_IDEMPOTENCY_REPLAY_AND_CONFLICT=PASS")
+          PY
           python3 - "$token" "$job_id" <<'PY'
           import json
           import sys
