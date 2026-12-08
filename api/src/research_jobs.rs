@@ -107,7 +107,8 @@ impl JobStore {
                 return Err("job record has unknown state".into());
             }
             if matches!(record.status.as_str(), "completed" | "failed" | "cancelled")
-                && now().saturating_sub(record.updated_at_epoch_seconds) > TERMINAL_RETENTION_SECONDS
+                && now().saturating_sub(record.updated_at_epoch_seconds)
+                    > TERMINAL_RETENTION_SECONDS
             {
                 fs::remove_file(&path).map_err(|_| "expired job record cleanup failed")?;
                 continue;
