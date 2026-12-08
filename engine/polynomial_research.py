@@ -16,6 +16,7 @@ from engine.artifact_store import canonicalize_to_bytes
 from engine.exact_math import (
     create_polynomial_identity_certificate,
     evaluate_rational,
+    MAX_RATIONAL_BITS,
     verify_polynomial_identity_certificate,
 )
 from engine.pbe import Example, Expr, SynthesisConfig, render
@@ -164,8 +165,12 @@ def _parse_polynomial_expression(
             raise ValueError("field value must be a bounded non-empty string path")
         return Expr("field", value=tuple(path))
     if operation == "const":
-        if set(value) != {"op", "value"} or type(value["value"]) is not int:
-            raise ValueError("polynomial constants must be exact integers")
+        if (
+            set(value) != {"op", "value"}
+            or type(value["value"]) is not int
+            or value["value"].bit_length() > MAX_RATIONAL_BITS
+        ):
+            raise ValueError("polynomial constants must be bounded exact integers")
         return Expr("const", value=value["value"])
     arity = {"neg": 1, "add": 2, "sub": 2, "mul": 2}.get(operation)
     if arity is None or set(value) != {"op", "args"}:
@@ -197,7 +202,7 @@ def _exact_integer_record(value: Any, *, depth: int = 0) -> bool:
     if depth > 32:
         return False
     if type(value) is int:
-        return True
+        return value.bit_length() <= MAX_RATIONAL_BITS
     if type(value) is dict and all(
         type(key) is str and key and _exact_integer_record(item, depth=depth + 1)
         for key, item in value.items()
@@ -256,6 +261,7 @@ def parse_polynomial_conjecture_request(value: Any) -> PolynomialConjectureReque
                 or type(item["input"]) is not dict
                 or not item["input"]
                 or type(item["output"]) is not int
+                or item["output"].bit_length() > MAX_RATIONAL_BITS
                 or not _exact_integer_record(item["input"])
             ):
                 raise ValueError(key + "[" + str(index) + "] must contain exact integer input fields and exact integer output")
