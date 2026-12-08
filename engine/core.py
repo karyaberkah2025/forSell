@@ -113,7 +113,7 @@ class ResearchDraft:
 
 
 class ResearchProvider(Protocol):
-    """Adapter boundary for a search/reasoning system (future Qwen/Claude)."""
+    """Adapter boundary for configured BYOK providers and the multi-model ensemble."""
 
     def research(self, request: ResearchRequest) -> ResearchDraft:
         """Return source material, atomic claims, and explicit evidence links."""
