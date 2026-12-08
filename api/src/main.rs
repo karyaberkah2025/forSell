@@ -169,6 +169,15 @@ fn validate_capabilities(caps: &[String]) -> bool {
     caps.len() == 1 && caps[0] == "ping"
 }
 
+fn valid_idempotency_key(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && value
+            .as_bytes()
+            .iter()
+            .all(|byte| (0x21..=0x7e).contains(byte))
+}
+
 fn validate_research_request(request: &CreateResearchRequest) -> bool {
     let valid_text = |value: &str| !value.trim().is_empty() && value.len() <= 16_384;
     valid_text(&request.question)
@@ -401,6 +410,17 @@ async fn create_research(
     if !authorized(&headers, &state.token) {
         return Err(ApiError::unauthorized());
     }
+    let idempotency_key = headers
+        .get("idempotency-key")
+        .map(|value| value.to_str().map(str::to_owned))
+        .transpose()
+        .map_err(|_| ApiError::bad_request())?;
+    if idempotency_key
+        .as_deref()
+        .is_some_and(|key| !valid_idempotency_key(key))
+    {
+        return Err(ApiError::bad_request());
+    }
     if !validate_research_request(&request) {
         return Err(ApiError::bad_request());
     }
@@ -436,6 +456,7 @@ async fn create_research(
     let record = JobRecord {
         schema: "FORESELL-RESEARCH-JOB-1".into(),
         job_id: job_id.clone(),
+        idempotency_key,
         status: "queued".into(),
         created_at_epoch_seconds: timestamp,
         updated_at_epoch_seconds: timestamp,
@@ -445,7 +466,7 @@ async fn create_research(
         result: None,
         error: None,
     };
-    state
+    let existing = state
         .research_jobs
         .enqueue(record)
         .map_err(|code| match code {
@@ -464,15 +485,23 @@ async fn create_research(
                 "RESEARCH_JOB_CONFLICT",
                 "research job identifier collision",
             ),
+            "IDEMPOTENCY_CONFLICT" => ApiError::new(
+                StatusCode::CONFLICT,
+                "IDEMPOTENCY_KEY_REUSED",
+                "idempotency key was already used for a different request",
+            ),
             _ => ApiError::unavailable(),
         })?;
+    let (job_id, status) = existing
+        .map(|record| (record.job_id, record.status))
+        .unwrap_or((job_id, "queued".to_string()));
     Ok((
         StatusCode::ACCEPTED,
         Json(json!({
             "job_id": job_id,
-            "status": "queued",
+            "status": status,
             "status_url": format!("/v1/research/{job_id}"),
-            "result_available": false
+            "result_available": status == "completed"
         })),
     ))
 }
@@ -674,6 +703,15 @@ mod tests {
         let bytes = vec![b'x'; 16];
         let output = read_bounded_output(std::io::Cursor::new(bytes), 16).unwrap();
         assert_eq!(output.len(), 16);
+    }
+
+    #[test]
+    fn idempotency_key_validation_is_bounded_and_header_safe() {
+        assert!(valid_idempotency_key("request-123"));
+        assert!(!valid_idempotency_key(""));
+        assert!(!valid_idempotency_key(&"x".repeat(129)));
+        assert!(!valid_idempotency_key("request key"));
+        assert!(!valid_idempotency_key("request\\nkey"));
     }
 
     #[test]
