@@ -373,8 +373,16 @@ def random_effects_meta_analysis(payload: Any) -> dict[str, Any]:
         )
         if abs(effect) > Decimal("1000000") or not Decimal(0) < standard_error <= Decimal("1000000"):
             raise ScientificMethodError("effects must be bounded and standard errors strictly positive")
-        effects.append(float(effect))
-        variances.append(float(standard_error * standard_error))
+        effect_value = float(effect)
+        standard_error_value = float(standard_error)
+        variance = standard_error_value * standard_error_value
+        if (not math.isfinite(effect_value) or not math.isfinite(variance)
+                or variance <= 0.0 or standard_error_value < 1e-150):
+            raise ScientificMethodError(
+                "effect and standard error must remain representable in the bounded binary64 model"
+            )
+        effects.append(effect_value)
+        variances.append(variance)
 
     fixed_weights = [1.0 / variance for variance in variances]
     fixed_weight_sum = math.fsum(fixed_weights)
