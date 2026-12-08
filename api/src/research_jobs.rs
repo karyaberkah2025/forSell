@@ -427,6 +427,45 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_retries_with_one_key_create_exactly_one_job() {
+        let (path, store) = temporary_store();
+        let store = Arc::new(store);
+        let handles: Vec<_> = (0..8)
+            .map(|index| {
+                let store = store.clone();
+                std::thread::spawn(move || {
+                    let id = format!("job-{index:032x}");
+                    let mut candidate = record(&id);
+                    candidate.idempotency_key = Some("concurrent-request".into());
+                    store.enqueue(candidate).unwrap()
+                })
+            })
+            .collect();
+        let outcomes: Vec<_> = handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
+        assert_eq!(outcomes.iter().filter(|result| result.is_none()).count(), 1);
+
+        let files: Vec<_> = fs::read_dir(&path)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().and_then(|value| value.to_str()) == Some("json"))
+            .collect();
+        assert_eq!(files.len(), 1);
+        let only_job_id = files[0]
+            .path()
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap()
+            .to_string();
+        for existing in outcomes.into_iter().flatten() {
+            assert_eq!(existing.job_id, only_job_id);
+        }
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
     fn idempotency_key_rejects_a_different_request_payload() {
         let (path, store) = temporary_store();
         let mut original = record("job-7123456789abcdef0123456789abcdef");
