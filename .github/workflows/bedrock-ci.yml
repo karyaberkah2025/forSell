@@ -241,7 +241,7 @@ jobs:
           test "$retry_code" = "202"
           retry_job_id=$(python3 -c 'import json; print(json.load(open("/tmp/forsell-research-retry.json"))["job_id"])')
           test "$retry_job_id" = "$job_id"
-          conflict_payload='${research_payload/Compute the arithmetic mean/Compute the median}'
+          conflict_payload="${research_payload/Compute the arithmetic mean/Compute the median}"
           conflict_code=$(curl --max-time 30 -sS -o /tmp/forsell-research-idempotency-conflict.json -w '%{http_code}' \
             -H "Authorization: Bearer $token" \
             -H "Idempotency-Key: $idempotency_key" \
