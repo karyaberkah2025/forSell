@@ -392,10 +392,15 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                 "grades": [{"graded_by": "Source grader", "grade": "Sahih"}],
             },
         )
-        tafsir = make_record(
-            "Quran Foundation", "tafsir:169:2:255", "tafsir_secondary_interpretation",
-            {"source_scope": "named Tafsir resource; interpretation, not empirical evidence"},
-        )
+        def tafsir_record(resource_id):
+            return make_record(
+                "Quran Foundation", f"tafsir:{resource_id}:2:255",
+                "tafsir_secondary_interpretation",
+                {
+                    "resource_id": resource_id,
+                    "source_scope": "named Tafsir resource; interpretation, not empirical evidence",
+                },
+            )
         sunnah_hadith = make_record(
             "Sunnah.com", "sunnah:bukhari:5688", "hadith_primary_text",
             {
@@ -413,12 +418,13 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
 
             def hadiths_by_ayah(self, ayah_key, **_options):
                 return LiteratureSearchResult(
-                    "Quran Foundation", ayah_key, 1, (quran_hadith,), captured,
+                    "Quran Foundation Hadith", ayah_key, 1, (quran_hadith,), captured,
                 )
 
             def tafsir_by_ayah(self, ayah_key, resource_id):
                 return LiteratureSearchResult(
-                    "Quran Foundation", ayah_key, 1, (tafsir,), captured,
+                    "Quran Foundation Tafsir", ayah_key, 1,
+                    (tafsir_record(resource_id),), captured,
                 )
 
         class SunnahClient:
@@ -462,19 +468,23 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     by_type = {}
                     for node_id in report.source_node_ids:
                         node = memory.get_node(node_id)
-                        by_type[(node.content["provider"], node.content["source_type"])] = node
+                        by_type[(node.content["provider"], node.content["source_type"], node.content["record_id"])] = node
                         payload = store.get(
                             "research.literature_record",
                             node.content["source_artifact_id"],
                         )
                         self.assertEqual(payload["content_scope"], node.content["content_scope"])
-                    self.assertIn("Arabic text", by_type[("Quran Foundation", "quran_primary_text_search_result")].content["content_scope"])
+                    self.assertIn("Arabic text", by_type[("Quran Foundation", "quran_primary_text_search_result", "2:255")].content["content_scope"])
                     self.assertIn("not independently adjudicated",
-                                  by_type[("Quran Foundation", "hadith_primary_text")].content["content_scope"])
+                                  by_type[("Quran Foundation", "hadith_primary_text", "hadith:31:en")].content["content_scope"])
                     self.assertIn("no independent grading performed",
-                                  by_type[("Sunnah.com", "hadith_primary_text")].content["content_scope"])
+                                  by_type[("Sunnah.com", "hadith_primary_text", "sunnah:bukhari:5688")].content["content_scope"])
                     self.assertIn("interpretation, not empirical evidence",
-                                  by_type[("Quran Foundation", "tafsir_secondary_interpretation")].content["content_scope"])
+                                  by_type[("Quran Foundation", "tafsir_secondary_interpretation", "tafsir:169:2:255")].content["content_scope"])
+                    self.assertIn(
+                        ("Quran Foundation Tafsir", "tafsir_secondary_interpretation", "tafsir:168:2:255"),
+                        by_type,
+                    )
                     self.assertEqual(memory.verify_event_chain(), ())
                     self.assertEqual(memory.verify_projection(), ())
                 finally:
