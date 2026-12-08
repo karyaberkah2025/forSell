@@ -130,6 +130,64 @@
         "Europe PMC",
         "arXiv"
       ],
+      "reasoning_provider_modes": {
+        "single": [
+          "openai",
+          "anthropic",
+          "deepseek",
+          "gemini",
+          "qwen",
+          "grok",
+          "ollama"
+        ],
+        "ensemble": {
+          "environment_variable": "FORESELL_ENSEMBLE_PROVIDERS",
+          "default_members": [
+            "openai",
+            "anthropic",
+            "gemini"
+          ],
+          "minimum_members": 2,
+          "maximum_members": 5,
+          "failure_policy": "fail_closed_if_any_configured_provider_fails",
+          "assessment_disagreement": "inconclusive",
+          "agreement_is_evidence": false
+        }
+      },
+      "registered_domain_methods": {
+        "clinical": [
+          "clinical.diagnostic_accuracy_2x2.v1",
+          "clinical.fisher_exact_2x2.v1",
+          "clinical.binary_outcome_effect.v1"
+        ],
+        "pharmacy": [
+          "pharmacy.one_compartment_iv_bolus.v1",
+          "chemistry.molarity.v1",
+          "chemistry.dilution.v1"
+        ],
+        "biology": [
+          "biology.exponential_growth.v1",
+          "biology.logistic_growth.v1",
+          "bioinformatics.dna_sequence_qc.v1",
+          "bioinformatics.translate_cds.v1"
+        ],
+        "physics": [
+          "physics.ideal_gas_law.v1",
+          "physics.newton_second_law.v1",
+          "physics.scalar_ode.rk4.v1"
+        ],
+        "computer_science": [
+          "cs.dijkstra_shortest_path.v1",
+          "cs.topological_sort.v1",
+          "cs.strongly_connected_components.v1",
+          "pbe.synthesize.v1"
+        ],
+        "islamic_text_research": [
+          "Quran Foundation ayah/tafsir/hadith adapters",
+          "Sunnah.com exact-reference hadith adapter",
+          "attributed scholarly bibliography and opinion records"
+        ]
+      },
       "polynomial_conjecture": {
         "request_schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
         "request_max_bytes": 32768,
