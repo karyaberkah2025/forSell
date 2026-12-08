@@ -23,6 +23,14 @@ class DeterministicResearchProvider:
         self.invalid_method = invalid_method
         self.calls = []
 
+    def metadata(self):
+        return {
+            "mode": "single",
+            "provider": "deterministic-test-provider",
+            "model": "fixture-v1",
+            "endpoint": "https://provider.example.invalid",
+        }
+
     def propose_hypotheses(self, request, knowledge_context):
         self.calls.append("propose")
         return (HypothesisDraft(
@@ -97,6 +105,7 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         self.assertEqual(result.termination_reason, "no_new_falsifiable_hypotheses")
         self.assertEqual(result.evidence_level, "computational")
         self.assertEqual(result.empirical_validation, "not_performed")
+        self.assertEqual(result.provider_metadata["provider"], "deterministic-test-provider")
         self.assertEqual(
             self.core.graph_memory.get_node("research-run:" + result.run_id).content["status"],
             "completed",
@@ -113,6 +122,11 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         self.assertEqual(artifact["assessment_count"], 1)
         self.assertEqual(artifact["critique_count"], 1)
         self.assertEqual(artifact["empirical_validation"], "not_performed")
+        self.assertEqual(artifact["provider_metadata"], result.provider_metadata)
+        self.assertEqual(
+            self.core.graph_memory.get_node("research-run:" + result.run_id).content["provider_metadata"],
+            result.provider_metadata,
+        )
         self.assertEqual(len(self.core.graph_memory.list_nodes("research_hypothesis")), 1)
         self.assertEqual(
             len(self.core.graph_memory.list_nodes("research_hypothesis_observation")),
