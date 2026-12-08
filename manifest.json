@@ -180,7 +180,8 @@
     "research_worker_lifecycle": "PASS: unexpected worker exit guard test in Rust API CI 48019479950.",
     "host_kernel_acceptance": "NOT_CLAIMED",
     "scientific_correctness": "NOT_CLAIMED",
-    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd."
+    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd.",
+    "live_external_provider_acceptance": "NOT_CLAIMED: CI exercises the production Ollama adapter against a deterministic local HTTP fixture; no live external provider credentials or production network were available in this CI run."
   },
   "removed_or_not_claimed": [
     "No source evidence of a complete aSelf E1-E6 mathematical synthesis engine was found in the pinned aSelf main tree or Lane L seed archive.",
