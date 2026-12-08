@@ -13,6 +13,7 @@ Environment=PYTHONPATH=/opt/forsell/current
 Environment=FORSELL_RUNTIME_ROOT=/opt/forsell/current
 Environment=FORSELL_RESEARCH_WORKSPACE=/var/lib/forsell-research
 Environment=FORESELL_REQUIRE_TCB_MATH=1
+Environment=FORESELL_REASONING_PROVIDER=ensemble
 Environment=FORSELL_RESEARCH_BACKEND_SOCKET=/run/forsell-research/control.sock
 EnvironmentFile=/etc/forsell/research.env
 ExecStartPre=/usr/bin/test -r /etc/frontier-tcb/backend.json
