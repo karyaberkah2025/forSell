@@ -23,7 +23,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
 use tokio::task::spawn_blocking;
@@ -39,6 +39,7 @@ static RESEARCH_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 struct AppState {
     token: Arc<Vec<u8>>,
     control_socket: PathBuf,
+    research_slots: Arc<tokio::sync::Semaphore>,
 }
 
 #[derive(Deserialize)]
@@ -265,8 +266,12 @@ fn run_research(
     workspace: String,
 ) -> Result<Value, ApiError> {
     let sequence = RESEARCH_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let epoch_nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
     let temp_dir = env::temp_dir().join(format!(
-        "forsell-research-{}-{sequence}",
+        "forsell-research-{}-{epoch_nanos}-{sequence}",
         std::process::id()
     ));
     fs::create_dir(&temp_dir).map_err(|_| ApiError::unavailable())?;
@@ -400,9 +405,23 @@ async fn create_research(
     let workspace = env::var("FORSELL_RESEARCH_WORKSPACE")
         .unwrap_or_else(|_| "/var/lib/forsell/research".to_string());
 
-    let report = spawn_blocking(move || run_research(input, runtime_root, workspace))
-        .await
-        .map_err(|_| ApiError::unavailable())??;
+    let permit = state
+        .research_slots
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "RESEARCH_BUSY",
+                "research capacity is currently full",
+            )
+        })?;
+    let report = spawn_blocking(move || {
+        let _permit = permit;
+        run_research(input, runtime_root, workspace)
+    })
+    .await
+    .map_err(|_| ApiError::unavailable())??;
     Ok(Json(report))
 }
 
@@ -462,6 +481,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let state = AppState {
         token: Arc::new(load_token(&token_path)?),
         control_socket: PathBuf::from(socket_path),
+        research_slots: Arc::new(tokio::sync::Semaphore::new(2)),
     };
     let app = Router::new()
         .route("/healthz", get(health))
