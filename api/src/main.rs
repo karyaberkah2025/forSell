@@ -29,7 +29,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
-use tokio::{sync::Notify, task::{JoinSet, spawn_blocking}};
+use tokio::task::{JoinSet, spawn_blocking};
 
 const MAX_CONTROL_REPLY: usize = 8192;
 const MAX_TOKEN_BYTES: usize = 4096;
@@ -398,14 +398,13 @@ async fn create_research(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<CreateResearchRequest>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<(StatusCode, Json<Value>), ApiError> {
     if !authorized(&headers, &state.token) {
         return Err(ApiError::unauthorized());
     }
     if !validate_research_request(&request) {
         return Err(ApiError::bad_request());
     }
-
     let mut payload = json!({
         "schema": "FORESELL-HYPOTHESIS-REQUEST-1",
         "question": request.question,
@@ -416,35 +415,109 @@ async fn create_research(
     if let Some(created_at) = request.created_at {
         payload["created_at"] = Value::String(created_at);
     }
-    let input = serde_json::to_vec(&payload).map_err(|_| ApiError::bad_request())?;
-    if input.len() > MAX_RESEARCH_REQUEST {
+    if serde_json::to_vec(&payload).map_err(|_| ApiError::bad_request())?.len() > MAX_RESEARCH_REQUEST {
         return Err(ApiError::bad_request());
     }
+    let mut random = [0u8; 16];
+    fs::File::open("/dev/urandom")
+        .and_then(|mut file| file.read_exact(&mut random))
+        .map_err(|_| ApiError::unavailable())?;
+    let job_id = format!("job-{}", random.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    let timestamp = job_now();
+    let record = JobRecord {
+        schema: "FORESELL-RESEARCH-JOB-1".into(),
+        job_id: job_id.clone(),
+        status: "queued".into(),
+        created_at_epoch_seconds: timestamp,
+        updated_at_epoch_seconds: timestamp,
+        request: payload,
+        acquire_literature: request.acquire_literature,
+        cancel_requested: false,
+        result: None,
+        error: None,
+    };
+    state.research_jobs.enqueue(record).map_err(|code| match code {
+        "QUEUE_FULL" => ApiError::new(StatusCode::TOO_MANY_REQUESTS, "RESEARCH_QUEUE_FULL", "research queue is full"),
+        "STORAGE_FULL" => ApiError::new(StatusCode::INSUFFICIENT_STORAGE, "RESEARCH_HISTORY_FULL", "research job history reached its storage limit"),
+        "COLLISION" => ApiError::new(StatusCode::CONFLICT, "RESEARCH_JOB_CONFLICT", "research job identifier collision"),
+        _ => ApiError::unavailable(),
+    })?;
+    Ok((StatusCode::ACCEPTED, Json(json!({
+        "job_id": job_id,
+        "status": "queued",
+        "status_url": format!("/v1/research/{job_id}"),
+        "result_available": false
+    }))))
+}
 
-    let runtime_root =
-        env::var("FORSELL_RUNTIME_ROOT").unwrap_or_else(|_| "/opt/forsell/current".to_string());
-    let workspace = env::var("FORSELL_RESEARCH_WORKSPACE")
-        .unwrap_or_else(|_| "/var/lib/forsell/research".to_string());
+async fn get_research_job(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(job_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if !authorized(&headers, &state.token) {
+        return Err(ApiError::unauthorized());
+    }
+    if !valid_job_id(&job_id) {
+        return Err(ApiError::bad_request());
+    }
+    let record = state.research_jobs.get(&job_id).ok_or_else(|| {
+        ApiError::new(StatusCode::NOT_FOUND, "RESEARCH_JOB_NOT_FOUND", "research job does not exist")
+    })?;
+    Ok(Json(serde_json::to_value(record).map_err(|_| ApiError::unavailable())?))
+}
 
-    let permit = state
-        .research_slots
-        .clone()
-        .try_acquire_owned()
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::TOO_MANY_REQUESTS,
-                "RESEARCH_BUSY",
-                "research capacity is currently full",
-            )
-        })?;
-    let acquire_literature = request.acquire_literature;
-    let report = spawn_blocking(move || {
-        let _permit = permit;
-        run_research(input, runtime_root, workspace, acquire_literature)
-    })
-    .await
-    .map_err(|_| ApiError::unavailable())??;
-    Ok(Json(report))
+async fn cancel_research_job(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(job_id): Path<String>,
+) -> Result<Json<Value>, ApiError> {
+    if !authorized(&headers, &state.token) {
+        return Err(ApiError::unauthorized());
+    }
+    if !valid_job_id(&job_id) {
+        return Err(ApiError::bad_request());
+    }
+    let record = state.research_jobs.cancel(&job_id).map_err(|code| match code {
+        "NOT_FOUND" => ApiError::new(StatusCode::NOT_FOUND, "RESEARCH_JOB_NOT_FOUND", "research job does not exist"),
+        "TERMINAL" => ApiError::new(StatusCode::CONFLICT, "RESEARCH_JOB_TERMINAL", "research job is already terminal"),
+        _ => ApiError::unavailable(),
+    })?;
+    Ok(Json(serde_json::to_value(record).map_err(|_| ApiError::unavailable())?))
+}
+
+async fn research_worker(store: Arc<JobStore>) {
+    let mut tasks = JoinSet::new();
+    loop {
+        while tasks.len() < 2 {
+            let Some((record, cancelled)) = store.claim_next() else { break };
+            let worker_store = store.clone();
+            tasks.spawn(async move {
+                let job_id = record.job_id.clone();
+                let input = serde_json::to_vec(&record.request);
+                let runtime_root = env::var("FORSELL_RUNTIME_ROOT")
+                    .unwrap_or_else(|_| "/opt/forsell/current".to_string());
+                let workspace = env::var("FORSELL_RESEARCH_WORKSPACE")
+                    .unwrap_or_else(|_| "/var/lib/forsell/research".to_string());
+                let result = match input {
+                    Ok(input) => spawn_blocking(move || {
+                        run_research(input, runtime_root, workspace, record.acquire_literature, cancelled)
+                    }).await.unwrap_or_else(|_| Err(ApiError::unavailable())),
+                    Err(_) => Err(ApiError::bad_request()),
+                };
+                let persisted_result = result.map_err(|error| (error.code.to_string(), error.message.to_string()));
+                worker_store.finish(&job_id, persisted_result);
+            });
+        }
+        if tasks.is_empty() {
+            store.notify.notified().await;
+        } else {
+            tokio::select! {
+                _ = store.notify.notified() => {},
+                _ = tasks.join_next() => {},
+            }
+        }
+    }
 }
 
 async fn get_run(
@@ -500,16 +573,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .into(),
         );
     }
+    let jobs_root = env::var("FORSELL_RESEARCH_JOBS_DIR")
+        .unwrap_or_else(|_| "/var/lib/forsell/jobs".to_string());
+    let research_jobs = Arc::new(
+        JobStore::open(PathBuf::from(jobs_root))
+            .map_err(|error| format!("research job store initialization failed: {error}"))?,
+    );
     let state = AppState {
         token: Arc::new(load_token(&token_path)?),
         control_socket: PathBuf::from(socket_path),
-        research_slots: Arc::new(tokio::sync::Semaphore::new(2)),
+        research_jobs: research_jobs.clone(),
     };
+    tokio::spawn(research_worker(research_jobs));
     let app = Router::new()
         .route("/healthz", get(health))
         .route("/v1/runs", post(create_run))
         .route("/v1/runs/{run_id}", get(get_run).delete(stop_run))
         .route("/v1/research", post(create_research))
+        .route("/v1/research/{job_id}", get(get_research_job).delete(cancel_research_job))
         .layer(DefaultBodyLimit::max(MAX_RESEARCH_REQUEST))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(bind).await?;
@@ -520,6 +601,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn research_job_id_validation_is_strict() {
+        assert!(valid_job_id("job-0123456789abcdef0123456789abcdef"));
+        assert!(!valid_job_id("job-0123456789ABCDEF0123456789ABCDEF"));
+        assert!(!valid_job_id("../etc/passwd"));
+    }
 
     #[test]
     fn run_id_validation_is_strict() {
