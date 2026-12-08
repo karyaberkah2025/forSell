@@ -202,6 +202,34 @@ def provision(*, check_only: bool = False) -> dict:
         tcb_gid=tcb.pw_gid,
         backend_gid=backend.pw_gid,
     )
+    workspace = Path("/var/lib/forsell-research")
+    workspace_parent = workspace.parent.lstat()
+    if (
+        not stat.S_ISDIR(workspace_parent.st_mode)
+        or stat.S_ISLNK(workspace_parent.st_mode)
+        or workspace_parent.st_uid != 0
+        or stat.S_IMODE(workspace_parent.st_mode) != 0o755
+    ):
+        raise PermissionError("/var/lib must be a real root-owned 0755 directory")
+    try:
+        workspace_info = workspace.lstat()
+    except FileNotFoundError:
+        if check_only:
+            raise FileNotFoundError("research workspace has not been provisioned")
+        workspace.mkdir(mode=0o700)
+        os.chown(workspace, backend.pw_uid, backend.pw_gid)
+        os.chmod(workspace, 0o700)
+        workspace_info = workspace.lstat()
+    if (
+        not stat.S_ISDIR(workspace_info.st_mode)
+        or stat.S_ISLNK(workspace_info.st_mode)
+        or workspace_info.st_uid != backend.pw_uid
+        or workspace_info.st_gid != backend.pw_gid
+        or stat.S_IMODE(workspace_info.st_mode) != 0o700
+    ):
+        raise PermissionError(
+            "/var/lib/forsell-research must be a private 0700 directory owned by frontier-backend"
+        )
     if check_only:
         current = _read_secure_json(_BACKEND_CONFIG, owner_uid=0, mode=0o644)
         if current != backend_config:
@@ -219,6 +247,7 @@ def provision(*, check_only: bool = False) -> dict:
         "tcb_uid": tcb.pw_uid,
         "socket_path": backend_config["socket_path"],
         "backend_config_path": str(_BACKEND_CONFIG),
+        "research_workspace": str(workspace),
         "worker_uid": tcb_config["worker_uid"],
         "worker_gid": tcb_config["worker_gid"],
     }
