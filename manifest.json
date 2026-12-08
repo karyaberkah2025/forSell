@@ -154,7 +154,6 @@
       "cancellation flag terminates the active Research Core child process",
       "optional client Idempotency-Key is persisted with each job; identical retries resolve to the original job across service restart",
       "reusing an idempotency key with a different request or literature setting is rejected with HTTP 409",
-      "optional Idempotency-Key is durably stored; identical retries resolve to the original job after restart",
       "eight concurrent submissions with the same key create exactly one job; a different payload using that key is rejected",
       "worker task panic or abort is finalized as failed with WORKER_ABORTED rather than leaving a stale running job"
     ],
