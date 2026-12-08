@@ -668,6 +668,81 @@ class ResearchIntelligenceCore:
             name, result, artifact_id, node_id, related_research_result_id, note_path
         )
 
+    def prove_program_equivalence(
+        self,
+        name: str,
+        program: PBEExpr,
+        specification: PBEExpr,
+        *,
+        related_synthesis_artifact_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Prove a PBE program equivalent to a symbolic specification with Lean and persist evidence."""
+        if type(name) is not str or not name.strip() or len(name) > 512:
+            raise ValueError("formal proof name must be a non-empty string of at most 512 characters")
+        if related_synthesis_artifact_id is not None:
+            if (
+                type(related_synthesis_artifact_id) is not str
+                or re.fullmatch(r"[0-9a-f]{64}", related_synthesis_artifact_id) is None
+            ):
+                raise ValueError("related_synthesis_artifact_id must be a SHA-256 artifact ID")
+            related_node = self._graph_memory.get_node(
+                "pbe-synthesis:" + related_synthesis_artifact_id
+            )
+            if related_node.node_type != "program_synthesis":
+                raise ValueError("related artifact must identify a persisted PBE synthesis")
+
+        from engine.pbe_formal import prove_pbe_equivalence
+
+        proof = prove_pbe_equivalence(program, specification)
+        payload = {
+            "schema": "FORESELL-PBE-FORMAL-PROOF-ARTIFACT-1",
+            "name": name,
+            "program": _pbe_expr_dict(program),
+            "specification": _pbe_expr_dict(specification),
+            "related_synthesis_artifact_id": related_synthesis_artifact_id,
+            "proof": proof,
+            "proved": proof["proved"],
+            "status": proof["status"],
+        }
+        artifact_id = self._store.put(
+            "pbe.formal_proof", canonicalize_to_bytes(payload),
+        )
+        node_id = "pbe-formal-proof:" + artifact_id
+        with self._graph_memory.transaction():
+            self._graph_memory.append_node(
+                node_id,
+                "formal_program_proof",
+                {
+                    "name": name,
+                    "artifact_id": artifact_id,
+                    "related_synthesis_artifact_id": related_synthesis_artifact_id,
+                    "proved": proof["proved"],
+                    "status": proof["status"],
+                    "backend": proof["backend"],
+                    "source_digest": proof.get("source_digest"),
+                    "verification_scope": proof["verification_scope"],
+                },
+            )
+            if related_synthesis_artifact_id is not None:
+                edge_id = "pbe-formal-proof-edge:" + hashlib.sha256(
+                    (node_id + "\\0pbe-synthesis:" + related_synthesis_artifact_id).encode("utf-8")
+                ).hexdigest()
+                self._graph_memory.append_edge(
+                    edge_id,
+                    node_id,
+                    "pbe-synthesis:" + related_synthesis_artifact_id,
+                    "PROVES_EQUIVALENCE_OF",
+                    {"artifact_id": artifact_id, "proved": proof["proved"]},
+                )
+        return {
+            "schema": "FORESELL-PBE-FORMAL-PROOF-EXECUTION-1",
+            "name": name,
+            "artifact_id": artifact_id,
+            "graph_node_id": node_id,
+            "related_synthesis_artifact_id": related_synthesis_artifact_id,
+            **proof,
+        }
+
     def run(self, request: ResearchRequest, provider: ResearchProvider) -> ResearchExecution:
         events = [StageEvent(ResearchStage.ACCEPTED, "request accepted")]
         self._validate_request(request)
