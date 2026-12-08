@@ -450,7 +450,9 @@ mod tests {
         let files: Vec<_> = fs::read_dir(&path)
             .unwrap()
             .filter_map(Result::ok)
-            .filter(|entry| entry.path().extension().and_then(|value| value.to_str()) == Some("json"))
+            .filter(|entry| {
+                entry.path().extension().and_then(|value| value.to_str()) == Some("json")
+            })
             .collect();
         assert_eq!(files.len(), 1);
         let only_job_id = files[0]
