@@ -125,6 +125,42 @@ class HypothesisCliRequestTests(unittest.TestCase):
             "b" * 64,
         )
 
+    def test_main_attaches_default_obsidian_vault_to_research_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "request.json"
+            request_path.write_text(json.dumps({
+                "schema": "FORESELL-HYPOTHESIS-REQUEST-1",
+                "question": "Test automatic Obsidian integration",
+                "scope": "A bounded integration test",
+            }), encoding="utf-8")
+            workspace = root / "workspace"
+            hypothesis = SimpleNamespace(
+                run_id="c" * 64,
+                artifact_id="d" * 64,
+                to_dict=lambda: {"run_id": "c" * 64, "artifact_id": "d" * 64},
+            )
+            output = io.StringIO()
+            with (
+                patch(
+                    "engine.core.ResearchIntelligenceCore.run_hypothesis_research_from_environment",
+                    return_value=hypothesis,
+                ),
+                patch("engine.core.ResearchIntelligenceCore.attach_obsidian_vault") as attach,
+                contextlib.redirect_stdout(output),
+            ):
+                self.assertEqual(main([
+                    str(request_path), "--artifact-dir", str(workspace),
+                    "--no-literature",
+                ]), 0)
+            attach.assert_called_once()
+            self.assertEqual(
+                Path(attach.call_args.args[-1]),
+                workspace / "obsidian-vault",
+            )
+            self.assertTrue((workspace / "obsidian-vault").is_dir())
+
+
     def test_stream_request_size_limit_is_enforced(self):
         with self.assertRaises(ValueError):
             load_request_bytes(b"x" * (64 * 1024 + 1))
