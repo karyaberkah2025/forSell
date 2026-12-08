@@ -437,10 +437,10 @@ mod tests {
         let mut conflicting = record("job-8123456789abcdef0123456789abcdef");
         conflicting.idempotency_key = Some("request-456".into());
         conflicting.request = json!({"question":"different payload"});
-        assert_eq!(
-            store.enqueue(conflicting).unwrap_err(),
-            "IDEMPOTENCY_CONFLICT"
-        );
+        assert!(matches!(
+            store.enqueue(conflicting),
+            Err("IDEMPOTENCY_CONFLICT")
+        ));
         fs::remove_dir_all(path).unwrap();
     }
 
