@@ -25,7 +25,7 @@ _ERROR_SCHEMA = "FORESELL-RESEARCH-BACKEND-ERROR-1"
 _MAX_REQUEST_BYTES = 64 * 1024
 _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 _MAX_STDERR_BYTES = 64 * 1024
-_MAX_RUNTIME_SECONDS = 300
+_MAX_RUNTIME_SECONDS = 840
 _MAX_ACTIVE_JOBS = 2
 _JOB_ID_RE = re.compile(r"job-[0-9a-f]{32}", re.ASCII)
 _ACTIVE_JOBS = threading.BoundedSemaphore(_MAX_ACTIVE_JOBS)
@@ -201,7 +201,7 @@ def _run_cli(
         while process.poll() is None:
             if time.monotonic() >= deadline:
                 _terminate_process_group(process)
-                raise ResearchBackendError("RESEARCH_TIMEOUT", "research execution exceeded 300 seconds")
+                raise ResearchBackendError("RESEARCH_TIMEOUT", "research execution exceeded 840 seconds")
             if _client_disconnected(connection):
                 _terminate_process_group(process)
                 return None
