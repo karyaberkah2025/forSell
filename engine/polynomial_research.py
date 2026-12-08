@@ -136,7 +136,6 @@ class PolynomialConjectureEngine:
         iterations: list[dict[str, Any]] = []
         final_status = "INCONCLUSIVE"
         termination_reason = "iteration_budget_exhausted"
-        final_program: Expr | None = None
         final_program_text: str | None = None
         final_specification_text = render(specification)
         final_certificate: dict[str, Any] | None = None
@@ -168,7 +167,6 @@ class PolynomialConjectureEngine:
                 termination_reason = "bounded_synthesis_found_no_finitely_verified_candidate"
                 break
 
-            final_program = candidate
             final_program_text = render(candidate)
             field_names: dict[tuple[str, ...], str] = {}
             try:
