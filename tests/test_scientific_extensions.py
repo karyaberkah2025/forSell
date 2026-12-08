@@ -187,7 +187,7 @@ class RandomEffectsMetaAnalysisTests(unittest.TestCase):
         fixed = result["fixed_effect"]
         random = result["random_effects_der_simonian_laird"]
         self.assertAlmostEqual(fixed["estimate"], 0.26, places=12)
-        self.assertAlmostEqual(fixed["standard_error"], (80 ** -0.5), places=12)
+        self.assertAlmostEqual(fixed["standard_error"], (1 / 125) ** 0.5, places=12)
         self.assertAlmostEqual(result["heterogeneity"]["cochran_q"], 1.8, places=12)
         self.assertEqual(result["heterogeneity"]["degrees_of_freedom"], 1)
         self.assertAlmostEqual(
