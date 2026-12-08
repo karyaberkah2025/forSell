@@ -33,6 +33,7 @@ class HypothesisResearchRequest:
     scope: str
     author: str = "forSell Research Core"
     created_at: str = ""
+    polynomial_conjecture: Any = None
 
     def __post_init__(self) -> None:
         for name in ("question", "scope", "author"):
@@ -44,6 +45,16 @@ class HypothesisResearchRequest:
                 raise ValueError("created_at must be an ISO-8601 timestamp string")
         else:
             object.__setattr__(self, "created_at", datetime.now(timezone.utc).isoformat())
+        if self.polynomial_conjecture is not None:
+            from engine.polynomial_research import (
+                PolynomialConjectureRequest,
+                parse_polynomial_conjecture_request,
+            )
+            if not isinstance(self.polynomial_conjecture, PolynomialConjectureRequest):
+                object.__setattr__(
+                    self, "polynomial_conjecture",
+                    parse_polynomial_conjecture_request(self.polynomial_conjecture),
+                )
 
 
 @dataclass(frozen=True, slots=True)
@@ -359,6 +370,10 @@ class HypothesisResearchEngine:
             "question": request.question,
             "scope": request.scope,
             "created_at": request.created_at,
+            "polynomial_conjecture": (
+                request.polynomial_conjecture.to_payload()
+                if request.polynomial_conjecture is not None else None
+            ),
             "nonce": datetime.now(timezone.utc).isoformat(),
         })
 
