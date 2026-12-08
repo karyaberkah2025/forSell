@@ -35,8 +35,10 @@ def run_bounded_process(
     input_text: str = "",
 ) -> BoundedProcessResult:
     """Run a tool in a fresh process group with bounded, drained output pipes."""
-    if os.name != "posix":
-        raise RuntimeError("Lean process-group supervision requires a POSIX host")
+    if os.name != "posix" or not all(
+        hasattr(os, name) for name in ("waitid", "P_PID", "WEXITED", "WNOHANG", "WNOWAIT")
+    ):
+        raise RuntimeError("Lean process-group supervision requires POSIX waitid(WNOWAIT)")
     if (type(command) is not list or not command
             or any(type(part) is not str or not part for part in command)):
         raise ValueError("command must be a non-empty list of exact strings")
@@ -65,8 +67,17 @@ def run_bounded_process(
 
     deadline = time.monotonic() + timeout_seconds
     timed_out = False
+    def leader_exited_without_reaping() -> bool:
+        # WNOWAIT leaves the leader as a zombie, pinning its PID/PGID until
+        # killpg has run. Popen.poll() here would reap it and open a PGID-reuse
+        # race before descendant cleanup.
+        observed = os.waitid(
+            os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT
+        )
+        return observed is not None and observed.si_pid == process.pid
+
     try:
-        while selector.get_map() or process.poll() is None:
+        while selector.get_map() or not leader_exited_without_reaping():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 timed_out = True
@@ -90,8 +101,7 @@ def run_bounded_process(
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        if process.poll() is None:
-            process.wait()
+        process.wait()
         for key in list(selector.get_map().values()):
             selector.unregister(key.fileobj)
             key.fileobj.close()
