@@ -114,6 +114,8 @@ Authorization: Bearer <operator-token>
 
 The job record reports `queued`, `running`, `completed`, `failed`, or `cancelled`. On completion, `result` contains the `FORESELL-HYPOTHESIS-RESEARCH-RESULT-1` report, including hypothesis IDs, iteration and observation counts, computational assessments, critiques, termination reason, artifact ID, and Graph Memory integrity results. On failure, `error` contains a stable error code and message.
 
+Every successful hypothesis research run also publishes a Markdown note under `<artifact-dir>/obsidian-vault/hypotheses/` and returns its vault-relative path in `published_note_path`. The CLI creates this vault automatically and attaches it to the same Graph Memory instance used by the Research Core; the hypothesis, observation, source and artifact relationships therefore remain in one graph. Set `FORESELL_OBSIDIAN_VAULT_DIR` or pass `--obsidian-vault` to use an existing operator-managed vault. The vault is not a separate graph database. Publication failure fails the research run rather than silently reporting an unpublished result.
+
 Cancel a queued or running job:
 
 ```http
