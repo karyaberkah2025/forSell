@@ -169,7 +169,13 @@ class ResearchCoreTests(unittest.TestCase):
             "schema": "FORESELL-PBE-FORMAL-EQUIVALENCE-1",
             "backend": "lean4_mathlib", "status": "proved", "proved": True,
             "source_digest": "c" * 64, "field_bindings": {"x": "forsell_v0"},
-            "proof": {"version": "Lean (version 4.15.0)"},
+            "proof": {
+                "version": "Lean (version 4.15.0)",
+                "execution_receipt": {
+                    "receipt_sha256": "b" * 64,
+                    "kernel_enforced_sandbox": False,
+                },
+            },
             "verification_scope": "Polynomial equivalence over Q.",
         }
         with patch("engine.pbe_formal.prove_pbe_equivalence", return_value=proof):
@@ -178,11 +184,17 @@ class ResearchCoreTests(unittest.TestCase):
                 related_synthesis_artifact_id=synthesis.artifact_id,
             )
         self.assertTrue(execution["proved"])
+        proof_node = self.core.graph_memory.get_node(execution["graph_node_id"])
         self.assertEqual(
-            self.core.graph_memory.get_node(execution["graph_node_id"]).content[
-                "related_synthesis_artifact_id"
-            ],
+            proof_node.content["related_synthesis_artifact_id"],
             synthesis.artifact_id,
+        )
+        self.assertEqual(proof_node.content["execution_receipt_sha256"], "b" * 64)
+        self.assertFalse(proof_node.content["kernel_enforced_sandbox"])
+        proof_artifact = self.store.get("pbe.formal_proof", execution["artifact_id"])
+        self.assertEqual(
+            proof_artifact["proof"]["proof"]["execution_receipt"]["receipt_sha256"],
+            "b" * 64,
         )
 
         mismatched_program = Expr("add", (
