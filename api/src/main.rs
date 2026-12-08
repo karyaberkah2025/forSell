@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    io::{BufRead, BufReader, Read, Write},
+    io::{BufRead, BufReader, Read, Stdio, Write},
     net::SocketAddr,
     os::unix::{fs::MetadataExt, net::UnixStream},
     path::PathBuf,
@@ -17,9 +17,13 @@ use std::{
     time::Duration,
 };
 use subtle::ConstantTimeEq;
+use tokio::{io::AsyncWriteExt, process::Command, time::timeout};
 
 const MAX_CONTROL_REPLY: usize = 8192;
 const MAX_TOKEN_BYTES: usize = 4096;
+const MAX_RESEARCH_REQUEST: usize = 64 * 1024;
+const MAX_RESEARCH_REPLY: usize = 8 * 1024 * 1024;
+const RESEARCH_TIMEOUT: Duration = Duration::from_secs(900);
 
 #[derive(Clone)]
 struct AppState {
@@ -32,6 +36,19 @@ struct AppState {
 struct CreateRunRequest {
     #[serde(default = "default_capabilities")]
     capabilities: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateResearchRequest {
+    question: String,
+    scope: String,
+    #[serde(default)]
+    author: Option<String>,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    max_iterations: Option<u8>,
 }
 
 fn default_capabilities() -> Vec<String> {
@@ -137,6 +154,15 @@ fn validate_capabilities(caps: &[String]) -> bool {
     caps.len() == 1 && caps[0] == "ping"
 }
 
+fn validate_research_request(request: &CreateResearchRequest) -> bool {
+    let valid_text = |value: &str| !value.trim().is_empty() && value.len() <= 16_384;
+    valid_text(&request.question)
+        && valid_text(&request.scope)
+        && request.author.as_ref().is_none_or(|value| valid_text(value))
+        && request.created_at.as_ref().is_none_or(|value| value.len() <= 64)
+        && request.max_iterations.is_none_or(|value| (1..=8).contains(&value))
+}
+
 fn control_rpc(socket_path: &PathBuf, request: Value) -> Result<Value, ApiError> {
     let mut stream = UnixStream::connect(socket_path).map_err(|_| ApiError::unavailable())?;
     stream
@@ -207,6 +233,95 @@ async fn create_run(
     Ok((StatusCode::CREATED, Json(result)))
 }
 
+async fn create_research(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(request): Json<CreateResearchRequest>,
+) -> Result<Json<Value>, ApiError> {
+    if !authorized(&headers, &state.token) {
+        return Err(ApiError::unauthorized());
+    }
+    if !validate_research_request(&request) {
+        return Err(ApiError::bad_request());
+    }
+
+    let mut payload = json!({
+        "schema": "FORESELL-HYPOTHESIS-REQUEST-1",
+        "question": request.question,
+        "scope": request.scope,
+        "author": request.author.unwrap_or_else(|| "forSell Research API".to_string()),
+        "max_iterations": request.max_iterations.unwrap_or(3),
+    });
+    if let Some(created_at) = request.created_at {
+        payload["created_at"] = Value::String(created_at);
+    }
+    let input = serde_json::to_vec(&payload)
+        .map_err(|_| ApiError::bad_request())?;
+    if input.len() > MAX_RESEARCH_REQUEST {
+        return Err(ApiError::bad_request());
+    }
+
+    let runtime_root = env::var("FORSELL_RUNTIME_ROOT")
+        .unwrap_or_else(|_| "/opt/forsell/current".to_string());
+    let workspace = env::var("FORSELL_RESEARCH_WORKSPACE")
+        .unwrap_or_else(|_| "/var/lib/forsell/research".to_string());
+
+    let mut child = Command::new("/usr/bin/python3")
+        .arg("-m")
+        .arg("engine.hypothesis_cli")
+        .arg("-")
+        .arg("--artifact-dir")
+        .arg(workspace)
+        .current_dir(&runtime_root)
+        .env("PYTHONPATH", &runtime_root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "RESEARCH_UNAVAILABLE",
+            "research runtime could not be started",
+        ))?;
+
+    let mut stdin = child.stdin.take().ok_or_else(ApiError::unavailable)?;
+    stdin.write_all(&input).await.map_err(|_| ApiError::unavailable())?;
+    drop(stdin);
+
+    let output = timeout(RESEARCH_TIMEOUT, child.wait_with_output())
+        .await
+        .map_err(|_| ApiError::new(
+            StatusCode::GATEWAY_TIMEOUT,
+            "RESEARCH_TIMEOUT",
+            "research execution exceeded its time limit",
+        ))?
+        .map_err(|_| ApiError::unavailable())?;
+
+    if !output.status.success() {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "RESEARCH_FAILED",
+            "research provider or execution failed; check protected service logs",
+        ));
+    }
+    if output.stdout.is_empty() || output.stdout.len() > MAX_RESEARCH_REPLY {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "INVALID_RESEARCH_RESULT",
+            "research runtime returned an invalid result",
+        ));
+    }
+    let report: Value = serde_json::from_slice(&output.stdout).map_err(|_| {
+        ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "INVALID_RESEARCH_RESULT",
+            "research runtime returned an invalid result",
+        )
+    })?;
+    Ok(Json(report))
+}
+
 async fn get_run(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -268,7 +383,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/healthz", get(health))
         .route("/v1/runs", post(create_run))
         .route("/v1/runs/{run_id}", get(get_run).delete(stop_run))
-        .layer(DefaultBodyLimit::max(4096))
+        .route("/v1/research", post(create_research))
+        .layer(DefaultBodyLimit::max(MAX_RESEARCH_REQUEST))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(bind).await?;
     axum::serve(listener, app).await?;
@@ -301,5 +417,23 @@ mod tests {
             "ping".to_string(),
             "ping".to_string()
         ]));
+    }
+
+    #[test]
+    fn research_request_requires_bounded_question_scope_and_iterations() {
+        let valid = CreateResearchRequest {
+            question: "Does this bounded model fit the observations?".into(),
+            scope: "Only the supplied observations".into(),
+            author: None,
+            created_at: None,
+            max_iterations: Some(3),
+        };
+        assert!(validate_research_request(&valid));
+
+        let invalid_iterations = CreateResearchRequest {
+            max_iterations: Some(9),
+            ..valid
+        };
+        assert!(!validate_research_request(&invalid_iterations));
     }
 }
