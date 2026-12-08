@@ -11,14 +11,14 @@ SupplementaryGroups=bedrock-api frontier-tcb
 WorkingDirectory=/opt/forsell/current
 Environment=PYTHONPATH=/opt/forsell/current
 Environment=FORSELL_RUNTIME_ROOT=/opt/forsell/current
-Environment=FORSELL_RESEARCH_WORKSPACE=/var/lib/forsell/research
+Environment=FORSELL_RESEARCH_WORKSPACE=/var/lib/forsell-research
 Environment=FORESELL_REQUIRE_TCB_MATH=1
 Environment=FORSELL_RESEARCH_BACKEND_SOCKET=/run/forsell-research/control.sock
 EnvironmentFile=/etc/forsell/research.env
 ExecStartPre=/usr/bin/test -r /etc/frontier-tcb/backend.json
 ExecStartPre=/usr/bin/test -S /run/frontier-tcb/control.sock
-ExecStartPre=/usr/bin/test -d /var/lib/forsell/research
-ExecStartPre=/usr/bin/test -w /var/lib/forsell/research
+ExecStartPre=/usr/bin/test -d /var/lib/forsell-research
+ExecStartPre=/usr/bin/test -w /var/lib/forsell-research
 ExecStart=/usr/bin/python3 -m forsell_control.research_backend_daemon
 Restart=on-failure
 RestartSec=2s
@@ -47,7 +47,7 @@ RuntimeDirectory=forsell-research
 RuntimeDirectoryMode=0711
 RuntimeDirectoryPreserve=yes
 ReadOnlyPaths=/etc/frontier-tcb/backend.json /etc/forsell/research.env
-ReadWritePaths=/var/lib/forsell/research /run/forsell-research
+ReadWritePaths=/var/lib/forsell-research /run/forsell-research
 UMask=0077
 
 [Install]
