@@ -259,10 +259,13 @@ class PolynomialConjectureEngine:
             working_training.append(Example(witness["input"], witness["expected"]))
             termination_reason = "counterexample_added_and_synthesis_restarted"
 
-        theorem_statement = (
+        conjecture_statement = (
             f"∀ rational assignments to the bound input fields: "
             f"{final_program_text} = {final_specification_text}"
             if final_program_text is not None else None
+        )
+        theorem_statement = (
+            conjecture_statement if final_status == "THEOREM_PROVED" else None
         )
         proof_scope = (
             "Polynomial identity over the rational field Q for the supported PBE grammar "
@@ -283,6 +286,7 @@ class PolynomialConjectureEngine:
             "status": final_status,
             "proof_method": proof_method,
             "theorem_statement": theorem_statement,
+            "conjecture_statement": conjecture_statement,
             "candidate_expression": final_program_text,
             "specification_expression": final_specification_text,
             "what_was_proved": what_was_proved,
