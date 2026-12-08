@@ -113,6 +113,7 @@ impl JobStore {
                 fs::remove_file(&path).map_err(|_| "expired job record cleanup failed")?;
                 continue;
             }
+            record.result = None;
             records.insert(record.job_id.clone(), record);
         }
         if records.len() > MAX_STORED {
@@ -240,6 +241,7 @@ impl JobStore {
         }
         candidate.updated_at_epoch_seconds = now();
         if Self::persist_at(&self.root, &candidate).is_ok() {
+            candidate.result = None;
             records.insert(id.to_string(), candidate);
         }
         if let Ok(mut flags) = self.cancel_flags.lock() {
@@ -248,7 +250,23 @@ impl JobStore {
     }
 
     pub fn get(&self, id: &str) -> Option<JobRecord> {
-        self.records.lock().ok()?.get(id).cloned()
+        if !self.records.lock().ok()?.contains_key(id) {
+            return None;
+        }
+        let path = self.root.join(format!("{id}.json"));
+        let metadata = fs::symlink_metadata(&path).ok()?;
+        if !metadata.file_type().is_file()
+            || metadata.mode() & 0o077 != 0
+            || metadata.len() > 9 * 1024 * 1024
+        {
+            return None;
+        }
+        let bytes = fs::read(path).ok()?;
+        let record: JobRecord = serde_json::from_slice(&bytes).ok()?;
+        if record.job_id != id || record.schema != "FORESELL-RESEARCH-JOB-1" {
+            return None;
+        }
+        Some(record)
     }
 
     pub fn cancel(&self, id: &str) -> Result<JobRecord, &'static str> {
