@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+import unittest
+
+from integrations.forsell.deploy.provision_tcb_backend_config import derive_backend_config
+
+
+class ForsellTcbDeploymentTests(unittest.TestCase):
+    def setUp(self):
+        self.tcb_config = {
+            "tcb_uid": 990,
+            "tcb_gid": 990,
+            "backend_uid": 1001,
+            "backend_gid": 1001,
+            "worker_uid": 65534,
+            "worker_gid": 65534,
+            "allowed_client_uids": [1001],
+            "socket_path": "/run/frontier-tcb/control.sock",
+            "expected_public_key_fingerprint": "a" * 64,
+        }
+
+    def derive(self, config=None, *, api_uid=1001, api_gid=1001, tcb_uid=990, tcb_gid=990):
+        return derive_backend_config(
+            self.tcb_config if config is None else config,
+            api_uid=api_uid,
+            api_gid=api_gid,
+            tcb_uid=tcb_uid,
+            tcb_gid=tcb_gid,
+        )
+
+    def test_derives_only_public_root_owned_backend_trust_anchors(self):
+        result = self.derive()
+        self.assertEqual(
+            result,
+            {
+                "schema": "frontier-backend-tcb-config-v1",
+                "socket_path": "/run/frontier-tcb/control.sock",
+                "tcb_uid": 990,
+                "public_key_fingerprint": "a" * 64,
+            },
+        )
+        self.assertNotIn("private_key_path", result)
+        self.assertNotIn("worker_uid", result)
+
+    def test_rejects_backend_uid_mismatch_with_bedrock_api(self):
+        with self.assertRaisesRegex(ValueError, "backend_uid"):
+            self.derive(api_uid=1002)
+
+    def test_rejects_backend_gid_mismatch_with_bedrock_api(self):
+        with self.assertRaisesRegex(ValueError, "backend_gid"):
+            self.derive(api_gid=1002)
+
+    def test_rejects_tcb_peer_allowlist_that_omits_bedrock_api(self):
+        config = dict(self.tcb_config, allowed_client_uids=[1002])
+        with self.assertRaisesRegex(ValueError, "allowed_client_uids"):
+            self.derive(config)
+
+    def test_rejects_worker_identity_equal_to_backend(self):
+        config = dict(self.tcb_config, worker_uid=1001)
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            self.derive(config)
+
+    def test_rejects_untrusted_socket_path(self):
+        config = dict(self.tcb_config, socket_path="/tmp/control.sock")
+        with self.assertRaisesRegex(ValueError, "socket_path"):
+            self.derive(config)
+
+    def test_rejects_malformed_public_key_fingerprint(self):
+        config = dict(self.tcb_config, expected_public_key_fingerprint="not-a-digest")
+        with self.assertRaisesRegex(ValueError, "fingerprint"):
+            self.derive(config)
+
+
+if __name__ == "__main__":
+    unittest.main()
