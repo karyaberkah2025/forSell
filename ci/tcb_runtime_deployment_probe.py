@@ -566,9 +566,9 @@ execution = policy["tcb_execution"]
 worker_uid = execution["worker_uid"]
 worker_gid = execution["worker_gid"]
 policy.update({{
-    # This probe exercises the standalone TCB, cgroup delegation and clone3
-    # identity boundary directly. It deliberately does not claim that the
-    # Bubblewrap/NNP/seccomp worker pipeline ran in this test.
+    # This second run isolates the TCB's direct enrollment/restart lifecycle.
+    # The actual Bubblewrap/NNP/seccomp Lane P worker was already executed and
+    # attested above through SandboxExecutionBackend.execute_artifacts().
     "schema_version": 1,
     "bwrap_binary_sha256": "UNVERIFIED_PROBE_NOT_BWRAP",
     "bwrap_argv": [],
@@ -625,12 +625,9 @@ run_closed = False
 try:
     assert remote.worker_uid != os.getuid()
     assert remote.worker_gid != os.getgid()
-    # This phase validates the production TCB enrollment, pinned systemd
-    # invocation, cgroup policy and restart recovery. It deliberately does
-    # not claim that the separate-UID clone3 worker launch is operational;
-    # the native launcher currently rejects a backend UID != worker UID
-    # under its no-capability/NNP contract. That architectural blocker is
-    # tracked separately rather than bypassed by weakening NNP.
+    # This phase validates the separate direct-enrollment TCB lifecycle
+    # and daemon-restart recovery. Production worker execution was independently
+    # exercised above through the backend's actual Bubblewrap/clone3 path.
     prelaunch = client.verify_prelaunch(remote)
     if prelaunch.get("verified") is not True:
         raise RuntimeError("TCB prelaunch policy verification failed: " + repr(prelaunch))
