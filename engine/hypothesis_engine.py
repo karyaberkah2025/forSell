@@ -242,6 +242,7 @@ class HypothesisResearchResult:
     evidence_level: str = "computational"
     empirical_validation: str = "not_performed"
     published_note_path: str | None = None
+    provider_metadata: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -274,7 +275,32 @@ class HypothesisResearchResult:
             "evidence_level": self.evidence_level,
             "empirical_validation": self.empirical_validation,
             "published_note_path": self.published_note_path,
+            "provider_metadata": self.provider_metadata or {},
         }
+
+
+def _provider_metadata(provider: Any) -> dict[str, Any]:
+    """Capture bounded, non-secret model identity for immutable research provenance."""
+    describe = getattr(provider, "metadata", None)
+    if not callable(describe):
+        return {
+            "mode": "custom",
+            "provider_type": type(provider).__name__,
+            "identity_status": "not_reported_by_provider",
+        }
+    metadata = describe()
+    if type(metadata) is not dict:
+        raise HypothesisResearchError("provider metadata() must return an exact dict")
+    forbidden = {"api_key", "token", "secret", "authorization", "credential"}
+    if any(any(part in str(key).casefold() for part in forbidden) for key in metadata):
+        raise HypothesisResearchError("provider metadata must not contain credential fields")
+    try:
+        encoded = canonicalize_to_bytes(metadata)
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise HypothesisResearchError("provider metadata is not canonical JSON") from exc
+    if len(encoded) > 4096:
+        raise HypothesisResearchError("provider metadata exceeds the 4 KiB provenance limit")
+    return metadata
 
 
 def _digest(domain: bytes, payload: Any) -> str:
@@ -338,6 +364,7 @@ class HypothesisResearchEngine:
             if not callable(getattr(provider, method_name, None)):
                 raise TypeError("provider is missing required method: " + method_name)
 
+        provider_metadata = _provider_metadata(provider)
         from engine.research_domains import research_domain_context
 
         domain_context = research_domain_context(request.question, request.scope)
@@ -370,6 +397,7 @@ class HypothesisResearchEngine:
             "question": request.question,
             "scope": request.scope,
             "created_at": request.created_at,
+            "provider_metadata": provider_metadata,
             "polynomial_conjecture": (
                 request.polynomial_conjecture.to_payload()
                 if request.polynomial_conjecture is not None else None
@@ -392,6 +420,7 @@ class HypothesisResearchEngine:
                 "question": request.question,
                 "scope": request.scope,
                 "domain_context": domain_context,
+                "provider_metadata": provider_metadata,
                 "created_at": request.created_at,
                 "status": "running",
                 "evidence_level": "computational",
@@ -699,6 +728,7 @@ class HypothesisResearchEngine:
                 "scope": request.scope,
                 "domain_context": domain_context,
                 "prior_knowledge_refs": prior_knowledge_refs,
+                "provider_metadata": provider_metadata,
                 "author": request.author,
                 "created_at": request.created_at,
                 "hypotheses": [
@@ -740,6 +770,7 @@ class HypothesisResearchEngine:
                     "question": request.question,
                     "scope": request.scope,
                     "prior_knowledge_refs": prior_knowledge_refs,
+                    "provider_metadata": provider_metadata,
                     "iteration_count": iteration_count,
                     "observation_count": len(observations),
                     "termination_reason": termination_reason,
@@ -768,6 +799,7 @@ class HypothesisResearchEngine:
                 critiques=final_critiques,
                 termination_reason=termination_reason,
                 published_note_path=published_note_path,
+                provider_metadata=provider_metadata,
             )
 
         except Exception as exc:
@@ -778,6 +810,7 @@ class HypothesisResearchEngine:
                         "question": request.question,
                         "scope": request.scope,
                         "prior_knowledge_refs": prior_knowledge_refs,
+                        "provider_metadata": provider_metadata,
                         "status": "failed",
                         "failure_type": type(exc).__name__,
                         "failure_message": str(exc)[:1_000],
