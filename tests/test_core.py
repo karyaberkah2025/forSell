@@ -60,6 +60,32 @@ class ResearchCoreTests(unittest.TestCase):
         self.store.close()
         self.temp.cleanup()
 
+    def test_core_rejects_unbounded_pbe_iterables_before_materialization(self):
+        from engine.pbe import Example
+
+        consumed = []
+
+        def unbounded():
+            index = 0
+            while True:
+                consumed.append(index)
+                yield Example({"x": index}, index)
+                index += 1
+
+        with self.assertRaisesRegex(TypeError, "bounded tuples"):
+            self.core.synthesize_program("bounded-input", unbounded(), ())
+        self.assertEqual(consumed, [])
+
+    def test_core_rejects_oversized_pbe_tuples_before_synthesis(self):
+        from engine.pbe import Example, MAX_EXAMPLES_PER_SPLIT
+
+        oversized = tuple(
+            Example({"x": index}, index)
+            for index in range(MAX_EXAMPLES_PER_SPLIT + 1)
+        )
+        with self.assertRaisesRegex(ValueError, "at most 2000 examples"):
+            self.core.synthesize_program("oversized-input", oversized, ())
+
     def test_graph_memory_is_durable_by_default_across_core_restarts(self):
         database = self.store.storage_dir / "graph-memory.sqlite3"
         self.assertTrue(database.is_file())
