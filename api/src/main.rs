@@ -12,21 +12,20 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    fs::OpenOptions,
     io::{BufRead, BufReader, Read, Write},
     net::SocketAddr,
     os::unix::{
-        fs::{MetadataExt, OpenOptionsExt, PermissionsExt},
+        fs::MetadataExt,
         net::UnixStream,
     },
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 use subtle::ConstantTimeEq;
 use tokio::task::{JoinSet, spawn_blocking};
@@ -36,7 +35,6 @@ const MAX_TOKEN_BYTES: usize = 4096;
 const MAX_RESEARCH_REQUEST: usize = 64 * 1024;
 const MAX_RESEARCH_REPLY: usize = 8 * 1024 * 1024;
 const RESEARCH_TIMEOUT: Duration = Duration::from_secs(900);
-static RESEARCH_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone)]
 struct AppState {
@@ -261,12 +259,10 @@ async fn create_run(
     Ok((StatusCode::CREATED, Json(result)))
 }
 
-struct ResearchTempDir(PathBuf);
-
-impl Drop for ResearchTempDir {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
+fn read_bounded_output<R: Read>(reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
+    let mut output = Vec::with_capacity(limit.min(64 * 1024));
+    reader.take((limit as u64).saturating_add(1)).read_to_end(&mut output)?;
+    Ok(output)
 }
 
 fn run_research(
@@ -276,27 +272,6 @@ fn run_research(
     acquire_literature: bool,
     cancelled: Arc<AtomicBool>,
 ) -> Result<Value, ApiError> {
-    let sequence = RESEARCH_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-    let epoch_nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos();
-    let temp_dir = env::temp_dir().join(format!(
-        "forsell-research-{}-{epoch_nanos}-{sequence}",
-        std::process::id()
-    ));
-    fs::create_dir(&temp_dir).map_err(|_| ApiError::unavailable())?;
-    fs::set_permissions(&temp_dir, fs::Permissions::from_mode(0o700))
-        .map_err(|_| ApiError::unavailable())?;
-    let _cleanup = ResearchTempDir(temp_dir.clone());
-
-    let stdout_path = temp_dir.join("stdout.json");
-    let stdout = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(stdout_path.clone())
-        .map_err(|_| ApiError::unavailable())?;
     let mut command = Command::new("/usr/bin/python3");
     command
         .arg("-m")
@@ -311,7 +286,7 @@ fn run_research(
     }
     let mut child = command
         .stdin(Stdio::piped())
-        .stdout(Stdio::from(stdout))
+        .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
         .map_err(|_| {
@@ -322,6 +297,17 @@ fn run_research(
             )
         })?;
 
+    let child_stdout = child.stdout.take().ok_or_else(ApiError::unavailable)?;
+    let output_exceeded = Arc::new(AtomicBool::new(false));
+    let reader_exceeded = output_exceeded.clone();
+    let output_reader = thread::spawn(move || {
+        let output = read_bounded_output(child_stdout, MAX_RESEARCH_REPLY);
+        if !matches!(&output, Ok(bytes) if bytes.len() <= MAX_RESEARCH_REPLY) {
+            reader_exceeded.store(true, Ordering::Release);
+        }
+        output
+    });
+
     let write_result = child
         .stdin
         .as_mut()
@@ -330,6 +316,7 @@ fn run_research(
     if write_result.is_err() {
         let _ = child.kill();
         let _ = child.wait();
+        let _ = output_reader.join();
         return Err(ApiError::unavailable());
     }
     drop(child.stdin.take());
@@ -339,10 +326,21 @@ fn run_research(
         if cancelled.load(Ordering::Acquire) {
             let _ = child.kill();
             let _ = child.wait();
+            let _ = output_reader.join();
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "RESEARCH_CANCELLED",
                 "research job was cancelled",
+            ));
+        }
+        if output_exceeded.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = output_reader.join();
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "INVALID_RESEARCH_RESULT",
+                "research runtime exceeded the output limit",
             ));
         }
         match child.try_wait() {
@@ -351,6 +349,7 @@ fn run_research(
                 if started.elapsed() >= RESEARCH_TIMEOUT {
                     let _ = child.kill();
                     let _ = child.wait();
+                    let _ = output_reader.join();
                     return Err(ApiError::new(
                         StatusCode::GATEWAY_TIMEOUT,
                         "RESEARCH_TIMEOUT",
@@ -362,11 +361,16 @@ fn run_research(
             Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = output_reader.join();
                 return Err(ApiError::unavailable());
             }
         }
     };
 
+    let output = output_reader
+        .join()
+        .map_err(|_| ApiError::unavailable())?
+        .map_err(|_| ApiError::unavailable())?;
     if !status.success() {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
@@ -374,14 +378,6 @@ fn run_research(
             "research provider or execution failed",
         ));
     }
-
-    let mut output = Vec::new();
-    fs::File::open(stdout_path)
-        .and_then(|file| {
-            file.take((MAX_RESEARCH_REPLY + 1) as u64)
-                .read_to_end(&mut output)
-        })
-        .map_err(|_| ApiError::unavailable())?;
     if output.is_empty() || output.len() > MAX_RESEARCH_REPLY {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
@@ -666,6 +662,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_output_reader_never_reads_more_than_limit_plus_one() {
+        let bytes = vec![b'x'; 128];
+        let output = read_bounded_output(std::io::Cursor::new(bytes), 16).unwrap();
+        assert_eq!(output.len(), 17);
+    }
+
+    #[test]
+    fn bounded_output_reader_preserves_output_at_exact_limit() {
+        let bytes = vec![b'x'; 16];
+        let output = read_bounded_output(std::io::Cursor::new(bytes), 16).unwrap();
+        assert_eq!(output.len(), 16);
+    }
 
     #[test]
     fn research_job_id_validation_is_strict() {
