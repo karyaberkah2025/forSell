@@ -191,24 +191,25 @@ jobs:
       - name: Execute a complete provider-backed asynchronous research job through the public API
         run: |
           set -e
-          python3 ci/mock_ollama.py >/tmp/forsell-mock-ollama.log 2>&1 &
-          echo $! >/tmp/forsell-mock-ollama.pid
+          python3 ci/mock_openai_compatible.py >/tmp/forsell-mock-provider.log 2>&1 &
+          echo $! >/tmp/forsell-mock-provider.pid
           python3 - <<'PY'
           import socket
           import time
           for attempt in range(50):
               try:
-                  with socket.create_connection(("127.0.0.1", 11434), timeout=0.2):
+                  with socket.create_connection(("127.0.0.1", 18080), timeout=0.2):
                       break
               except OSError:
                   time.sleep(0.1)
           else:
-              raise SystemExit("mock Ollama did not start")
+              raise SystemExit("mock OpenAI-compatible provider did not start")
           PY
           sudo sh -c "printf '%s\\n' \
-            'FORESELL_REASONING_PROVIDER=ollama' \
-            'FORESELL_OLLAMA_MODEL=forsell-ci-fixture' \
-            'FORESELL_OLLAMA_BASE_URL=http://127.0.0.1:11434' \
+            'FORESELL_REASONING_PROVIDER=deepseek' \
+            'FORESELL_DEEPSEEK_API_KEY=forsell-ci-fixture' \
+            'FORESELL_DEEPSEEK_MODEL=forsell-ci-fixture' \
+            'FORESELL_DEEPSEEK_BASE_URL=http://127.0.0.1:18080/v1' \
             > /etc/forsell/research.env"
           sudo chown root:bedrock-api /etc/forsell/research.env
           sudo chmod 0640 /etc/forsell/research.env
@@ -227,7 +228,7 @@ jobs:
             echo "Research API returned HTTP $submit_code"
             cat /tmp/forsell-research-submission.json || true
             sudo journalctl -u forsell-api.service -n 120 --no-pager || true
-            cat /tmp/forsell-mock-ollama.log || true
+            cat /tmp/forsell-mock-provider.log || true
             exit 1
           fi
           job_id=$(python3 -c 'import json; print(json.load(open("/tmp/forsell-research-submission.json"))["job_id"])')
