@@ -711,7 +711,7 @@ mod tests {
         assert!(!valid_idempotency_key(""));
         assert!(!valid_idempotency_key(&"x".repeat(129)));
         assert!(!valid_idempotency_key("request key"));
-        assert!(!valid_idempotency_key("request\\nkey"));
+        assert!(!valid_idempotency_key("request\nkey"));
     }
 
     #[test]
