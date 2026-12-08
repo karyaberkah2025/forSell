@@ -277,6 +277,17 @@ jobs:
           sudo test "$(sudo stat -c '%a' "/var/lib/forsell/jobs/$job_id.json")" = "600"
           sudo test "$(sudo stat -c '%u' "/var/lib/forsell/jobs/$job_id.json")" = "$(id -u bedrock-api)"
           echo "ASYNC_RESEARCH_API_DURABLE_PRIVATE_PERSISTENCE=PASS"
+          cancel_code=$(curl -sS -o /tmp/forsell-research-terminal-cancel.json -w '%{http_code}' \
+            -H "Authorization: Bearer $token" -X DELETE \
+            "http://127.0.0.1:8080/v1/research/$job_id")
+          test "$cancel_code" = "409"
+          python3 - <<'PY'
+          import json
+          with open("/tmp/forsell-research-terminal-cancel.json", encoding="utf-8") as stream:
+              response = json.load(stream)
+          assert response["error"]["code"] == "RESEARCH_JOB_TERMINAL", response
+          print("ASYNC_RESEARCH_API_TERMINAL_CANCELLATION_GUARD=PASS")
+          PY
           sudo test -s /var/lib/forsell/research/graph-memory.sqlite3
           test -n "$(sudo find /var/lib/forsell/research -type f -name '*.json' -print -quit)"
       - name: Verify end-to-end Rust API to QEMU guest lifecycle
