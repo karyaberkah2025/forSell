@@ -18,6 +18,8 @@ on:
     paths:
       - "api/**"
       - "bedrock/**"
+      - "forsell_control/**"
+      - "integrations/forsell/deploy/**"
       - "deploy/**"
       - "spec/**"
       - "tests/bedrock/**"
@@ -116,21 +118,18 @@ jobs:
           EOF
           chmod +x init
           find . | sudo cpio -o -H newc -R 0:0 2>/dev/null | gzip > /tmp/initramfs.gz
-      - name: Install privileged launcher
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build, install and smoke-test the integrated host runtime
         run: |
           set -e
           sudo sh integrations/forsell/deploy/install.sh
+          sudo test -x /usr/local/bin/forsell-api
+          sudo test -r /opt/forsell/current/forsell_control/control_daemon.py
+          sudo test -r /opt/forsell/current/bedrock/monitor.py
+          sudo test -r /opt/forsell/current/engine/artifact_store.py
           sudo install -m 0644 -o root -g root /tmp/vmlinuz /var/lib/bedrock/img/vmlinuz
           sudo install -m 0644 -o root -g root /tmp/initramfs.gz /var/lib/bedrock/img/initramfs.gz
           sudo usermod -aG bedrock,bedrock-ctl runner
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build and install Rust API
-        run: |
-          cargo build --release --manifest-path api/Cargo.toml
-          sudo install -o root -g root -m 0755 api/target/release/forsell-api /usr/local/bin/forsell-api
-          sudo install -d -o root -g root -m 0755 /opt/forsell
-          sudo cp -a "$GITHUB_WORKSPACE"/. /opt/forsell/
-          sudo chown -R root:root /opt/forsell
       - name: Provision test-only service credentials
         run: |
           set -e
