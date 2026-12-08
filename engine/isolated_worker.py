@@ -194,6 +194,11 @@ def _worker_main() -> int:
     if _PBEExpr.__module__ != "engine.pbe":
         raise IsolatedWorkerError("PBE expression contract failed to preload")
     from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
+    # Preload the reviewed repository policy before Landlock restricts filesystem
+    # access. _install_seccomp reuses this cached module after confinement is active.
+    from sandbox import seccomp_policy as _repository_seccomp_policy
+    if not _repository_seccomp_policy.REQUIRED_WORKER_ALLOW_SYSCALLS:
+        raise IsolatedWorkerError("repository worker seccomp allowlist is empty")
 
     temporary_directory = os.environ.get("FORESELL_WORKER_TEMP")
     if not temporary_directory or not Path(temporary_directory).is_dir():
