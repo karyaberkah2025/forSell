@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Provision the root-owned aSelf TCB trust anchor consumed by forSell's backend."""
+"""Provision the root-owned aSelf TCB trust anchor consumed by the dedicated frontier-backend process."""
 from __future__ import annotations
 
 import argparse
@@ -22,8 +22,8 @@ _FINGERPRINT_RE = re.compile(r"[0-9a-f]{64}", re.ASCII)
 def derive_backend_config(
     tcb_config: dict,
     *,
-    api_uid: int,
-    api_gid: int,
+    backend_uid: int,
+    backend_gid: int,
     tcb_uid: int,
     tcb_gid: int,
 ) -> dict:
@@ -40,7 +40,7 @@ def derive_backend_config(
         raise ValueError("TCB daemon config is missing fields: " + ", ".join(missing))
     for name, expected in (
         ("tcb_uid", tcb_uid), ("tcb_gid", tcb_gid),
-        ("backend_uid", api_uid), ("backend_gid", api_gid),
+        ("backend_uid", backend_uid), ("backend_gid", backend_gid),
     ):
         value = tcb_config[name]
         if type(value) is not int or value != expected:
@@ -50,17 +50,17 @@ def derive_backend_config(
     worker_uid = tcb_config["worker_uid"]
     worker_gid = tcb_config["worker_gid"]
     if (
-        type(worker_uid) is not int or worker_uid <= 0 or worker_uid == api_uid
-        or type(worker_gid) is not int or worker_gid <= 0 or worker_gid == api_gid
+        type(worker_uid) is not int or worker_uid <= 0 or worker_uid == backend_uid
+        or type(worker_gid) is not int or worker_gid <= 0 or worker_gid == backend_gid
     ):
         raise ValueError("TCB worker UID/GID must be valid and distinct from the API backend")
     allowed = tcb_config["allowed_client_uids"]
     if (
         type(allowed) is not list
         or any(type(item) is not int or item <= 0 for item in allowed)
-        or api_uid not in allowed
+        or backend_uid not in allowed
     ):
-        raise ValueError("TCB allowed_client_uids must explicitly authorize the bedrock-api UID")
+        raise ValueError("TCB allowed_client_uids must explicitly authorize the frontier-backend UID")
     socket_path = tcb_config["socket_path"]
     if type(socket_path) is not str or Path(socket_path) != _EXPECTED_SOCKET:
         raise ValueError("TCB socket_path must be /run/frontier-tcb/control.sock")
@@ -182,7 +182,7 @@ def _write_root_owned_config(path: Path, config: dict) -> None:
 def provision(*, check_only: bool = False) -> dict:
     if os.geteuid() != 0:
         raise PermissionError("run this deployment command as root")
-    api = pwd.getpwnam("bedrock-api")
+    backend = pwd.getpwnam("frontier-backend")
     tcb = pwd.getpwnam("frontier-tcb")
     tcb_group = grp.getgrnam("frontier-tcb")
     if tcb.pw_gid != tcb_group.gr_gid:
@@ -190,8 +190,8 @@ def provision(*, check_only: bool = False) -> dict:
     tcb_config = _read_secure_json(_TCB_CONFIG, owner_uid=tcb.pw_uid, mode=0o400)
     backend_config = derive_backend_config(
         tcb_config,
-        api_uid=api.pw_uid,
-        api_gid=api.pw_gid,
+        backend_uid=backend.pw_uid,
+        backend_gid=backend.pw_gid,
         tcb_uid=tcb.pw_uid,
         tcb_gid=tcb.pw_gid,
     )
@@ -199,7 +199,7 @@ def provision(*, check_only: bool = False) -> dict:
         Path(backend_config["socket_path"]),
         tcb_uid=tcb.pw_uid,
         tcb_gid=tcb.pw_gid,
-        backend_gid=api.pw_gid,
+        backend_gid=backend.pw_gid,
     )
     if check_only:
         current = _read_secure_json(_BACKEND_CONFIG, owner_uid=0, mode=0o644)
@@ -212,8 +212,9 @@ def provision(*, check_only: bool = False) -> dict:
     return {
         "schema": "FORESELL-TCB-BACKEND-CONFIGURATION-1",
         "status": status,
-        "api_uid": api.pw_uid,
-        "api_gid": api.pw_gid,
+        "backend_uid": backend.pw_uid,
+        "backend_gid": backend.pw_gid,
+        "api_peer_uid": pwd.getpwnam("bedrock-api").pw_uid,
         "tcb_uid": tcb.pw_uid,
         "socket_path": backend_config["socket_path"],
         "backend_config_path": str(_BACKEND_CONFIG),
