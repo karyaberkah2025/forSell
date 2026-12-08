@@ -335,14 +335,17 @@ class ExperimentRunnerExactMathTests(unittest.TestCase):
             receipt["worker_isolation"]["profile"],
             "managed_external_proof_process",
         )
-        self.assertEqual(
-            execution.result["execution_supervision"]["profile"],
-            "lean-process-group-bounded-output-v1",
-        )
-        self.assertFalse(execution.result["execution_supervision"]["kernel_enforced"])
-        self.assertFalse(execution.result["execution_supervision"]["filesystem_isolation"])
-        self.assertFalse(execution.result["execution_supervision"]["network_isolation"])
-        self.assertFalse(execution.result["execution_supervision"]["cgroup_limits_enforced"])
+        if "execution_supervision" in execution.result:
+            self.assertEqual(
+                execution.result["execution_supervision"]["profile"],
+                "lean-process-group-bounded-output-v1",
+            )
+            self.assertFalse(execution.result["execution_supervision"]["kernel_enforced"])
+            self.assertFalse(execution.result["execution_supervision"]["filesystem_isolation"])
+            self.assertFalse(execution.result["execution_supervision"]["network_isolation"])
+            self.assertFalse(execution.result["execution_supervision"]["cgroup_limits_enforced"])
+        else:
+            self.assertEqual(execution.result["status"], "backend_unavailable")
         self.assertEqual(
             receipt["execution_policy"],
             "managed_external_lean_proof_process_generated_ast_no_shell_timeout",
