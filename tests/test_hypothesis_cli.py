@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from engine.hypothesis_cli import load_request, load_request_bytes
+from engine.hypothesis_cli import load_request, load_request_bytes, main
 from engine.hypothesis_engine import HypothesisResearchRequest
 from engine.polynomial_research import PolynomialConjectureRequest
 
@@ -65,6 +69,61 @@ class HypothesisCliRequestTests(unittest.TestCase):
         self.assertIsInstance(request.polynomial_conjecture, PolynomialConjectureRequest)
         self.assertEqual(request.polynomial_conjecture.name, "square function")
         self.assertEqual(request.polynomial_conjecture.max_iterations, 4)
+
+    def test_main_runs_mathematical_stage_after_persisted_hypothesis_research(self):
+        polynomial = {
+            "schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
+            "name": "square function",
+            "training_examples": [{"input": {"x": 1}, "output": 1}],
+            "validation_examples": [{"input": {"x": 0}, "output": 0}],
+            "specification": {
+                "op": "mul",
+                "args": [
+                    {"op": "field", "value": ["x"]},
+                    {"op": "field", "value": ["x"]},
+                ],
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            request_path = root / "request.json"
+            request_path.write_text(json.dumps({
+                "schema": "FORESELL-HYPOTHESIS-REQUEST-1",
+                "question": "Research the supplied mathematical hypothesis",
+                "scope": "The mathematical stage uses only the explicit rational specification",
+                "polynomial_conjecture": polynomial,
+            }), encoding="utf-8")
+            output = io.StringIO()
+            hypothesis = SimpleNamespace(
+                run_id="a" * 64,
+                artifact_id="b" * 64,
+                to_dict=lambda: {"run_id": "a" * 64, "artifact_id": "b" * 64},
+            )
+            with (
+                patch(
+                    "engine.core.ResearchIntelligenceCore.run_hypothesis_research_from_environment",
+                    return_value=hypothesis,
+                ),
+                patch(
+                    "engine.core.ResearchIntelligenceCore.research_polynomial_conjecture",
+                    return_value={"status": "THEOREM_PROVED"},
+                ) as mathematical_stage,
+                contextlib.redirect_stdout(output),
+            ):
+                self.assertEqual(main([
+                    str(request_path), "--artifact-dir", str(root / "workspace"),
+                    "--no-literature",
+                ]), 0)
+            report = json.loads(output.getvalue())
+        self.assertEqual(report["mathematical_research"]["status"], "THEOREM_PROVED")
+        self.assertEqual(
+            mathematical_stage.call_args.kwargs["related_hypothesis_run_node_id"],
+            "research-run:" + "a" * 64,
+        )
+        self.assertEqual(
+            mathematical_stage.call_args.kwargs["related_hypothesis_artifact_id"],
+            "b" * 64,
+        )
 
     def test_stream_request_size_limit_is_enforced(self):
         with self.assertRaises(ValueError):
