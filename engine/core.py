@@ -921,7 +921,7 @@ class ResearchIntelligenceCore:
                 or any(type(item) is not dict for item in request.knowledge_context)):
             raise ValueError("request.knowledge_context must be a tuple of at most 64 dictionaries")
         try:
-            context_size = len(canonicalize_to_bytes(request.knowledge_context))
+            context_size = len(canonicalize_to_bytes(list(request.knowledge_context)))
         except (TypeError, ValueError, UnicodeEncodeError) as exc:
             raise ValueError("request.knowledge_context must contain canonical JSON values") from exc
         if context_size > MAX_REQUEST_CONTEXT_BYTES:
