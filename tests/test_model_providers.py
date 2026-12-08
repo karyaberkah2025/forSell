@@ -10,7 +10,6 @@ from engine.model_providers import (
     ModelProviderError,
     OpenAIResponsesClient,
     OpenAICompatibleChatClient,
-    OllamaChatClient,
     hypothesis_provider_from_environment,
     StructuredModelHypothesisProvider,
 )
@@ -429,15 +428,6 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         )
         self.assertEqual(len(provider.providers), 6)
 
-    def test_ollama_is_not_an_ensemble_member_but_remains_a_single_provider_option(self):
-        from unittest.mock import patch
-        from engine.model_providers import ModelProviderError, hypothesis_provider_from_environment
-        with patch.dict(os.environ, {
-            "FORESELL_REASONING_PROVIDER": "ensemble",
-            "FORESELL_ENSEMBLE_PROVIDERS": "openai,ollama",
-        }, clear=True):
-            with self.assertRaisesRegex(ModelProviderError, "unsupported provider"):
-                hypothesis_provider_from_environment()
 
 
 class OpenAICompatibleProviderTests(unittest.TestCase):
@@ -450,14 +440,14 @@ class OpenAICompatibleProviderTests(unittest.TestCase):
         })
         client = OpenAICompatibleChatClient(
             api_key="unit-test-key", model="deepseek-test",
-            base_url="https://api.deepseek.com", opener=opener,
+            base_url="http://127.0.0.1:18080/v1", opener=opener,
         )
         result = client.complete_json(
             "propose_hypotheses",
             {"question": "test a bounded arithmetic hypothesis", "scope": "unit vector"},
         )
         self.assertEqual(result, _hypothesis_response())
-        self.assertEqual(opener.request.full_url, "https://api.deepseek.com/chat/completions")
+        self.assertEqual(opener.request.full_url, "http://127.0.0.1:18080/v1/chat/completions")
         self.assertEqual(opener.request.get_header("Authorization"), "Bearer unit-test-key")
         body = json.loads(opener.request.data)
         self.assertEqual(body["response_format"], {"type": "json_object"})
@@ -525,19 +515,12 @@ class OpenAICompatibleProviderTests(unittest.TestCase):
             with self.assertRaises(ModelProviderError):
                 hypothesis_provider_from_environment(provider="qwen")
 
-    def test_ollama_local_adapter_requires_no_cloud_key_and_uses_schema_format(self):
-        opener = _CaptureOpener({
-            "done": True,
-            "message": {"role": "assistant", "content": json.dumps(_hypothesis_response())},
-        })
-        client = OllamaChatClient(model="local-model", opener=opener)
-        self.assertEqual(
-            client.complete_json("propose_hypotheses", {"question": "q", "scope": "s"}),
-            _hypothesis_response(),
-        )
-        self.assertEqual(opener.request.full_url, "http://127.0.0.1:11434/api/chat")
-        self.assertNotIn("Authorization", opener.request.headers)
-        self.assertFalse(json.loads(opener.request.data)["stream"])
+    def test_ollama_is_rejected_as_an_unsupported_provider(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(ModelProviderError, "provider must be one of"):
+                hypothesis_provider_from_environment(provider="ollama")
+
 
     def test_provider_base_url_rejects_non_loopback_plain_http_and_credentials(self):
         with self.assertRaises(ValueError):
