@@ -206,25 +206,63 @@ _PROFILES = (
 
 
 _DOMAIN_METHODS = {
+    # These identifiers are checked against ExperimentRunner's executable registry
+    # in tests/test_research_domains.py. A profile must never advertise a dead method.
     "quranic_studies": ("quran.arabic_text_statistics.v1",),
     "hadith_studies": ("hadith.isnad_structure_audit.v1",),
-    "computer_science": ("cs.dijkstra_shortest_path.v1", "cs.topological_sort.v1"),
+    "computer_science": (
+        "cs.dijkstra_shortest_path.v1",
+        "cs.topological_sort.v1",
+        "cs.strongly_connected_components.v1",
+    ),
     "pharmacy": ("pharmacy.one_compartment_iv_bolus.v1",),
-    "physics": ("physics.ideal_gas_law.v1", "physics.newton_second_law.v1"),
-    "biology": ("biology.exponential_growth.v1", "bioinformatics.dna_sequence_qc.v1"),
-    "chemistry": ("chemistry.molarity.v1", "chemistry.dilution.v1"),
+    "physics": (
+        "physics.ideal_gas_law.v1",
+        "physics.newton_second_law.v1",
+        "physics.scalar_ode.rk4.v1",
+    ),
+    "biology": (
+        "biology.exponential_growth.v1",
+        "biology.logistic_growth.v1",
+        "bioinformatics.dna_sequence_qc.v1",
+        "bioinformatics.translate_cds.v1",
+    ),
+    "chemistry": (
+        "chemistry.molarity.v1",
+        "chemistry.dilution.v1",
+        "chemistry.balance_reaction.v1",
+    ),
     "mathematics": (
-        "math.exact_rational.v1", "math.proof.polynomial_identity.v1",
+        "math.exact_rational.v1",
+        "math.decimal.high_precision.v1",
+        "math.matrix_multiply.v1",
+        "math.solve_linear_system.v1",
+        "math.rational_matrix_multiply.v1",
+        "math.rational_determinant.v1",
+        "math.rational_solve_linear_system.v1",
+        "math.rational_inverse.v1",
+        "math.rational_rank.v1",
+        "math.decimal_matrix_multiply.v1",
+        "math.decimal_solve_linear_system.v1",
+        "math.polynomial.derivative.v1",
+        "math.polynomial.antiderivative.v1",
+        "math.proof.polynomial_identity.v1",
+        "math.proof.verify_certificate.v1",
         "math.proof.lean4_mathlib.v1",
+        "pbe.apply.v1",
+        "pbe.synthesize.v1",
     ),
     "environment": ("environment.water_balance.v1",),
     "statistics": (
-        "statistics.descriptive.v1", "statistics.linear_regression_ols.v1",
+        "statistics.descriptive.v1",
+        "statistics.linear_regression_ols.v1",
         "statistics.permutation_mean_difference.v1",
         "statistics.random_effects_meta_analysis_dl.v1",
     ),
     "medicine": (
-        "clinical.diagnostic_accuracy_2x2.v1", "clinical.binary_outcome_effect.v1",
+        "clinical.diagnostic_accuracy_2x2.v1",
+        "clinical.binary_outcome_effect.v1",
+        "clinical.fisher_exact_2x2.v1",
     ),
 }
 
