@@ -22,6 +22,20 @@ class ResearchDomainProfileTests(unittest.TestCase):
         self.assertIn("does not by itself establish an empirical", instructions)
         self.assertIn("Do not attribute hadith to the Qur'an", instructions)
 
+    def test_quran_and_hadith_profiles_expose_registered_executable_method_ids(self):
+        context = research_domain_context(
+            "Qur'an Arabic text and hadith isnad analysis",
+        )
+        profiles = {item["domain_id"]: item for item in context["domains"]}
+        self.assertIn(
+            "quran.arabic_text_statistics.v1",
+            profiles["quranic_studies"]["method_ids"],
+        )
+        self.assertIn(
+            "hadith.isnad_structure_audit.v1",
+            profiles["hadith_studies"]["method_ids"],
+        )
+
     def test_indonesian_physics_and_computer_science_terms_are_recognized(self):
         domains = set(identify_research_domains(
             "Riset ilmu komputer dan fisika tentang simulasi sistem kompleks"
