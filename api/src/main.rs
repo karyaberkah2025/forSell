@@ -14,10 +14,7 @@ use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
     net::SocketAddr,
-    os::unix::{
-        fs::MetadataExt,
-        net::UnixStream,
-    },
+    os::unix::{fs::MetadataExt, net::UnixStream},
     path::PathBuf,
     process::{Command, Stdio},
     sync::{
