@@ -917,6 +917,15 @@ class ObsidianVault:
         if type(diagnostic) is not str:
             diagnostic = "No backend diagnostic was recorded."
         diagnostic = diagnostic[:4000]
+        execution_receipt = proof_details.get("execution_receipt")
+        receipt_digest = (
+            execution_receipt.get("receipt_sha256")
+            if type(execution_receipt) is dict else None
+        )
+        sandbox_enforced = (
+            execution_receipt.get("kernel_enforced_sandbox")
+            if type(execution_receipt) is dict else None
+        )
         title = "Formal proof — " + name.replace("\n", " ").replace("\r", " ")
         content = (
             "---\n"
@@ -950,6 +959,8 @@ class ObsidianVault:
             f"- Backend status: {status}\n"
             f"- Lean version: {version if isinstance(version, str) else 'not recorded'}\n"
             f"- Generated source SHA-256: {source_digest or 'not available'}\n"
+            f"- Execution receipt SHA-256: {receipt_digest or 'not recorded'}\\n"
+            f"- Kernel-enforced sandbox: {sandbox_enforced if isinstance(sandbox_enforced, bool) else 'not attested'}\\n"
             f"- Immutable proof artifact: {artifact_id}\n\n"
             "## Backend diagnostic\n\n"
             f"{diagnostic}\n"
