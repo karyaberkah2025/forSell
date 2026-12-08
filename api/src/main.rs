@@ -369,7 +369,7 @@ fn run_research(
         "acquire_literature": acquire_literature,
     });
     let mut request_bytes = serde_json::to_vec(&request).map_err(|_| ApiError::bad_request())?;
-    request_bytes.push(b'\\n');
+    request_bytes.push(b'\n');
     if request_bytes.len() > MAX_RESEARCH_REQUEST {
         return Err(ApiError::bad_request());
     }
