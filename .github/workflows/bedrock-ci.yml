@@ -168,6 +168,54 @@ jobs:
           assert response["error"]["code"] == "RESEARCH_FAILED", response
           print("RESEARCH_API_AUTH_AND_FAIL_CLOSED=PASS")
           PY
+      - name: Execute a complete provider-backed research job through the public API
+        run: |
+          set -e
+          python3 ci/mock_ollama.py >/tmp/forsell-mock-ollama.log 2>&1 &
+          echo $! >/tmp/forsell-mock-ollama.pid
+          python3 - <<'PY'
+          import socket
+          import time
+          for attempt in range(50):
+              try:
+                  with socket.create_connection(("127.0.0.1", 11434), timeout=0.2):
+                      break
+              except OSError:
+                  time.sleep(0.1)
+          else:
+              raise SystemExit("mock Ollama did not start")
+          PY
+          sudo sh -c "printf '%s\\n' \
+            'FORESELL_REASONING_PROVIDER=ollama' \
+            'FORESELL_OLLAMA_MODEL=forsell-ci-fixture' \
+            'FORESELL_OLLAMA_BASE_URL=http://127.0.0.1:11434' \
+            > /etc/forsell/research.env"
+          sudo chown root:bedrock-api /etc/forsell/research.env
+          sudo chmod 0640 /etc/forsell/research.env
+          sudo systemctl restart forsell-api.service
+          token=$(sudo cat /etc/forsell/api.token)
+          response=$(curl --max-time 300 -fsS \
+            -H "Authorization: Bearer $token" \
+            -H 'Content-Type: application/json' \
+            -d '{"question":"Compute the arithmetic mean of 1, 2 and 3, and test the competing claim that it equals 3.","scope":"Only the finite vector [1,2,3]; run one deterministic descriptive-statistics experiment.","max_iterations":1,"acquire_literature":false}' \
+            -X POST http://127.0.0.1:8080/v1/research)
+          printf '%s' "$response" >/tmp/forsell-research-result.json
+          python3 - <<'PY'
+          import json
+          with open("/tmp/forsell-research-result.json", encoding="utf-8") as stream:
+              report = json.load(stream)
+          assert report["schema"] == "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1", report
+          assert report["iteration_count"] == 1, report
+          assert report["observation_count"] == 1, report
+          statuses = {item["status"] for item in report["assessments"]}
+          assert statuses == {"supported_by_computation", "contradicted_by_computation"}, report
+          assert report["graph_event_chain_valid"] is True, report
+          assert report["graph_projection_valid"] is True, report
+          assert report["workspace_graph_nodes"] >= 1, report
+          print("RESEARCH_API_PROVIDER_EXECUTION_GRAPH_PERSISTENCE=PASS")
+          PY
+          sudo test -s /var/lib/forsell/research/graph-memory.sqlite3
+          test -n "$(sudo find /var/lib/forsell/research -type f -name '*.json' -print -quit)"
       - name: Verify end-to-end Rust API to QEMU guest lifecycle
         run: |
           set -e
