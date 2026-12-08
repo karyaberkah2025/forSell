@@ -359,6 +359,128 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     memory.close()
 
 
+    def test_islamic_source_scopes_survive_acquisition_into_graph_and_artifacts(self):
+        from unittest.mock import patch
+
+        captured = "2026-12-08T00:00:00Z"
+
+        def no_records(provider):
+            def search(query, **_options):
+                return LiteratureSearchResult(
+                    provider=provider, query=query, total_hits=0,
+                    records=(), captured_at=captured,
+                )
+            return search
+
+        def make_record(provider, record_id, source_type, metadata):
+            return LiteratureRecord(
+                provider=provider, record_id=record_id, title=record_id,
+                abstract="provider source text", authors=(), journal=None,
+                published_at=None, doi=None, uri="https://example.org/" + record_id,
+                source_type=source_type, peer_reviewed=None, source_metadata=metadata,
+            )
+
+        quran_text = make_record(
+            "Quran Foundation", "2:255", "quran_primary_text_search_result",
+            {"content_scope": "Qur'an primary text; verse key and Arabic text preserved"},
+        )
+        quran_hadith = make_record(
+            "Quran Foundation", "hadith:31:en", "hadith_primary_text",
+            {
+                "source_scope": "Quran Foundation hadith references linked to ayah 2:255",
+                "grade_scope": "transcribed source-provided gradings; not independently adjudicated",
+                "grades": [{"graded_by": "Source grader", "grade": "Sahih"}],
+            },
+        )
+        tafsir = make_record(
+            "Quran Foundation", "tafsir:169:2:255", "tafsir_secondary_interpretation",
+            {"source_scope": "named Tafsir resource; interpretation, not empirical evidence"},
+        )
+        sunnah_hadith = make_record(
+            "Sunnah.com", "sunnah:bukhari:5688", "hadith_primary_text",
+            {
+                "source_scope": "exact collection-number lookup; provider text transcription",
+                "grade_scope": "source-provided grader attributions; no independent grading performed",
+                "grades": [{"graded_by": "Named grader", "grade": "Sahih"}],
+            },
+        )
+
+        class QuranClient:
+            def search(self, query, **_options):
+                return LiteratureSearchResult(
+                    "Quran Foundation", query, 1, (quran_text,), captured,
+                )
+
+            def hadiths_by_ayah(self, ayah_key, **_options):
+                return LiteratureSearchResult(
+                    "Quran Foundation", ayah_key, 1, (quran_hadith,), captured,
+                )
+
+            def tafsir_by_ayah(self, ayah_key, resource_id):
+                return LiteratureSearchResult(
+                    "Quran Foundation", ayah_key, 1, (tafsir,), captured,
+                )
+
+        class SunnahClient:
+            def lookup_references(self, references):
+                self.references = references
+                return LiteratureSearchResult(
+                    "Sunnah.com", ",".join(references), 1, (sunnah_hadith,), captured,
+                )
+
+        sunnah_client = SunnahClient()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with ContentAddressedArtifactStore(root / "artifacts") as store:
+                memory = GraphMemory(root / "graph.sqlite3")
+                try:
+                    acquirer = LiteratureKnowledgeAcquirer(
+                        europe_pmc_search=no_records("Europe PMC"),
+                        arxiv_search=no_records("arXiv"),
+                        clinical_trials_search=no_records("ClinicalTrials.gov"),
+                        openalex_search=no_records("OpenAlex"),
+                    )
+                    with (
+                        patch("engine.quran_sources.quran_search_from_environment",
+                              return_value=QuranClient()),
+                        patch("engine.hadith_sources.sunnah_com_from_environment",
+                              return_value=sunnah_client),
+                        patch("engine.islamic_scholarship.catalog_search",
+                              return_value=LiteratureSearchResult(
+                                  "forSell Islamic Scholarship Catalog", "Qur'an tafsir", 0, (), captured,
+                              )),
+                    ):
+                        report = acquirer.acquire(
+                            "Qur'anic study and hadith reference Bukhari 5688 for ayah 2:255",
+                            scope="Quranic studies, tafsir and hadith criticism",
+                            artifact_store=store,
+                            graph_memory=memory,
+                        )
+
+                    self.assertEqual(set(sunnah_client.references), {"bukhari:5688"})
+                    self.assertEqual(len(report.source_node_ids), 4)
+                    by_type = {}
+                    for node_id in report.source_node_ids:
+                        node = memory.get_node(node_id)
+                        by_type[node.content["source_type"]] = node
+                        payload = store.get(
+                            "research.literature_record",
+                            node.content["source_artifact_id"],
+                        )
+                        self.assertEqual(payload["content_scope"], node.content["content_scope"])
+                    self.assertIn("Arabic text", by_type["quran_primary_text_search_result"].content["content_scope"])
+                    self.assertIn("not independently adjudicated",
+                                  by_type["hadith_primary_text"].content["content_scope"])
+                    self.assertIn("interpretation, not empirical evidence",
+                                  by_type["tafsir_secondary_interpretation"].content["content_scope"])
+                    self.assertIn("not independently adjudicated",
+                                  by_type["hadith_primary_text"].content["content_scope"])
+                    self.assertEqual(memory.verify_event_chain(), ())
+                    self.assertEqual(memory.verify_projection(), ())
+                finally:
+                    memory.close()
+
+
     def test_literature_routing_uses_scope_when_question_is_short(self):
         from unittest.mock import patch
 
@@ -383,14 +505,14 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
             def hadiths_by_ayah(self, ayah_key, **_options):
                 quran_calls["hadith"].append(ayah_key)
                 return LiteratureSearchResult(
-                    provider="Quran Foundation Hadith", query=ayah_key, total_hits=0,
+                    provider="Quran Foundation", query=ayah_key, total_hits=0,
                     records=(), captured_at="2026-12-07T00:00:00Z",
                 )
 
             def tafsir_by_ayah(self, ayah_key, resource_id):
                 quran_calls["tafsir"].append((ayah_key, resource_id))
                 return LiteratureSearchResult(
-                    provider="Quran Foundation Tafsir", query=ayah_key, total_hits=0,
+                    provider="Quran Foundation", query=ayah_key, total_hits=0,
                     records=(), captured_at="2026-12-07T00:00:00Z",
                 )
 
@@ -430,8 +552,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     }
                     self.assertIn("forSell Islamic Scholarship Catalog", providers)
                     self.assertIn("Quran Foundation", providers)
-                    self.assertIn("Quran Foundation Hadith", providers)
-                    self.assertIn("Quran Foundation Tafsir", providers)
+                    self.assertEqual(providers.count("Quran Foundation"), 1)
                     self.assertTrue(any("2:255" in query for query in quran_calls["search"]))
                     self.assertEqual(quran_calls["hadith"], ["2:255"])
                     self.assertEqual(set(quran_calls["tafsir"]), {("2:255", 169), ("2:255", 168)})
