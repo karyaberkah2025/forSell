@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from engine.hypothesis_cli import load_request
+from engine.hypothesis_cli import load_request, load_request_bytes
 from engine.hypothesis_engine import HypothesisResearchRequest
 
 
@@ -25,6 +25,21 @@ class HypothesisCliRequestTests(unittest.TestCase):
         self.assertIsInstance(request, HypothesisResearchRequest)
         self.assertEqual(request.question, "Does the mean of [1,2,3] equal 2?")
         self.assertEqual(iterations, 4)
+
+    def test_loads_bounded_request_from_api_stream_bytes(self):
+        payload = json.dumps({
+            "schema": "FORESELL-HYPOTHESIS-REQUEST-1",
+            "question": "Can the registered method reproduce the supplied result?",
+            "scope": "Only the supplied deterministic data.",
+            "max_iterations": 2,
+        }).encode("utf-8")
+        request, iterations = load_request_bytes(payload)
+        self.assertEqual(request.question, "Can the registered method reproduce the supplied result?")
+        self.assertEqual(iterations, 2)
+
+    def test_stream_request_size_limit_is_enforced(self):
+        with self.assertRaises(ValueError):
+            load_request_bytes(b"x" * (64 * 1024 + 1))
 
     def test_rejects_unsupported_fields_and_wrong_schema(self):
         with tempfile.TemporaryDirectory() as directory:
