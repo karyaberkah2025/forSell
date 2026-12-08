@@ -541,6 +541,7 @@ class ObsidianVaultTests(unittest.TestCase):
             "status": "THEOREM_PROVED",
             "proof_method": "lean4_mathlib_kernel",
             "theorem_statement": "forall x : Q, x * x = x^2",
+            "conjecture_statement": "forall x : Q, x * x = x^2",
             "candidate_expression": "mul(x, x)",
             "specification_expression": "mul(x, x)",
             "what_was_proved": "Polynomial identity over Q.",
