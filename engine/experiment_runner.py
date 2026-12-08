@@ -421,7 +421,10 @@ def _linear_regression(inputs: tuple[Any, ...], parameters: dict[str, Any],
         y_mean_normalized - normalized_slope * x_mean_normalized
     )
     normalized_residuals = [
-        observed - (y_mean_normalized + normalized_slope * predictor)
+        observed - (
+            y_mean_normalized
+            + normalized_slope * (predictor - x_mean_normalized)
+        )
         for predictor, observed in zip(x_normalized, y_normalized)
     ]
     normalized_sse = math.fsum(item * item for item in normalized_residuals)
