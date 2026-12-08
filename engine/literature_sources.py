@@ -181,11 +181,11 @@ def _literature_search_source_scope(result: LiteratureSearchResult) -> str:
         record.source_type for record in result.records
         if type(record.source_type) is str and record.source_type
     })
+    if result.provider == "Quran Foundation Hadith":
+        return "Quran Foundation Content API hadith primary-text endpoint linked to an explicit ayah"
+    if result.provider == "Quran Foundation Tafsir":
+        return "Quran Foundation Content API named secondary tafsir endpoint; interpretation, not empirical evidence"
     if result.provider == "Quran Foundation":
-        if "tafsir_secondary_interpretation" in source_types:
-            return "mixed Quran primary-text, hadith and/or named tafsir records; see source_types"
-        if "hadith_primary_text" in source_types:
-            return "Quran Foundation hadith primary-text records linked to an ayah"
         return "Qur'an primary-text search results; not tafsir or fatwa"
     if result.provider == "Sunnah.com":
         return "exact-reference hadith primary-text lookup; source-provided gradings are not independently adjudicated"
