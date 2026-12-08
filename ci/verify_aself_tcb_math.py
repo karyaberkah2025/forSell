@@ -49,7 +49,9 @@ def run_acceptance() -> dict:
     with tempfile.TemporaryDirectory(prefix="forsell-tcb-math-") as temporary:
         store = ContentAddressedArtifactStore(Path(temporary) / "artifacts")
         try:
-            job = LanePExecutor.from_host(store).execute(
+            job = LanePExecutor.from_host(
+                store, workspace_root=Path(temporary) / "workspaces",
+            ).execute(
                 source,
                 canonicalize_to_bytes({"left": left, "right": right}),
             )
