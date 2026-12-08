@@ -176,5 +176,74 @@ class ComputerScienceExtensionTests(unittest.TestCase):
             })
 
 
+class RandomEffectsMetaAnalysisTests(unittest.TestCase):
+    def test_fixed_and_random_effects_match_reference_two_study_example(self):
+        from engine.scientific_extensions import random_effects_meta_analysis
+
+        result = random_effects_meta_analysis({"studies": [
+            {"study_id": "A", "effect": "0.2", "standard_error": "0.1"},
+            {"study_id": "B", "effect": "0.5", "standard_error": "0.2"},
+        ]})
+        fixed = result["fixed_effect"]
+        random = result["random_effects_der_simonian_laird"]
+        self.assertAlmostEqual(fixed["estimate"], 0.26, places=12)
+        self.assertAlmostEqual(fixed["standard_error"], (80 ** -0.5), places=12)
+        self.assertAlmostEqual(result["heterogeneity"]["cochran_q"], 1.8, places=12)
+        self.assertEqual(result["heterogeneity"]["degrees_of_freedom"], 1)
+        self.assertAlmostEqual(
+            random["between_study_variance_tau_squared"], 0.005, places=12,
+        )
+        self.assertAlmostEqual(random["estimate"], 0.35, places=12)
+        self.assertAlmostEqual(random["standard_error"], (1 / 150) ** 0.5, places=12)
+        self.assertAlmostEqual(result["heterogeneity"]["i_squared_percent"], 44.4444444444, places=8)
+        self.assertGreater(fixed["two_sided_p_value_normal_approximation"], 0.0)
+        self.assertIn("verification_scope", result)
+
+    def test_homogeneous_studies_have_zero_tau_and_equal_pooled_estimators(self):
+        from engine.scientific_extensions import random_effects_meta_analysis
+
+        result = random_effects_meta_analysis({"studies": [
+            {"study_id": "A", "effect": "1", "standard_error": "0.5"},
+            {"study_id": "B", "effect": "1", "standard_error": "0.25"},
+        ]})
+        self.assertEqual(
+            result["random_effects_der_simonian_laird"]["between_study_variance_tau_squared"],
+            0.0,
+        )
+        self.assertAlmostEqual(
+            result["fixed_effect"]["estimate"],
+            result["random_effects_der_simonian_laird"]["estimate"],
+        )
+        self.assertEqual(result["heterogeneity"]["i_squared_percent"], 0.0)
+
+    def test_meta_analysis_rejects_invalid_or_dependent_study_records(self):
+        from engine.scientific_extensions import random_effects_meta_analysis
+        from engine.scientific_methods import ScientificMethodError
+
+        valid = [
+            {"study_id": "A", "effect": "0.2", "standard_error": "0.1"},
+            {"study_id": "B", "effect": "0.5", "standard_error": "0.2"},
+        ]
+        invalid = [
+            [],
+            [valid[0]],
+            [valid[0], {**valid[1], "study_id": "A"}],
+            [valid[0], {**valid[1], "standard_error": "0"}],
+            [valid[0], {**valid[1], "effect": "NaN"}],
+            [valid[0], {**valid[1], "extra": "unsupported"}],
+        ]
+        for studies in invalid:
+            with self.subTest(studies=studies), self.assertRaises(ScientificMethodError):
+                random_effects_meta_analysis({"studies": studies})
+
+    def test_meta_analysis_is_registered_in_the_scientific_extension_registry(self):
+        from engine.scientific_extensions import registered_extended_methods
+
+        self.assertIn(
+            "statistics.random_effects_meta_analysis_dl.v1",
+            registered_extended_methods(),
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
