@@ -232,6 +232,127 @@ class AnthropicMessagesProviderTests(unittest.TestCase):
             client._complete("system", "prompt", {"type": "object"})
 
 
+class MultiModelResearchProviderTests(unittest.TestCase):
+    def test_hypotheses_are_merged_and_model_disagreement_is_inconclusive(self):
+        from engine.hypothesis_engine import (
+            ExperimentPlan, HypothesisAssessment, HypothesisCritique, HypothesisDraft,
+        )
+        from engine.model_providers import MultiModelHypothesisResearchProvider
+
+        hypothesis_id = "a" * 64
+
+        class Member:
+            def __init__(self, name, status):
+                self.name = name
+                self.status = status
+
+            def propose_hypotheses(self, request, knowledge_context):
+                return (HypothesisDraft(
+                    title="Candidate",
+                    statement="A testable claim",
+                    rationale=self.name + " rationale",
+                    predictions=("prediction " + self.name,),
+                    falsification_conditions=("falsifier " + self.name,),
+                ),)
+
+            def design_experiments(self, request, hypotheses, observations, available_methods, iteration):
+                return (ExperimentPlan(
+                    name="test plan",
+                    method="statistics.descriptive.v1",
+                    input_payload={"values": [1, 2, 3]},
+                    parameters={},
+                    hypothesis_ids=(hypothesis_id,),
+                    rationale=self.name + " plan",
+                ),)
+
+            def evaluate_results(self, request, hypotheses, observations, iteration):
+                return (HypothesisAssessment(
+                    hypothesis_id=hypothesis_id,
+                    status=self.status,
+                    rationale=self.name + " assessment",
+                    confidence=0.8 if self.name == "gpt" else 0.6,
+                    observation_ids=("b" * 64,),
+                ),)
+
+            def adversarial_critique(self, request, hypotheses, observations, assessments, iteration):
+                return (HypothesisCritique(
+                    hypothesis_id=hypothesis_id,
+                    weaknesses=(self.name + " weakness",),
+                    alternative_explanations=(self.name + " alternative",),
+                    discriminating_tests=(self.name + " test",),
+                ),)
+
+            def revise_hypotheses(self, request, hypotheses, assessments, critiques, observations, iteration):
+                return self.propose_hypotheses(request, ())
+
+        ensemble = MultiModelHypothesisResearchProvider({
+            "gpt": Member("gpt", "supported_by_computation"),
+            "claude": Member("claude", "contradicted_by_computation"),
+        })
+        request = type("Request", (), {"question": "q", "scope": "s"})()
+        proposals = ensemble.propose_hypotheses(request, ())
+        self.assertEqual(len(proposals), 1)
+        self.assertIn("gpt rationale", proposals[0].rationale)
+        self.assertIn("claude rationale", proposals[0].rationale)
+        self.assertEqual(set(proposals[0].predictions), {"prediction gpt", "prediction claude"})
+
+        plans = ensemble.design_experiments(request, (), (), ("statistics.descriptive.v1",), 1)
+        self.assertEqual(len(plans), 1)
+        self.assertIn("claude", plans[0].rationale)
+        self.assertIn("gpt", plans[0].rationale)
+
+        assessments = ensemble.evaluate_results(request, (), (), 1)
+        self.assertEqual(assessments[0].status, "inconclusive")
+        self.assertEqual(assessments[0].confidence, 0.6)
+
+        critiques = ensemble.adversarial_critique(request, (), (), assessments, 1)
+        self.assertEqual(set(critiques[0].weaknesses), {"gpt weakness", "claude weakness"})
+        revisions = ensemble.revise_hypotheses(request, (), assessments, critiques, (), 1)
+        self.assertEqual(len(revisions), 1)
+
+    def test_ensemble_fails_closed_if_one_provider_fails(self):
+        from engine.model_providers import ModelProviderError, MultiModelHypothesisResearchProvider
+
+        class Member:
+            def propose_hypotheses(self, request, knowledge_context):
+                raise RuntimeError("provider unavailable")
+
+        class Healthy(Member):
+            def propose_hypotheses(self, request, knowledge_context):
+                return ()
+
+        ensemble = MultiModelHypothesisResearchProvider({
+            "claude": Member(),
+            "gpt": Healthy(),
+        })
+        request = type("Request", (), {"question": "q", "scope": "s"})()
+        with self.assertRaisesRegex(ModelProviderError, "claude failed"):
+            ensemble.propose_hypotheses(request, ())
+
+    def test_factory_builds_gpt_claude_gemini_ensemble_without_live_calls(self):
+        from unittest.mock import patch
+        from engine.model_providers import (
+            MultiModelHypothesisResearchProvider, hypothesis_provider_from_environment,
+        )
+        settings = {
+            "FORESELL_OPENAI_API_KEY": "gpt-key",
+            "FORESELL_OPENAI_MODEL": "gpt-test",
+            "FORESELL_ANTHROPIC_API_KEY": "claude-key",
+            "FORESELL_ANTHROPIC_MODEL": "claude-test",
+            "FORESELL_GEMINI_API_KEY": "gemini-key",
+            "FORESELL_GEMINI_MODEL": "gemini-test",
+            "FORESELL_REASONING_PROVIDER": "ensemble",
+            "FORESELL_ENSEMBLE_PROVIDERS": "openai,anthropic,gemini",
+        }
+        with patch.dict(os.environ, settings, clear=True):
+            provider = hypothesis_provider_from_environment()
+        self.assertIsInstance(provider, MultiModelHypothesisResearchProvider)
+        self.assertEqual(
+            tuple(name for name, _ in provider.providers),
+            ("anthropic", "gemini", "openai"),
+        )
+
+
 class OpenAICompatibleProviderTests(unittest.TestCase):
     def test_chat_completions_json_mode_and_local_schema_validation(self):
         opener = _CaptureOpener({
