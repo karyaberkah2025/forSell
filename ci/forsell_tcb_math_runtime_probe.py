@@ -510,7 +510,7 @@ worker_source = (
     "print(str(__import__('os').getuid()) + ':' + str(__import__('os').getgid()))"
 )
 worker_source_id = artifact_store.put(
-    "worker-source", canonicalize_to_bytes({"source": worker_source})
+    "worker-source", canonicalize_to_bytes({{"source": worker_source}})
 )
 worker_input_id = artifact_store.put("worker-input", b"{{}}")
 worker_binding = client.policy_binding()["tcb_execution"]
@@ -542,7 +542,7 @@ if (
 ):
     raise RuntimeError(
         "production Lane P worker failed the real aSelf TCB execution contract: "
-        + repr({
+        + repr({{
             "execution_status": worker_result.execution_status,
             "exit_code": worker_result.exit_code,
             "isolation_status": worker_result.isolation_status,
@@ -552,9 +552,9 @@ if (
             "worker_uid": observed_worker_uid,
             "worker_gid": observed_worker_gid,
             "tcb_attestation_artifact_id": worker_result.tcb_attestation_artifact_id,
-        })
+        }})
     )
-worker_launch = {
+worker_launch = {{
     "status": "VERIFIED",
     "execution_location": "aSelf_TCB_Lane_P",
     "run_id": worker_result.run_id,
@@ -566,7 +566,7 @@ worker_launch = {
     "termination_verified": worker_result.termination_verified,
     "cgroup_removed": worker_result.cgroup_removed,
     "tcb_attestation_artifact_id": worker_result.tcb_attestation_artifact_id,
-}
+}}
 math_worker_source_path = Path({str(repo_path)!r}) / "engine" / "polynomial_tcb_worker.py"
 math_worker_source = math_worker_source_path.read_text(encoding="utf-8")
 math_x = {{"op": "var", "name": "x"}}
