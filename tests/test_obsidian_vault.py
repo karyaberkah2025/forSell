@@ -534,5 +534,49 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertEqual({note.path for note in notes}, {"A.md", "B.md", "C.md"})
 
 
+    def test_polynomial_research_note_explains_theorem_and_counterexample_trace(self):
+        execution = {
+            "schema": "FORESELL-POLYNOMIAL-CEGIS-RESEARCH-1",
+            "name": "sparse square conjecture",
+            "status": "THEOREM_PROVED",
+            "proof_method": "lean4_mathlib_kernel",
+            "theorem_statement": "forall x : Q, x * x = x^2",
+            "candidate_expression": "mul(x, x)",
+            "specification_expression": "mul(x, x)",
+            "what_was_proved": "Polynomial identity over Q.",
+            "what_was_not_proved": "No empirical claim was established.",
+            "termination_reason": "Lean kernel accepted the generated polynomial identity",
+            "iterations": [{
+                "iteration": 1,
+                "synthesis_artifact_id": "a" * 64,
+                "candidate_verified_on_finite_examples": True,
+                "formal_proof_status": "rejected",
+                "counterexample": {
+                    "input": {"x": -2},
+                    "expected": 4,
+                    "actual": -2,
+                    "verification": "exact_rational_evaluation",
+                },
+            }],
+            "counterexamples_added": 1,
+            "formal_proof_artifact_id": "c" * 64,
+            "artifact_id": "b" * 64,
+            "graph_node_id": "polynomial-research:" + "b" * 64,
+            "execution_receipt_sha256": "d" * 64,
+        }
+        path = self.vault.publish_polynomial_research_execution(execution)
+        note = (self.root / path).read_text(encoding="utf-8")
+        self.assertEqual(path, "mathematics/research_runs/" + "b" * 20 + ".md")
+        self.assertIn("Research status:** THEOREM_PROVED", note)
+        self.assertIn("forall x : Q, x * x = x^2", note)
+        self.assertIn("Exact counterexample input", note)
+        self.assertIn('"x": -2', note)
+        self.assertIn("Specification value: `4`", note)
+        self.assertIn("Candidate value: `-2`", note)
+        self.assertIn("Execution receipt SHA-256: " + "d" * 64, note)
+        self.assertIn("No empirical claim was established.", note)
+        self.assertEqual(self.memory.verify_event_chain(), ())
+
+
 if __name__ == "__main__":
     unittest.main()
