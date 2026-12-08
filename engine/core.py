@@ -742,6 +742,8 @@ class ResearchIntelligenceCore:
                 "artifact_id": artifact_id,
                 "program": _pbe_expr_dict(program),
                 "specification": _pbe_expr_dict(specification),
+                "program_expression": render_pbe(program),
+                "specification_expression": render_pbe(specification),
                 "related_synthesis_artifact_id": related_synthesis_artifact_id,
                 **proof,
             }
