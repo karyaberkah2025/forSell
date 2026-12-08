@@ -551,7 +551,7 @@ def _validated_base_url(value: str, *, allow_loopback_http: bool = False) -> str
         not allow_loopback_http
         or parsed.hostname.casefold() not in {"127.0.0.1", "localhost", "::1"}
     ):
-        raise ValueError("unencrypted HTTP is only permitted for a loopback Ollama endpoint")
+        raise ValueError("unencrypted HTTP is only permitted for a loopback provider endpoint")
     if parsed.path.endswith("/chat/completions") or parsed.path.endswith("/api/chat"):
         raise ValueError("configure the provider base URL, not the final request endpoint")
     return value.rstrip("/")
@@ -569,7 +569,7 @@ class OpenAICompatibleChatClient(_StructuredModelClient):
         if type(api_key) is not str or not api_key.strip() or len(api_key) > 16_384:
             raise ValueError("provider API key must be a non-empty string")
         self._api_key = api_key.strip()
-        self.base_url = _validated_base_url(base_url)
+        self.base_url = _validated_base_url(base_url, allow_loopback_http=True)
         super().__init__(
             model=model, max_output_tokens=max_output_tokens,
             timeout_seconds=timeout_seconds, opener=opener,
@@ -606,51 +606,6 @@ class OpenAICompatibleChatClient(_StructuredModelClient):
             raise ModelProviderError("Chat Completions response is missing message.content")
         if not message["content"].strip():
             raise ModelProviderError("Chat Completions returned empty JSON content")
-        return message["content"]
-
-
-class OllamaChatClient(_StructuredModelClient):
-    """Local Ollama model adapter; no cloud API key is used."""
-    def __init__(
-        self, *, model: str, base_url: str = "http://127.0.0.1:11434",
-        max_output_tokens: int = 4_000, timeout_seconds: int = 60, opener=None,
-    ):
-        self.base_url = _validated_base_url(base_url, allow_loopback_http=True)
-        super().__init__(
-            model=model, max_output_tokens=max_output_tokens,
-            timeout_seconds=timeout_seconds, opener=opener,
-        )
-
-    @classmethod
-    def from_environment(cls, **kwargs):
-        model = kwargs.pop("model", None) or _required_env("FORESELL_OLLAMA_MODEL")
-        base_url = os.environ.get("FORESELL_OLLAMA_BASE_URL", "http://127.0.0.1:11434")
-        return cls(model=model, base_url=base_url, **kwargs)
-
-    def _complete(self, system: str, prompt: str, schema: dict[str, Any]) -> str:
-        response = _http_json(
-            self.base_url + "/api/chat",
-            {
-                "model": self.model,
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": prompt},
-                ],
-                "format": schema,
-                "stream": False,
-                "options": {"num_predict": self.max_output_tokens},
-            },
-            headers={},
-            timeout_seconds=self.timeout_seconds,
-            opener=self._opener,
-        )
-        if response.get("done") is not True:
-            raise ModelProviderError("Ollama did not complete the local generation")
-        message = response.get("message")
-        if type(message) is not dict or type(message.get("content")) is not str:
-            raise ModelProviderError("Ollama response is missing message.content")
-        if not message["content"].strip():
-            raise ModelProviderError("Ollama returned empty JSON content")
         return message["content"]
 
 
@@ -1095,8 +1050,6 @@ def hypothesis_provider_from_environment(
         client = OpenAIResponsesClient.from_environment(model=model, **common)
     elif selected == "anthropic":
         client = AnthropicMessagesClient.from_environment(model=model, **common)
-    elif selected == "ollama":
-        client = OllamaChatClient.from_environment(model=model, **common)
     else:
         configurations = {
             "deepseek": (
@@ -1119,7 +1072,7 @@ def hypothesis_provider_from_environment(
         }
         if selected not in configurations:
             raise ModelProviderError(
-                "provider must be one of: openai, anthropic, deepseek, gemini, qwen, grok, ollama"
+                "provider must be one of: openai, anthropic, deepseek, gemini, qwen, grok, ensemble"
             )
         key_name, model_name, base_name, default_base = configurations[selected]
         api_key = _required_env(key_name)
