@@ -734,12 +734,33 @@ class ResearchIntelligenceCore:
                     "PROVES_EQUIVALENCE_OF",
                     {"artifact_id": artifact_id, "proved": proof["proved"]},
                 )
+        published_note_path = None
+        if self._obsidian_vault is not None:
+            publication = {
+                "schema": "FORESELL-PBE-FORMAL-PROOF-EXECUTION-1",
+                "name": name,
+                "artifact_id": artifact_id,
+                "program": _pbe_expr_dict(program),
+                "specification": _pbe_expr_dict(specification),
+                "related_synthesis_artifact_id": related_synthesis_artifact_id,
+                **proof,
+            }
+            try:
+                published_note_path = self._obsidian_vault.publish_formal_proof_execution(
+                    publication
+                )
+            except Exception as exc:
+                raise ResearchExecutionError(
+                    ResearchStage.PUBLISHED,
+                    f"formal proof Obsidian publication failed: {type(exc).__name__}: {exc}",
+                ) from exc
         return {
             "schema": "FORESELL-PBE-FORMAL-PROOF-EXECUTION-1",
             "name": name,
             "artifact_id": artifact_id,
             "graph_node_id": node_id,
             "related_synthesis_artifact_id": related_synthesis_artifact_id,
+            "published_note_path": published_note_path,
             **proof,
         }
 
