@@ -112,7 +112,14 @@ def catalog_search(query: str, *, max_results: int = 12) -> LiteratureSearchResu
         raise ValueError("query must be 1 to 512 characters")
     if type(max_results) is not int or not 1 <= max_results <= 50:
         raise ValueError("max_results must be in [1, 50]")
-    tokens = tuple(token for token in query.casefold().split() if len(token) > 2)
+    stopwords = {
+        "a", "an", "and", "or", "the", "of", "for", "to", "in", "on",
+        "dan", "atau", "yang", "tentang", "untuk", "dengan", "pada", "dari",
+    }
+    tokens = tuple(
+        token for token in query.casefold().split()
+        if len(token) > 2 and token not in stopwords
+    )
     ranked = []
     for work in _CATALOG:
         haystack = " ".join((
