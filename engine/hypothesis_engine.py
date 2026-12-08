@@ -230,6 +230,7 @@ class HypothesisResearchResult:
     termination_reason: str
     evidence_level: str = "computational"
     empirical_validation: str = "not_performed"
+    published_note_path: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -261,6 +262,7 @@ class HypothesisResearchResult:
             "termination_reason": self.termination_reason,
             "evidence_level": self.evidence_level,
             "empirical_validation": self.empirical_validation,
+            "published_note_path": self.published_note_path,
         }
 
 
@@ -729,10 +731,13 @@ class HypothesisResearchEngine:
                     "evidence_level": "computational",
                     "empirical_validation": "not_performed",
                 })
+            published_note_path = None
             vault = getattr(self._core, "_obsidian_vault", None)
             if vault is not None:
                 try:
-                    vault.publish_hypothesis_research_execution(summary, artifact_id)
+                    published_note_path = vault.publish_hypothesis_research_execution(
+                        summary, artifact_id,
+                    )
                 except Exception as exc:
                     raise HypothesisResearchError(
                         "hypothesis report publication failed: "
@@ -747,6 +752,7 @@ class HypothesisResearchEngine:
                 assessments=final_assessments,
                 critiques=final_critiques,
                 termination_reason=termination_reason,
+                published_note_path=published_note_path,
             )
 
         except Exception as exc:
