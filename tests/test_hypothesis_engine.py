@@ -388,6 +388,8 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         )
 
         relative = "hypotheses/" + result.run_id[:20] + ".md"
+        self.assertEqual(result.published_note_path, relative)
+        self.assertEqual(result.to_dict()["published_note_path"], relative)
         report = vault_root / relative
         self.assertTrue(report.is_file())
         report_text = report.read_text(encoding="utf-8")
