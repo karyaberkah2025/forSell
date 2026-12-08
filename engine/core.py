@@ -668,6 +668,36 @@ class ResearchIntelligenceCore:
             name, result, artifact_id, node_id, related_research_result_id, note_path
         )
 
+    def research_polynomial_conjecture(
+        self,
+        name: str,
+        training_examples: tuple[PBEExample, ...],
+        validation_examples: tuple[PBEExample, ...],
+        specification: PBEExpr,
+        *,
+        config: SynthesisConfig | None = None,
+        max_iterations: int = 4,
+        max_counterexample_evaluations: int = 25_000,
+    ) -> dict[str, Any]:
+        """Run counterexample-guided synthesis, exact rational checking, and Lean proof.
+
+        This capability is limited to the supported polynomial PBE grammar over Q.
+        It treats the supplied symbolic specification as an explicit assumption;
+        it does not convert finite observations into a universal theorem.
+        """
+        from engine.polynomial_research import PolynomialConjectureEngine
+
+        execution = PolynomialConjectureEngine(self).run(
+            name,
+            training_examples,
+            validation_examples,
+            specification,
+            config=config,
+            max_iterations=max_iterations,
+            max_counterexample_evaluations=max_counterexample_evaluations,
+        )
+        return execution.to_dict()
+
     def prove_program_equivalence(
         self,
         name: str,
