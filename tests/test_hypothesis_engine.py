@@ -368,5 +368,39 @@ class HypothesisResearchEngineTests(unittest.TestCase):
             )
 
 
+    def test_hypothesis_research_report_is_published_and_linked_to_graph_memory(self):
+        from pathlib import Path
+        from engine.obsidian_vault import ObsidianVault
+
+        vault_root = Path(self.temp.name) / "vault"
+        vault_root.mkdir()
+        vault = ObsidianVault(vault_root, self.core.graph_memory)
+        core = ResearchIntelligenceCore(
+            self.store, graph_memory=self.core.graph_memory, obsidian_vault=vault,
+        )
+        result = core.run_hypothesis_research(
+            HypothesisResearchRequest(
+                question="Is the arithmetic mean of [1, 2, 3, 4, 5] equal to 3?",
+                scope="Only the fixed input vector.",
+            ),
+            DeterministicResearchProvider(),
+            max_iterations=1,
+        )
+
+        relative = "hypotheses/" + result.run_id[:20] + ".md"
+        report = vault_root / relative
+        self.assertTrue(report.is_file())
+        report_text = report.read_text(encoding="utf-8")
+        self.assertIn(result.artifact_id, report_text)
+        self.assertIn("Provider assessments are recorded interpretations", report_text)
+        self.assertIn("not_performed", report_text)
+        note_id = vault._note_id(relative)
+        edges = self.core.graph_memory.neighbors(note_id, "DOCUMENTS_RESEARCH_RUN")
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0].target_id, "research-run:" + result.run_id)
+        self.assertEqual(edges[0].properties["artifact_id"], result.artifact_id)
+        self.assertEqual(self.core.graph_memory.verify_event_chain(), ())
+        self.assertEqual(self.core.graph_memory.verify_projection(), ())
+
 if __name__ == "__main__":
     unittest.main()
