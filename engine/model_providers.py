@@ -1066,7 +1066,7 @@ def hypothesis_provider_from_environment(
     timeout_seconds: int = 60,
     opener=None,
 ) -> StructuredModelHypothesisProvider:
-    """Construct one cloud BYOK provider or the configured multi-model ensemble."""
+    """Construct a cloud BYOK provider, local Ollama adapter, or model ensemble."""
     selected = (provider or os.environ.get("FORESELL_REASONING_PROVIDER") or "").casefold()
     if selected == "ensemble":
         if model is not None:
@@ -1076,9 +1076,16 @@ def hypothesis_provider_from_environment(
             "openai,anthropic,gemini,deepseek,qwen,grok",
         )
         members = [item.strip().casefold() for item in raw_members.split(",") if item.strip()]
-        if len(members) != len(set(members)) or not 2 <= len(members) <= 6:
-            raise ModelProviderError("FORESELL_ENSEMBLE_PROVIDERS must name 2 to 6 unique cloud providers")
-        if any(item not in {"openai", "anthropic", "gemini", "deepseek", "qwen", "grok"} for item in members):
+        if len(members) != len(set(members)) or not 2 <= len(members) <= 7:
+            raise ModelProviderError(
+                "FORESELL_ENSEMBLE_PROVIDERS must name 2 to 7 unique providers"
+            )
+        if any(
+            item not in {
+                "openai", "anthropic", "gemini", "deepseek", "qwen", "grok", "ollama",
+            }
+            for item in members
+        ):
             raise ModelProviderError("ensemble contains an unsupported provider")
         providers = {
             name: hypothesis_provider_from_environment(
@@ -1097,6 +1104,22 @@ def hypothesis_provider_from_environment(
         client = OpenAIResponsesClient.from_environment(model=model, **common)
     elif selected == "anthropic":
         client = AnthropicMessagesClient.from_environment(model=model, **common)
+    elif selected == "ollama":
+        selected_model = model or _required_env("FORESELL_OLLAMA_MODEL")
+        base_url = (
+            os.environ.get("FORESELL_OLLAMA_BASE_URL")
+            or "http://127.0.0.1:11434/v1"
+        )
+        # Ollama's OpenAI-compatible endpoint does not require a cloud API key.
+        # Keep a stable bearer value for servers/proxies that require the header.
+        api_key = os.environ.get("FORESELL_OLLAMA_API_KEY", "").strip() or "ollama"
+        client = OpenAICompatibleChatClient(
+            api_key=api_key,
+            model=selected_model,
+            base_url=base_url,
+            provider_name="ollama",
+            **common,
+        )
     else:
         configurations = {
             "deepseek": (
@@ -1119,7 +1142,7 @@ def hypothesis_provider_from_environment(
         }
         if selected not in configurations:
             raise ModelProviderError(
-                "provider must be one of: openai, anthropic, deepseek, gemini, qwen, grok, ensemble"
+                "provider must be one of: openai, anthropic, deepseek, gemini, qwen, grok, ollama, ensemble"
             )
         key_name, model_name, base_name, default_base = configurations[selected]
         api_key = _required_env(key_name)
