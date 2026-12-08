@@ -1,0 +1,51 @@
+[Unit]
+Description=forSell Research Core backend under aSelf Lane P TCB
+After=frontier-tcb.service
+Requires=frontier-tcb.service
+
+[Service]
+Type=simple
+User=frontier-backend
+Group=frontier-backend
+SupplementaryGroups=bedrock-api frontier-tcb
+WorkingDirectory=/opt/forsell/current
+Environment=PYTHONPATH=/opt/forsell/current
+Environment=FORSELL_RUNTIME_ROOT=/opt/forsell/current
+Environment=FORSELL_RESEARCH_WORKSPACE=/var/lib/forsell/research
+Environment=FORESELL_REQUIRE_TCB_MATH=1
+Environment=FORSELL_RESEARCH_BACKEND_SOCKET=/run/forsell-research/control.sock
+EnvironmentFile=/etc/forsell/research.env
+ExecStartPre=/usr/bin/test -r /etc/frontier-tcb/backend.json
+ExecStartPre=/usr/bin/test -S /run/frontier-tcb/control.sock
+ExecStart=/usr/bin/python3 -m forsell_control.research_backend_daemon
+Restart=on-failure
+RestartSec=2s
+TimeoutStopSec=15
+KillMode=control-group
+TasksMax=64
+MemoryMax=2G
+CPUQuota=200%
+LimitNOFILE=256
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RuntimeDirectory=forsell-research
+RuntimeDirectoryMode=0711
+RuntimeDirectoryPreserve=yes
+ReadOnlyPaths=/etc/frontier-tcb/backend.json /etc/forsell/research.env
+ReadWritePaths=/var/lib/forsell/research /run/forsell-research
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
