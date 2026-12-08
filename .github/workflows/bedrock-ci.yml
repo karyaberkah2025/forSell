@@ -148,6 +148,26 @@ jobs:
           sudo systemctl enable --now bedrock-control.service
           sudo systemctl enable --now forsell-api.service
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8080/healthz
+      - name: Verify authenticated provider-backed research API fails closed without a provider
+        run: |
+          set -e
+          token=$(sudo cat /etc/forsell/api.token)
+          payload='{"question":"Can the research service validate a bounded arithmetic hypothesis?","scope":"Only a small deterministic arithmetic example.","max_iterations":1}'
+          unauth_code=$(curl -sS -o /tmp/research-unauthorized.json -w '%{http_code}' \
+            -H 'Content-Type: application/json' -d "$payload" \
+            -X POST http://127.0.0.1:8080/v1/research)
+          test "$unauth_code" = "401"
+          research_code=$(curl -sS -o /tmp/research-no-provider.json -w '%{http_code}' \
+            -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            -d "$payload" -X POST http://127.0.0.1:8080/v1/research)
+          test "$research_code" = "502"
+          python3 - <<'PY'
+          import json
+          with open("/tmp/research-no-provider.json", encoding="utf-8") as stream:
+              response = json.load(stream)
+          assert response["error"]["code"] == "RESEARCH_FAILED", response
+          print("RESEARCH_API_AUTH_AND_FAIL_CLOSED=PASS")
+          PY
       - name: Verify end-to-end Rust API to QEMU guest lifecycle
         run: |
           set -e
