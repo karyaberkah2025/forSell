@@ -611,6 +611,21 @@ class Lean4MathlibBackend:
         )
         tool_mode = "lake_env_lean" if lake_executable is not None else "lean_direct"
 
+        project_manifest = []
+        if project_ready:
+            for manifest_name in ("lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json"):
+                manifest_path = self.project_dir / manifest_name
+                if manifest_path.is_file():
+                    manifest_bytes = manifest_path.read_bytes()
+                    project_manifest.append({
+                        "path": manifest_name,
+                        "sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+                    })
+        project_manifest_digest = hashlib.sha256(
+            canonicalize_to_bytes(project_manifest)
+        ).hexdigest()
+
+
         from engine.lean_process_supervisor import run_bounded_process
 
         supervision = {
@@ -706,6 +721,29 @@ class Lean4MathlibBackend:
             else "backend_unavailable" if mathlib_missing
             else "rejected"
         )
+        execution_receipt = {
+            "schema": "FORESELL-LEAN-EXECUTION-RECEIPT-1",
+            "generated_source_sha256": source_digest,
+            "lean_version": version_text,
+            "project_manifest_sha256": project_manifest_digest,
+            "project_manifest": project_manifest,
+            "tool_mode": tool_mode,
+            "command": (
+                ["lake", "env", "lean", "<generated-source>"]
+                if lake_executable is not None else ["lean", "<generated-source>"]
+            ),
+            "return_code": completed.returncode,
+            "timed_out": completed.timed_out,
+            "output_truncated": completed.output_truncated,
+            "stdout_sha256": hashlib.sha256(completed.stdout.encode("utf-8")).hexdigest(),
+            "stderr_sha256": hashlib.sha256(completed.stderr.encode("utf-8")).hexdigest(),
+            "kernel_checked": completed.returncode == 0,
+            "kernel_enforced_sandbox": False,
+            "execution_supervision": supervision,
+        }
+        execution_receipt["receipt_sha256"] = hashlib.sha256(
+            canonicalize_to_bytes(execution_receipt)
+        ).hexdigest()
         return {
             "backend": "lean4_mathlib",
             "status": status,
@@ -715,6 +753,7 @@ class Lean4MathlibBackend:
             "return_code": completed.returncode,
             "tool_mode": tool_mode,
             "project": self.project_dir.name if project_ready else None,
+            "execution_receipt": execution_receipt,
             "diagnostic": diagnostic[-4_000:],
             "execution_supervision": {
                 **supervision,
