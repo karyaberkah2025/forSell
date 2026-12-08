@@ -757,8 +757,12 @@ mod tests {
     #[test]
     fn oversized_child_output_terminates_the_child_process() {
         let mut child = Command::new("/usr/bin/python3")
-            .args(["-c", "import sys; sys.stdout.write('x' * 1048576)"])
+            .args([
+                "-c",
+                "import sys,time\ntry:\n sys.stdout.write('x' * 1048576)\nexcept BrokenPipeError:\n time.sleep(30)",
+            ])
             .stdout(Stdio::piped())
+            .stderr(Stdio::null())
             .spawn()
             .unwrap();
         let stdout = child.stdout.take().unwrap();
