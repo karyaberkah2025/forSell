@@ -113,6 +113,7 @@ impl JobStore {
                 fs::remove_file(&path).map_err(|_| "expired job record cleanup failed")?;
                 continue;
             }
+            record.request = Value::Null;
             record.result = None;
             records.insert(record.job_id.clone(), record);
         }
@@ -189,7 +190,10 @@ impl JobStore {
             return Err("COLLISION");
         }
         Self::persist_at(&self.root, &record).map_err(|_| "PERSISTENCE")?;
-        records.insert(record.job_id.clone(), record);
+        let mut metadata = record.clone();
+        metadata.request = Value::Null;
+        metadata.result = None;
+        records.insert(record.job_id.clone(), metadata);
         drop(records);
         self.notify.notify_one();
         Ok(())
@@ -203,14 +207,17 @@ impl JobStore {
             .min_by_key(|record| (record.created_at_epoch_seconds, record.job_id.clone()))?
             .job_id
             .clone();
-        let mut candidate = records.get(&id)?.clone();
+        let mut candidate = self.read_at(&id)?;
         candidate.status = "running".into();
         candidate.updated_at_epoch_seconds = now();
         Self::persist_at(&self.root, &candidate).ok()?;
-        records.insert(id.clone(), candidate.clone());
+        let claimed = candidate.clone();
+        candidate.request = Value::Null;
+        candidate.result = None;
+        records.insert(id.clone(), candidate);
         let flag = Arc::new(AtomicBool::new(false));
         self.cancel_flags.lock().ok()?.insert(id, flag.clone());
-        Some((candidate, flag))
+        Some((claimed, flag))
     }
 
     pub fn finish(&self, id: &str, result: Result<Value, (String, String)>) {
@@ -220,7 +227,10 @@ impl JobStore {
         let Some(current) = records.get(id) else {
             return;
         };
-        let mut candidate = current.clone();
+        let Some(mut candidate) = self.read_at(id) else {
+            return;
+        };
+        candidate.cancel_requested = current.cancel_requested;
         if candidate.cancel_requested {
             candidate.status = "cancelled".into();
             candidate.result = None;
@@ -241,6 +251,7 @@ impl JobStore {
         }
         candidate.updated_at_epoch_seconds = now();
         if Self::persist_at(&self.root, &candidate).is_ok() {
+            candidate.request = Value::Null;
             candidate.result = None;
             records.insert(id.to_string(), candidate);
         }
@@ -249,10 +260,7 @@ impl JobStore {
         }
     }
 
-    pub fn get(&self, id: &str) -> Option<JobRecord> {
-        if !self.records.lock().ok()?.contains_key(id) {
-            return None;
-        }
+    fn read_at(&self, id: &str) -> Option<JobRecord> {
         let path = self.root.join(format!("{id}.json"));
         let metadata = fs::symlink_metadata(&path).ok()?;
         if !metadata.file_type().is_file()
@@ -269,10 +277,19 @@ impl JobStore {
         Some(record)
     }
 
+    pub fn get(&self, id: &str) -> Option<JobRecord> {
+        if !self.records.lock().ok()?.contains_key(id) {
+            return None;
+        }
+        self.read_at(id)
+    }
+
     pub fn cancel(&self, id: &str) -> Result<JobRecord, &'static str> {
         let mut records = self.records.lock().map_err(|_| "INTERNAL")?;
         let current = records.get(id).ok_or("NOT_FOUND")?;
-        let mut candidate = current.clone();
+        let Some(mut candidate) = self.read_at(id) else {
+            return Err("PERSISTENCE");
+        };
         match candidate.status.as_str() {
             "queued" => {
                 candidate.status = "cancelled".into();
@@ -290,7 +307,10 @@ impl JobStore {
         {
             flag.store(true, Ordering::Release);
         }
-        records.insert(id.to_string(), candidate.clone());
+        let mut metadata = candidate.clone();
+        metadata.request = Value::Null;
+        metadata.result = None;
+        records.insert(id.to_string(), metadata);
         Ok(candidate)
     }
 }
