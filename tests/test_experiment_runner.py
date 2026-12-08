@@ -3,8 +3,10 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes
@@ -221,6 +223,31 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertEqual(execution.status, "failed")
         self.assertIn("singular", execution.error["message"])
         self.assertIsNone(execution.result_artifact_id)
+
+    def test_tcb_math_mode_hides_and_blocks_host_only_proof_methods(self):
+        proof_methods = (
+            "math.proof.polynomial_identity.v1",
+            "math.proof.verify_certificate.v1",
+            "math.proof.lean4_mathlib.v1",
+        )
+        with patch.dict(os.environ, {"FORESELL_REQUIRE_TCB_MATH": "1"}):
+            exposed = set(self.runner.methods())
+            for method in proof_methods:
+                with self.subTest(method=method):
+                    self.assertNotIn(method, exposed)
+
+            proof_input = {
+                "left": {"op": "const", "value": 1, "args": []},
+                "right": {"op": "const", "value": 1, "args": []},
+            }
+            for method in proof_methods:
+                with self.subTest(blocked_method=method):
+                    execution = self.request(method, proof_input)
+                    self.assertEqual(execution.status, "failed")
+                    self.assertIn(
+                        "host-side proof methods are disabled",
+                        execution.error["message"],
+                    )
 
     def test_unknown_method_does_not_import_or_execute_user_code(self):
         payload = {"source": "__import__('os').system('touch /tmp/forSell-pwned')"}
