@@ -9,18 +9,19 @@ import unittest
 from engine.lean_process_supervisor import MAX_CAPTURE_BYTES, run_bounded_process
 
 
-@unittest.skipUnless(os.name == "posix", "POSIX process groups and RLIMIT_FSIZE required")
+@unittest.skipUnless(os.name == "posix", "POSIX process groups and nonblocking pipes required")
 class LeanProcessSupervisorTests(unittest.TestCase):
     def test_output_capture_is_hard_bounded(self):
         result = run_bounded_process(
-            [sys.executable, "-c", "import os; os.write(1, b'x' * (2 * 1024 * 1024))"],
+            [sys.executable, "-c", "import os; data=b'x' * (9 * 1024 * 1024); os.write(1, data); os.write(2, data)"],
             cwd=None,
             env=dict(os.environ),
             timeout_seconds=5,
         )
         self.assertTrue(result.output_truncated)
         self.assertEqual(len(result.stdout.encode("utf-8")), MAX_CAPTURE_BYTES)
-        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(len(result.stderr.encode("utf-8")), MAX_CAPTURE_BYTES)
+        self.assertEqual(result.returncode, 0)
 
     def test_timeout_kills_descendant_process_group(self):
         with tempfile.TemporaryDirectory() as directory:
