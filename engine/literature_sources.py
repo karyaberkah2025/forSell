@@ -96,16 +96,7 @@ class LiteratureRecord:
             "lead_sponsor": self.lead_sponsor,
             "results_available": self.results_available,
             "source_metadata": self.source_metadata,
-            "content_scope": (
-                self.source_metadata.get("content_scope")
-                if type(self.source_metadata) is dict
-                and type(self.source_metadata.get("content_scope")) is str
-                else self.source_metadata.get("evidence_scope")
-                if type(self.source_metadata) is dict
-                and type(self.source_metadata.get("evidence_scope")) is str
-                else "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
-                "registry metadata only; no full-text or independent trial result audit"
-            ),
+            "content_scope": _literature_record_content_scope(self),
         }
         return SourceMaterial(
             uri=self.uri,
@@ -129,6 +120,84 @@ class LiteratureSearchResult:
     total_hits: int
     records: tuple[LiteratureRecord, ...]
     captured_at: str
+
+
+def _literature_record_content_scope(record: LiteratureRecord) -> str:
+    """Return the exact evidentiary scope of a record, not a provider-wide guess."""
+    metadata = record.source_metadata if type(record.source_metadata) is dict else {}
+    source_type = record.source_type
+
+    if source_type == "quran_primary_text_search_result":
+        return (
+            str(metadata.get("content_scope") or
+                "Qur'an primary-text search result with explicit verse key; not tafsir or fatwa")
+        )
+    if source_type == "hadith_primary_text":
+        source_scope = metadata.get("source_scope")
+        grade_scope = metadata.get("grade_scope")
+        details = [
+            "primary hadith text transcribed by the named provider",
+            str(source_scope) if type(source_scope) is str else None,
+            str(grade_scope) if type(grade_scope) is str else
+                "hadith grading is not independently adjudicated by forSell",
+        ]
+        return "; ".join(item for item in details if item)
+    if source_type == "tafsir_secondary_interpretation":
+        source_scope = metadata.get("source_scope")
+        return (
+            "secondary tafsir interpretation tied to its named resource and ayah; "
+            + (source_scope if type(source_scope) is str else
+               "not primary Qur'anic wording or empirical evidence")
+        )
+    if record.provider == "forSell Islamic Scholarship Catalog":
+        return (
+            "bibliographic discovery only; full text, edition, page and quoted passage "
+            "have not been independently verified"
+        )
+    if record.provider == "PubChem":
+        return (
+            "chemical identity and database properties only; no pharmacological efficacy, "
+            "dose, safety or clinical conclusion"
+        )
+    if record.provider == "ClinicalTrials.gov":
+        return (
+            "clinical-trial registry metadata and reported registry status only; "
+            "not a peer-reviewed results audit"
+        )
+
+    for key in ("content_scope", "evidence_scope", "source_scope"):
+        value = metadata.get(key)
+        if type(value) is str and value.strip():
+            return value[:2_000]
+    return (
+        "bibliographic metadata, abstracts/preprint summaries and registry metadata only; "
+        "no full-text or independent result audit"
+    )
+
+
+def _literature_search_source_scope(result: LiteratureSearchResult) -> str:
+    """Summarize exactly which source classes a search result returned."""
+    source_types = sorted({
+        record.source_type for record in result.records
+        if type(record.source_type) is str and record.source_type
+    })
+    if result.provider == "Quran Foundation":
+        if "tafsir_secondary_interpretation" in source_types:
+            return "mixed Quran primary-text, hadith and/or named tafsir records; see source_types"
+        if "hadith_primary_text" in source_types:
+            return "Quran Foundation hadith primary-text records linked to an ayah"
+        return "Qur'an primary-text search results; not tafsir or fatwa"
+    if result.provider == "Sunnah.com":
+        return "exact-reference hadith primary-text lookup; source-provided gradings are not independently adjudicated"
+    if result.provider == "forSell Islamic Scholarship Catalog":
+        return "bibliographic discovery catalogue only; not verified full-text scholarship"
+    if result.provider == "PubChem":
+        return "chemical identity and database property records only"
+    if result.provider == "ClinicalTrials.gov":
+        return "clinical trial registry metadata only"
+    if source_types:
+        return "registered literature provider results: " + ", ".join(source_types)
+    return "provider search metadata; no records were returned"
 
 
 def _validate_query(query: Any) -> str:
@@ -902,15 +971,11 @@ class LiteratureKnowledgeAcquirer:
                 "total_hits": result.total_hits,
                 "record_count": len(result.records),
                 "captured_at": result.captured_at,
-                "source_scope": (
-                    "clinical_trial_registry_metadata"
-                    if result.provider == "ClinicalTrials.gov"
-                    else "quran_search_results_not_tafsir_or_fatwa"
-                    if result.provider == "Quran Foundation"
-                    else "chemical_identity_properties_only"
-                    if result.provider == "PubChem"
-                    else "metadata_and_abstract"
-                ),
+                "source_scope": _literature_search_source_scope(result),
+                "source_types": sorted({
+                    record.source_type for record in result.records
+                    if type(record.source_type) is str and record.source_type
+                }),
             }
             search_artifact_id = artifact_store.put(
                 "research.literature_search", canonicalize_to_bytes(search_payload)
@@ -951,16 +1016,7 @@ class LiteratureKnowledgeAcquirer:
                     "source_metadata": record.source_metadata,
                     "captured_at": result.captured_at,
                     "query": combined_query,
-                    "content_scope": (
-                        "Quran Foundation verse search result; Arabic text and matching text are "
-                        "stored as source metadata, not tafsir or religious ruling"
-                        if record.provider == "Quran Foundation"
-                        else "PubChem chemical identity/properties only; no pharmacological efficacy or "
-                        "clinical safety conclusion"
-                        if record.provider == "PubChem"
-                        else "bibliographic metadata, abstracts/preprint summaries and clinical-trial "
-                        "registry metadata only"
-                    ),
+                    "content_scope": _literature_record_content_scope(record),
                 }
                 record_bytes = canonicalize_to_bytes(record_payload)
                 artifact_id = artifact_store.put("research.literature_record", record_bytes)
