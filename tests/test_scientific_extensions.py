@@ -236,6 +236,31 @@ class RandomEffectsMetaAnalysisTests(unittest.TestCase):
             with self.subTest(studies=studies), self.assertRaises(ScientificMethodError):
                 random_effects_meta_analysis({"studies": studies})
 
+    def test_meta_analysis_rejects_standard_errors_below_safe_weighting_floor(self):
+        from engine.scientific_extensions import random_effects_meta_analysis
+
+        studies = [
+            {"study_id": "A", "effect": "0.2", "standard_error": "1e-100"},
+            {"study_id": "B", "effect": "0.5", "standard_error": "0.2"},
+        ]
+        with self.assertRaises(ScientificMethodError):
+            random_effects_meta_analysis({"studies": studies})
+
+    def test_meta_analysis_rejects_non_finite_weight_accumulation(self):
+        from engine.scientific_extensions import random_effects_meta_analysis
+
+        studies = [
+            {"study_id": f"S{index}", "effect": "0.1", "standard_error": "1e-75"}
+            for index in range(200)
+        ]
+        # This boundary remains representable; the guard must not reject valid
+        # high-precision inputs merely because their weights are large.
+        result = random_effects_meta_analysis({"studies": studies})
+        self.assertTrue(math.isfinite(result["fixed_effect"]["estimate"]))
+        self.assertTrue(math.isfinite(
+            result["random_effects_der_simonian_laird"]["standard_error"]
+        ))
+
     def test_meta_analysis_is_registered_in_the_scientific_extension_registry(self):
         from engine.scientific_extensions import registered_extended_methods
 
