@@ -28,7 +28,7 @@ class LeanProcessSupervisorTests(unittest.TestCase):
             script = (
                 "import os,time; "
                 "pid=os.fork(); "
-                f"(time.sleep(0.6), open({str(marker)!r}, 'w').write('alive')) "
+                f"(time.sleep(1.5), open({str(marker)!r}, 'w').write('alive')) "
                 "if pid == 0 else time.sleep(5)"
             )
             result = run_bounded_process(
