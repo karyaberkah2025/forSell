@@ -19,11 +19,11 @@ class ForsellTcbDeploymentTests(unittest.TestCase):
             "expected_public_key_fingerprint": "a" * 64,
         }
 
-    def derive(self, config=None, *, api_uid=1001, api_gid=1001, tcb_uid=990, tcb_gid=990):
+    def derive(self, config=None, *, backend_uid=1001, backend_gid=1001, tcb_uid=990, tcb_gid=990):
         return derive_backend_config(
             self.tcb_config if config is None else config,
-            api_uid=api_uid,
-            api_gid=api_gid,
+            backend_uid=backend_uid,
+            backend_gid=backend_gid,
             tcb_uid=tcb_uid,
             tcb_gid=tcb_gid,
         )
@@ -42,15 +42,15 @@ class ForsellTcbDeploymentTests(unittest.TestCase):
         self.assertNotIn("private_key_path", result)
         self.assertNotIn("worker_uid", result)
 
-    def test_rejects_backend_uid_mismatch_with_bedrock_api(self):
+    def test_rejects_backend_uid_mismatch_with_frontier_backend(self):
         with self.assertRaisesRegex(ValueError, "backend_uid"):
-            self.derive(api_uid=1002)
+            self.derive(backend_uid=1002)
 
-    def test_rejects_backend_gid_mismatch_with_bedrock_api(self):
+    def test_rejects_backend_gid_mismatch_with_frontier_backend(self):
         with self.assertRaisesRegex(ValueError, "backend_gid"):
-            self.derive(api_gid=1002)
+            self.derive(backend_gid=1002)
 
-    def test_rejects_tcb_peer_allowlist_that_omits_bedrock_api(self):
+    def test_rejects_tcb_peer_allowlist_that_omits_frontier_backend(self):
         config = dict(self.tcb_config, allowed_client_uids=[1002])
         with self.assertRaisesRegex(ValueError, "allowed_client_uids"):
             self.derive(config)
