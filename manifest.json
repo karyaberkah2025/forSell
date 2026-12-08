@@ -143,17 +143,20 @@
           "deepseek",
           "gemini",
           "qwen",
-          "grok",
-          "ollama"
+          "grok"
         ],
         "ensemble": {
           "environment_variable": "FORESELL_ENSEMBLE_PROVIDERS",
           "default_members": [
             "openai",
-            "gemini"
+            "anthropic",
+            "gemini",
+            "deepseek",
+            "qwen",
+            "grok"
           ],
           "minimum_members": 2,
-          "maximum_members": 5,
+          "maximum_members": 6,
           "failure_policy": "fail_closed_if_any_configured_provider_fails",
           "assessment_disagreement": "inconclusive",
           "agreement_is_evidence": false
@@ -303,7 +306,8 @@
           "lean_or_mathlib_installed_in_guest": false
         }
       }
-    }
+    },
+    "live_external_provider_acceptance": "NOT_CLAIMED: CI exercises the production OpenAI-compatible DeepSeek adapter against a deterministic local HTTP fixture; no live external provider credentials or production network were available in this CI run."
   },
   "hardening": {
     "artifact_store": [
