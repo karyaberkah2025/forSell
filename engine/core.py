@@ -737,6 +737,7 @@ class ResearchIntelligenceCore:
         published_note_path = None
         if self._obsidian_vault is not None:
             publication = {
+                **proof,
                 "schema": "FORESELL-PBE-FORMAL-PROOF-EXECUTION-1",
                 "name": name,
                 "artifact_id": artifact_id,
@@ -745,7 +746,6 @@ class ResearchIntelligenceCore:
                 "program_expression": render_pbe(program),
                 "specification_expression": render_pbe(specification),
                 "related_synthesis_artifact_id": related_synthesis_artifact_id,
-                **proof,
             }
             try:
                 published_note_path = self._obsidian_vault.publish_formal_proof_execution(
