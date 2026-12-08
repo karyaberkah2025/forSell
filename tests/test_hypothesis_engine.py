@@ -22,6 +22,7 @@ class DeterministicResearchProvider:
     def __init__(self, *, invalid_method: bool = False):
         self.invalid_method = invalid_method
         self.calls = []
+        self.domain_contexts = []
 
     def metadata(self):
         return {
@@ -32,6 +33,7 @@ class DeterministicResearchProvider:
         }
 
     def propose_hypotheses(self, request, knowledge_context):
+        self.domain_contexts.append(request.domain_context)
         self.calls.append("propose")
         return (HypothesisDraft(
             title="Mean of the supplied dataset",
@@ -42,6 +44,7 @@ class DeterministicResearchProvider:
         ),)
 
     def design_experiments(self, request, hypotheses, observations, available_methods, iteration):
+        self.domain_contexts.append(request.domain_context)
         self.calls.append("design")
         return (ExperimentPlan(
             name="Check arithmetic mean",
@@ -53,6 +56,7 @@ class DeterministicResearchProvider:
         ),)
 
     def evaluate_results(self, request, hypotheses, observations, iteration):
+        self.domain_contexts.append(request.domain_context)
         self.calls.append("evaluate")
         return tuple(HypothesisAssessment(
             hypothesis_id=item["hypothesis_id"],
@@ -65,6 +69,7 @@ class DeterministicResearchProvider:
         ) for item in hypotheses)
 
     def adversarial_critique(self, request, hypotheses, observations, assessments, iteration):
+        self.domain_contexts.append(request.domain_context)
         self.calls.append("critique")
         return tuple(HypothesisCritique(
             hypothesis_id=item["hypothesis_id"],
@@ -74,6 +79,7 @@ class DeterministicResearchProvider:
         ) for item in hypotheses)
 
     def revise_hypotheses(self, request, hypotheses, assessments, critiques, observations, iteration):
+        self.domain_contexts.append(request.domain_context)
         self.calls.append("revise")
         return ()
 
@@ -93,7 +99,7 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         provider = DeterministicResearchProvider()
         result = self.core.run_hypothesis_research(
             HypothesisResearchRequest(
-                question="Is the arithmetic mean of the supplied vector equal to 3?",
+                question="Mathematics: is the arithmetic mean of the supplied vector equal to 3?",
                 scope="Only the fixed input vector [1, 2, 3, 4, 5].",
                 created_at="2026-12-06T00:00:00Z",
             ),
@@ -106,6 +112,16 @@ class HypothesisResearchEngineTests(unittest.TestCase):
         self.assertEqual(result.evidence_level, "computational")
         self.assertEqual(result.empirical_validation, "not_performed")
         self.assertEqual(result.provider_metadata["provider"], "deterministic-test-provider")
+        self.assertEqual(len(provider.domain_contexts), 5)
+        self.assertTrue(all(context["schema"] == "FORESELL-RESEARCH-DOMAIN-PROFILES-1"
+                            for context in provider.domain_contexts))
+        mathematics = next(
+            item for item in provider.domain_contexts[0]["domains"]
+            if item["domain_id"] == "mathematics"
+        )
+        self.assertIn("math.proof.polynomial_identity.v1", mathematics["executable_methods"])
+        self.assertEqual(result.domain_context, provider.domain_contexts[0])
+        self.assertIn("math.proof.lean4_mathlib.v1", result.available_methods)
         self.assertEqual(
             self.core.graph_memory.get_node("research-run:" + result.run_id).content["status"],
             "completed",
