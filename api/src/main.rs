@@ -779,6 +779,49 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn research_jobs_use_the_dedicated_backend_socket_protocol() {
+        let socket_path = std::env::temp_dir()
+            .join(format!("forsell-research-backend-{}.sock", std::process::id()));
+        let _ = fs::remove_file(&socket_path);
+        let listener = UnixListener::bind(&socket_path).unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(
+                request["schema"],
+                "FORESELL-RESEARCH-BACKEND-REQUEST-1"
+            );
+            assert_eq!(
+                request["job_id"],
+                "job-0123456789abcdef0123456789abcdef"
+            );
+            assert_eq!(request["input"]["question"], "a bounded test question");
+            assert_eq!(request["acquire_literature"], false);
+            stream
+                .write_all(
+                    b"{\\"schema\\":\\"FORESELL-HYPOTHESIS-RESEARCH-RESULT-1\\",\\"status\\":\\"completed\\"}\\n",
+                )
+                .unwrap();
+        });
+        let result = run_research(
+            br#"{\\"schema\\":\\"FORESELL-HYPOTHESIS-REQUEST-1\\",\\"question\\":\\"a bounded test question\\"}"#.to_vec(),
+            "job-0123456789abcdef0123456789abcdef".to_string(),
+            socket_path.clone(),
+            false,
+            Arc::new(AtomicBool::new(false)),
+        )
+        .unwrap();
+        server.join().unwrap();
+        let _ = fs::remove_file(socket_path);
+        assert_eq!(result["status"], "completed");
+    }
 
     #[test]
     fn oversized_child_output_terminates_the_child_process() {
