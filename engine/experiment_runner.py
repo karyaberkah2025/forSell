@@ -770,6 +770,8 @@ EXACT_INPUT_METHODS = frozenset({
     "math.polynomial.antiderivative.v1",
     "math.decimal_matrix_multiply.v1",
     "math.decimal_solve_linear_system.v1",
+    "quran.arabic_text_statistics.v1",
+    "hadith.isnad_structure_audit.v1",
 })
 
 
@@ -780,6 +782,7 @@ def _default_method_registry() -> dict[str, ExperimentMethod]:
     from engine.bioinformatics_methods import registered_bioinformatics_methods
     from engine.decimal_linear_algebra import registered_decimal_linear_algebra_methods
     from engine.clinical_pharmacy_methods import registered_clinical_pharmacy_methods
+    from engine.islamic_text_methods import registered_islamic_text_methods
 
     return {
         **registered_dimensional_methods(),
@@ -787,6 +790,7 @@ def _default_method_registry() -> dict[str, ExperimentMethod]:
         **registered_bioinformatics_methods(),
         **registered_decimal_linear_algebra_methods(),
         **registered_clinical_pharmacy_methods(),
+        **registered_islamic_text_methods(),
         "statistics.descriptive.v1": _describe,
         "statistics.linear_regression_ols.v1": _linear_regression,
         "statistics.permutation_mean_difference.v1": _permutation_test,
