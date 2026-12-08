@@ -462,17 +462,19 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     by_type = {}
                     for node_id in report.source_node_ids:
                         node = memory.get_node(node_id)
-                        by_type[node.content["source_type"]] = node
+                        by_type[(node.content["provider"], node.content["source_type"])] = node
                         payload = store.get(
                             "research.literature_record",
                             node.content["source_artifact_id"],
                         )
                         self.assertEqual(payload["content_scope"], node.content["content_scope"])
-                    self.assertIn("Arabic text", by_type["quran_primary_text_search_result"].content["content_scope"])
+                    self.assertIn("Arabic text", by_type[("Quran Foundation", "quran_primary_text_search_result")].content["content_scope"])
                     self.assertIn("not independently adjudicated",
-                                  by_type["hadith_primary_text"].content["content_scope"])
+                                  by_type[("Quran Foundation", "hadith_primary_text")].content["content_scope"])
+                    self.assertIn("no independent grading performed",
+                                  by_type[("Sunnah.com", "hadith_primary_text")].content["content_scope"])
                     self.assertIn("interpretation, not empirical evidence",
-                                  by_type["tafsir_secondary_interpretation"].content["content_scope"])
+                                  by_type[("Quran Foundation", "tafsir_secondary_interpretation")].content["content_scope"])
                     self.assertIn("not independently adjudicated",
                                   by_type["hadith_primary_text"].content["content_scope"])
                     self.assertEqual(memory.verify_event_chain(), ())
