@@ -305,6 +305,12 @@ jobs:
           assert math["counterexamples_added"] >= 1, math
           assert math["related_hypothesis_artifact_id"] == report["artifact_id"], math
           assert math["related_hypothesis_run_node_id"] == "research-run:" + report["run_id"], math
+          delta = math["research_delta"]
+          assert delta["NEW"], delta
+          assert delta["CHANGED"], delta
+          assert delta["UNCHANGED"], delta
+          assert delta["NOT_PROVEN"], delta
+          assert delta["RETRACTED"], delta
           assert report["graph_event_chain_valid"] is True, report
           assert report["graph_projection_valid"] is True, report
           print("ASYNC_RESEARCH_API_HYPOTHESIS_TO_CEGIS_THEOREM=PASS")
