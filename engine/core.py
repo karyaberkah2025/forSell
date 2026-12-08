@@ -567,8 +567,19 @@ class ResearchIntelligenceCore:
                 type(related_research_result_id) is not str or
                 re.fullmatch(r"[0-9a-f]{64}", related_research_result_id) is None):
             raise ValueError("related_research_result_id must be a SHA-256 research result ID")
-        training = tuple(training_examples)
-        validation = tuple(validation_examples)
+        # The PBE synthesizer enforces strict input bounds, but eagerly converting
+        # arbitrary iterables here would bypass those bounds (and can hang forever
+        # on an unbounded generator). The Research Core contract is tuple-based:
+        # reject other iterables before any materialization or persistent writes.
+        from engine.pbe import MAX_EXAMPLES_PER_SPLIT
+        if type(training_examples) is not tuple or type(validation_examples) is not tuple:
+            raise TypeError("PBE training and validation examples must be bounded tuples")
+        if len(training_examples) > MAX_EXAMPLES_PER_SPLIT or len(validation_examples) > MAX_EXAMPLES_PER_SPLIT:
+            raise ValueError(
+                f"PBE training and validation sets must each contain at most {MAX_EXAMPLES_PER_SPLIT} examples"
+            )
+        training = training_examples
+        validation = validation_examples
         cfg = config or SynthesisConfig()
         memory = self._graph_memory or getattr(self._obsidian_vault, "memory", None)
         if related_research_result_id is not None:
