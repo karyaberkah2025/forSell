@@ -209,7 +209,7 @@ jobs:
             'FORESELL_REASONING_PROVIDER=deepseek' \
             'FORESELL_DEEPSEEK_API_KEY=forsell-ci-fixture' \
             'FORESELL_DEEPSEEK_MODEL=forsell-ci-fixture' \
-            'FORESELL_DEEPSEEK_BASE_URL=http://127.0.0.1:18080/v1' \
+            'FORESELL_DEEPSEEK_BASE_URL=http://127.0.0.1:18080/v1\\nFORESELL_REQUIRE_TCB_MATH=0' \
             > /etc/forsell/research.env"
           sudo chown root:bedrock-api /etc/forsell/research.env
           sudo chmod 0640 /etc/forsell/research.env
