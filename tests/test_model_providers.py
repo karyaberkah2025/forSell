@@ -398,7 +398,7 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         with self.assertRaisesRegex(ModelProviderError, "gemini failed"):
             ensemble.propose_hypotheses(request, ())
 
-    def test_factory_defaults_to_six_byok_cloud_providers_and_excludes_ollama(self):
+    def test_factory_defaults_to_six_cloud_byok_providers_with_optional_ollama(self):
         from unittest.mock import patch
         from engine.model_providers import (
             MultiModelHypothesisResearchProvider, hypothesis_provider_from_environment,
@@ -526,12 +526,80 @@ class OpenAICompatibleProviderTests(unittest.TestCase):
             with self.assertRaises(ModelProviderError):
                 hypothesis_provider_from_environment(provider="qwen")
 
-    def test_ollama_is_rejected_as_an_unsupported_provider(self):
+    def test_ollama_uses_local_openai_compatible_endpoint_without_cloud_key(self):
+        from unittest.mock import patch
+
+        settings = {
+            "FORESELL_OLLAMA_MODEL": "qwen2.5:14b",
+            "FORESELL_OLLAMA_BASE_URL": "http://127.0.0.1:11434/v1",
+        }
+        opener = _CaptureOpener({
+            "choices": [{
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": json.dumps({"accepted": True})},
+            }],
+        })
+        with patch.dict(os.environ, settings, clear=True):
+            provider = hypothesis_provider_from_environment(
+                provider="ollama", opener=opener,
+            )
+        self.assertIsInstance(provider, StructuredModelHypothesisProvider)
+        self.assertIsInstance(provider.client, OpenAICompatibleChatClient)
+        self.assertEqual(provider.client.provider_name, "ollama")
+        self.assertEqual(provider.client.endpoint, "http://127.0.0.1:11434/v1/chat/completions")
+        self.assertEqual(provider.metadata()["provider"], "ollama")
+        answer = provider.client.complete_json(
+            "propose_hypotheses", {"question": "q", "scope": "s"},
+        )
+        self.assertEqual(answer, {"accepted": True})
+        self.assertEqual(opener.request.get_header("Authorization"), "Bearer ollama")
+        self.assertEqual(opener.request.full_url, "http://127.0.0.1:11434/v1/chat/completions")
+
+    def test_ollama_requires_a_model_and_rejects_non_loopback_http(self):
         from unittest.mock import patch
         with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaisesRegex(ModelProviderError, "provider must be one of"):
+            with self.assertRaisesRegex(ModelProviderError, "FORESELL_OLLAMA_MODEL"):
+                hypothesis_provider_from_environment(provider="ollama")
+        with patch.dict(os.environ, {
+            "FORESELL_OLLAMA_MODEL": "model",
+            "FORESELL_OLLAMA_BASE_URL": "http://ollama.internal:11434/v1",
+        }, clear=True):
+            with self.assertRaises(ValueError):
                 hypothesis_provider_from_environment(provider="ollama")
 
+    def test_explicit_ensemble_can_include_all_six_cloud_vendors_and_ollama(self):
+        from unittest.mock import patch
+        from engine.model_providers import (
+            MultiModelHypothesisResearchProvider, hypothesis_provider_from_environment,
+        )
+        settings = {
+            "FORESELL_OPENAI_API_KEY": "gpt-key",
+            "FORESELL_OPENAI_MODEL": "gpt-test",
+            "FORESELL_ANTHROPIC_API_KEY": "claude-key",
+            "FORESELL_ANTHROPIC_MODEL": "claude-test",
+            "FORESELL_GEMINI_API_KEY": "gemini-key",
+            "FORESELL_GEMINI_MODEL": "gemini-test",
+            "FORESELL_DEEPSEEK_API_KEY": "deepseek-key",
+            "FORESELL_DEEPSEEK_MODEL": "deepseek-test",
+            "FORESELL_QWEN_API_KEY": "qwen-key",
+            "FORESELL_QWEN_MODEL": "qwen-test",
+            "FORESELL_QWEN_BASE_URL": "https://dashscope.example.invalid/compatible-mode/v1",
+            "FORESELL_GROK_API_KEY": "grok-key",
+            "FORESELL_GROK_MODEL": "grok-test",
+            "FORESELL_OLLAMA_MODEL": "qwen2.5:14b",
+            "FORESELL_REASONING_PROVIDER": "ensemble",
+            "FORESELL_ENSEMBLE_PROVIDERS": "openai,anthropic,gemini,deepseek,qwen,grok,ollama",
+        }
+        with patch.dict(os.environ, settings, clear=True):
+            provider = hypothesis_provider_from_environment(
+                opener=_CaptureOpener({"choices": []}),
+            )
+        self.assertIsInstance(provider, MultiModelHypothesisResearchProvider)
+        self.assertEqual(
+            tuple(name for name, _ in provider.providers),
+            ("anthropic", "deepseek", "gemini", "grok", "ollama", "openai", "qwen"),
+        )
+        self.assertEqual(len(provider.providers), 7)
 
     def test_provider_base_url_rejects_non_loopback_plain_http_and_credentials(self):
         with self.assertRaises(ValueError):
