@@ -275,20 +275,12 @@ fn run_research(
     let _cleanup = ResearchTempDir(temp_dir.clone());
 
     let stdout_path = temp_dir.join("stdout.json");
-    let stderr_path = temp_dir.join("stderr.log");
     let stdout = OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
         .open(stdout_path.clone())
         .map_err(|_| ApiError::unavailable())?;
-    let stderr = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(stderr_path)
-        .map_err(|_| ApiError::unavailable())?;
-
     let mut child = Command::new("/usr/bin/python3")
         .arg("-m")
         .arg("engine.hypothesis_cli")
@@ -299,7 +291,7 @@ fn run_research(
         .env("PYTHONPATH", &runtime_root)
         .stdin(Stdio::piped())
         .stdout(Stdio::from(stdout))
-        .stderr(Stdio::from(stderr))
+        .stderr(Stdio::null())
         .spawn()
         .map_err(|_| {
             ApiError::new(
@@ -349,7 +341,7 @@ fn run_research(
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "RESEARCH_FAILED",
-            "research provider or execution failed; check protected service logs",
+            "research provider or execution failed",
         ));
     }
 
