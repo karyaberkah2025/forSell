@@ -102,6 +102,7 @@ Queued jobs transition directly to `cancelled`. Running jobs set a cancellation 
 - Optional idempotency keys are persisted with job records; identical retries resolve to the original job instead of enqueueing duplicate research work.
 - The queue accepts at most 256 queued/running jobs and retains at most 10,000 records.
 - At most two research jobs execute concurrently in one API process.
+- If a worker task exits unexpectedly before persisting its result, a completion guard records the job as failed with `WORKER_ABORTED` instead of leaving it indefinitely in `running`.
 - Completed, failed, and cancelled records older than 30 days are pruned when the store opens or a new job is submitted.
 - Queued jobs survive an API restart and resume after startup. Jobs persisted as running when the service restarts are marked failed with `INTERRUPTED_BY_RESTART`; they are not silently replayed because their external side effects may already have occurred.
 - Each execution has a 900 seconds deadline; stdout is read through a hard 8 MiB + 1 byte bound, and the child is terminated immediately when the bound is exceeded.
