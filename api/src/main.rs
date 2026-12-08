@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
-    net::SocketAddr,
-    os::unix::{fs::MetadataExt, net::{Shutdown, UnixStream}},
+    net::{Shutdown, SocketAddr},
+    os::unix::{fs::MetadataExt, net::UnixStream},
     path::PathBuf,
     sync::{
         Arc,
