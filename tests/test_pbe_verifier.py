@@ -42,7 +42,7 @@ class PBEIndependentVerifierTests(unittest.TestCase):
 
         examples = tuple(
             Example({"payload": "x" * (MAX_EXAMPLE_BYTES // 2)}, index)
-            for index in range(33)
+            for index in range(65)
         )
         with self.assertRaisesRegex(ValueError, "8 MiB aggregate size budget"):
             verify_program(Expr("const", value=0), examples)
