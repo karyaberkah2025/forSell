@@ -8,6 +8,8 @@ on:
       - "lakefile.toml"
       - "lean-toolchain"
       - "engine/exact_math.py"
+      - "engine/pbe_formal.py"
+      - "tests/test_pbe_formal.py"
       - "engine/experiment_runner.py"
       - "tests/test_exact_math.py"
       - ".github/workflows/lean-mathlib-ci.yml"
@@ -51,4 +53,4 @@ jobs:
       - name: Install hash-pinned Python test dependencies
         run: python -m pip install --require-hashes -r requirements-ci-tests.txt
       - name: Require a real Mathlib proof from the Lean backend
-        run: FORESELL_REQUIRE_LEAN=1 lake env python -m pytest -q tests/test_exact_math.py
+        run: FORESELL_REQUIRE_LEAN=1 lake env python -m pytest -q tests/test_exact_math.py tests/test_pbe_formal.py
