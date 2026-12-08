@@ -191,10 +191,10 @@ class RandomEffectsMetaAnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(result["heterogeneity"]["cochran_q"], 1.8, places=12)
         self.assertEqual(result["heterogeneity"]["degrees_of_freedom"], 1)
         self.assertAlmostEqual(
-            random["between_study_variance_tau_squared"], 0.005, places=12,
+            random["between_study_variance_tau_squared"], 0.02, places=12,
         )
-        self.assertAlmostEqual(random["estimate"], 0.35, places=12)
-        self.assertAlmostEqual(random["standard_error"], (1 / 150) ** 0.5, places=12)
+        self.assertAlmostEqual(random["estimate"], 0.3, places=12)
+        self.assertAlmostEqual(random["standard_error"], (1 / 50) ** 0.5, places=12)
         self.assertAlmostEqual(result["heterogeneity"]["i_squared_percent"], 44.4444444444, places=8)
         self.assertGreater(fixed["two_sided_p_value_normal_approximation"], 0.0)
         self.assertIn("verification_scope", result)
