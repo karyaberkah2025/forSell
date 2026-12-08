@@ -187,6 +187,14 @@ def _worker_main() -> int:
     if project_root not in sys.path:
         sys.path.insert(0, project_root)
 
+    # CPython can lazily import this native extension during canonical JSON
+    # normalization. The worker W^X seccomp profile intentionally denies
+    # executable mmap/mprotect after lockdown, so preload trusted runtime
+    # extensions before applying the filter rather than weakening W^X.
+    import unicodedata as _unicodedata
+    if not _unicodedata.unidata_version:
+        raise IsolatedWorkerError("Unicode database extension failed to preload")
+
     # Load all application modules before Landlock/seccomp are engaged. The
     # worker only dispatches the closed built-in registry; JSON never supplies code.
     import engine.experiment_runner as experiment_runner
