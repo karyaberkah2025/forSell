@@ -1129,6 +1129,20 @@ class ObsidianVault:
             f"- Verified aSelf TCB executions: {sum(1 for item in tcb_executions if item.get('status') == 'VERIFIED')}",
             "",
         ]
+        for tcb_record in tcb_executions:
+            if tcb_record.get("status") == "VERIFIED":
+                lines.append(
+                    "- Verified aSelf TCB run: "
+                    + str(tcb_record.get("run_id"))
+                    + "; attestation artifact: "
+                    + str(tcb_record.get("tcb_attestation_artifact_id"))
+                )
+            else:
+                lines.append(
+                    "- aSelf TCB execution unavailable: "
+                    + str(tcb_record.get("reason", tcb_record.get("error_type", "unknown")))
+                )
+        lines.append("")
         lines.extend(["## Research delta", ""])
         for category in ("NEW", "CHANGED", "UNCHANGED", "NOT_PROVEN", "RETRACTED"):
             lines.extend([f"### {category}", ""])
