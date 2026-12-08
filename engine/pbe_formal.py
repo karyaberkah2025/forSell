@@ -68,6 +68,24 @@ def _to_polynomial_ast(
     }
 
 
+
+def to_polynomial_ast(
+    expression: Expr,
+    field_names: dict[tuple[str, ...], str] | None = None,
+) -> dict[str, Any]:
+    """Convert one supported PBE expression to the shared exact polynomial AST.
+
+    Pass the same field_names mapping for multiple expressions so matching
+    input paths receive the same symbolic variable in both ASTs.
+    """
+    if field_names is None:
+        field_names = {}
+    if type(field_names) is not dict:
+        raise TypeError("field_names must be an exact dict")
+    return _to_polynomial_ast(expression, field_names)
+
+
+
 def prove_pbe_equivalence(
     program: Expr,
     specification: Expr,
