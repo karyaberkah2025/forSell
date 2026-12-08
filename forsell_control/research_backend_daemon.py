@@ -64,6 +64,14 @@ def _read_request_line(connection: socket.socket) -> bytes:
             data.extend(chunk[:newline])
             if newline != len(chunk) - 1:
                 raise ResearchBackendError("INVALID_REQUEST", "only one request line is permitted")
+            readable, _, _ = select.select([connection], [], [], 0)
+            if readable:
+                try:
+                    extra = connection.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+                except BlockingIOError:
+                    extra = b""
+                if extra:
+                    raise ResearchBackendError("INVALID_REQUEST", "only one request line is permitted")
             break
         data.extend(chunk)
         if len(data) > _MAX_REQUEST_BYTES:
@@ -204,11 +212,6 @@ def _run_cli(
             time.sleep(0.05)
 
         exit_code = process.wait()
-        # Do not leave descendants behind if the CLI exited while a child remained.
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
         if exit_code != 0:
             raise ResearchBackendError(
                 "RESEARCH_FAILED",
