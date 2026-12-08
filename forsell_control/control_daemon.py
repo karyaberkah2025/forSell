@@ -20,7 +20,7 @@ from typing import Any
 from engine.artifact_store import parse_json_strict
 from bedrock.broker import Broker
 from bedrock.channel import serve
-from bedrock.drivers import SystemdQemuVM
+from .driver import SystemdQemuVM
 from bedrock.monitor import LIVE, Monitor
 from bedrock.service import build_monitor
 
