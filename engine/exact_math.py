@@ -621,6 +621,7 @@ class Lean4MathlibBackend:
                         "path": manifest_name,
                         "sha256": hashlib.sha256(manifest_bytes).hexdigest(),
                     })
+        project_manifest.sort(key=lambda item: item["path"])
         project_manifest_digest = hashlib.sha256(
             canonicalize_to_bytes(project_manifest)
         ).hexdigest()
