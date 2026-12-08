@@ -33,22 +33,123 @@ jobs:
           sudo apparmor_parser -r -W policy/frontier-ci-userns.apparmor
           sudo apparmor_parser -Q -W policy/frontier-ci-userns.apparmor
           sudo grep -F "frontier-ci-bwrap (enforce)" /sys/kernel/security/apparmor/profiles
+      - name: Anchor Bubblewrap to the authenticated APT package bytes
+        run: |
+          set -euo pipefail
+          package_version="$(dpkg-query -W -f='${Version}' bubblewrap)"
+          package_arch="$(dpkg-query -W -f='${Architecture}' bubblewrap)"
+          anchor_dir="$(mktemp -d)"
+          trap 'rm -rf "$anchor_dir"' EXIT
+          (
+            cd "$anchor_dir"
+            apt-get download "bubblewrap=$package_version"
+          )
+          deb="$(find "$anchor_dir" -maxdepth 1 -type f -name 'bubblewrap_*.deb' -print -quit)"
+          test -n "$deb"
+          dpkg-deb -x "$deb" "$anchor_dir/extracted"
+          anchor_binary="$anchor_dir/extracted/usr/bin/bwrap"
+          test -f "$anchor_binary"
+          cmp -s "$anchor_binary" /usr/bin/bwrap
+          sha256="$(sha256sum "$anchor_binary" | cut -d' ' -f1)"
+          read -r device inode < <(stat -c '%d %i' /usr/bin/bwrap)
+          printf 'FRONTIER_BWRAP_PATH=/usr/bin/bwrap\n' >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_SHA256=%s\n' "$sha256" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ST_DEV=%s\n' "$device" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ST_INO=%s\n' "$inode" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE=bubblewrap\n' >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE_VERSION=%s\n' "$package_version" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_PACKAGE_ARCH=%s\n' "$package_arch" >> "$GITHUB_ENV"
+          printf 'FRONTIER_BWRAP_ANCHOR_METHOD=apt-signed-index-extracted-deb-sha256-v1\n' >> "$GITHUB_ENV"
+          printf 'BWRAP_ANCHOR_PASS package=bubblewrap version=%s arch=%s sha256=%s\n' "$package_version" "$package_arch" "$sha256"
+      - name: Provision a real delegated cgroup v2 parent for enforcement tests
+        run: |
+          set -euo pipefail
+          unit=frontier-ci-cgroup-delegation.service
+          runner_uid="$(id -u)"
+          runner_gid="$(id -g)"
+          sudo systemd-run --unit="$unit" \
+            --property=Delegate=yes \
+            --property=TasksMax=infinity \
+            --property=KillMode=control-group \
+            /usr/bin/sleep infinity
+          for attempt in $(seq 1 20); do
+            state="$(systemctl is-active "$unit" 2>/dev/null || true)"
+            relative="$(systemctl show --property=ControlGroup --value "$unit" 2>/dev/null || true)"
+            if [ "$state" = active ] && [ -n "$relative" ] && [ -d "/sys/fs/cgroup$relative" ]; then break; fi
+            sleep 0.25
+          done
+          if [ "$state" != active ]; then
+            sudo systemctl status "$unit" --no-pager || true
+            sudo journalctl -u "$unit" --no-pager -n 80 || true
+            exit 1
+          fi
+          parent="/sys/fs/cgroup$relative"
+          main_pid="$(systemctl show --property=MainPID --value "$unit")"
+          test "$main_pid" -gt 1
+          sudo mkdir "$parent/init"
+          printf '%s\n' "$main_pid" | sudo tee "$parent/init/cgroup.procs" >/dev/null
+          printf '+cpu +memory +pids\n' | sudo tee "$parent/cgroup.subtree_control" >/dev/null
+          sudo chown "$runner_uid:$runner_gid" "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
+          stat -c '%U:%G %a %n' "$parent" "$parent/cgroup.procs" "$parent/cgroup.subtree_control"
+          test "$(stat -c '%u' "$parent")" = "$runner_uid"
+          test "$(stat -c '%u' "$parent/cgroup.procs")" = "$runner_uid"
+          test -w "$parent/cgroup.procs"
+          printf 'CONTROLLERS_AVAILABLE='; cat "$parent/cgroup.controllers"
+          printf 'CONTROLLERS_ENABLED='; cat "$parent/cgroup.subtree_control"
+          printf 'PARENT_PROCESSES='; cat "$parent/cgroup.procs"
+          test ! -s "$parent/cgroup.procs"
+          for controller in cpu memory pids; do
+            grep -qw "$controller" "$parent/cgroup.subtree_control" || {
+              sudo journalctl -u "$unit" --no-pager -n 80 || true
+              echo "required controller was not enabled: $controller" >&2
+              exit 1
+            }
+          done
+          printf 'FRONTIER_CGROUP_PARENT=%s\n' "$parent" >> "$GITHUB_ENV"
+          printf 'DELEGATED_CGROUP_PARENT=%s\n' "$parent"
+          cat "$parent/cgroup.controllers"
+          cat "$parent/cgroup.subtree_control"
+      - name: Verify unprivileged migration into delegated child cgroup
+        run: |
+          set -euo pipefail
+          parent="$FRONTIER_CGROUP_PARENT"
+          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
+          probe="$parent/.frontier-delegate-probe-$(id -u)"
+          mkdir "$probe"
+          stat -c '%U:%G %a %n' "$probe" "$probe/cgroup.procs"
+          python -c 'import os, sys; open(sys.argv[1], "w", encoding="ascii").write(str(os.getpid()))' "$probe/cgroup.procs"
+          test ! -s "$probe/cgroup.procs"
+          rmdir "$probe"
       - name: Install digest-pinned root-owned worker bootstrap fixture
         run: |
           sudo install -d -o root -g root -m 0755 /usr/libexec/frontier
           sudo install -o root -g root -m 0555 sandbox/worker_bootstrap.py /usr/libexec/frontier/worker_bootstrap.py
-          sudo stat -c '%U:%G %a %n' /usr/libexec/frontier/worker_bootstrap.py
+          sudo install -o root -g root -m 0555 sandbox/cgroup_exec.py /usr/libexec/frontier/cgroup_exec.py
+          sudo stat -c '%U:%G %a %n' /usr/libexec/frontier/worker_bootstrap.py /usr/libexec/frontier/cgroup_exec.py
       - name: Verify exact donor source pins
         run: python scripts/verify_source_pins.py
       - name: Compile Lane P, CI probes and test source
         run: python -m compileall -q sandbox systemd policy polkit verification ci research tests engine forsell_control
       - name: Run independent Pyflakes gate with negative controls
         run: python ci/pyflakes_gate.py ci sandbox engine verification/independent_report_verifier.py forsell_control tests/test_*.py
+      - name: Prove delegated cgroup v2 CPU, memory and PID enforcement
+        run: |
+          set -euo pipefail
+          test -n "${FRONTIER_CGROUP_PARENT:-}"
+          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
+          python -m pytest -q -rs tests/test_lifecycle_resource_enforcement.py
       - name: Build and probe the native clone3 launcher
-        run: python -m pytest -q tests/test_clone3_native_build.py
+        run: |
+          python -m pytest -q tests/test_clone3_native_build.py
+          python ci/build_clone3_launcher.py
+      - name: Run root-required TCB ownership adversarial test
+        run: |
+          python_bin="$(command -v python)"
+          sudo "$python_bin" -m pytest -q -rs tests/test_tcb_runtime_probe_cleanup.py
       - name: Run Lane P contracts and failure-path tests
         run: |
-          python -m pytest -q \
+          sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
+          python -m pytest -q -rs \
             tests/test_lane_p_integration.py \
             tests/test_run_envelope_contract.py \
             tests/test_systemd_tcb_daemon.py \
@@ -73,7 +174,10 @@ jobs:
             tests/test_worker_credential_evidence.py \
             tests/test_lifecycle_full.py \
             tests/test_lifecycle_primitive.py \
-            tests/test_lifecycle_resource_enforcement.py \
             tests/test_sandbox_cleanup.py \
-            tests/test_systemd_tcb_startup_recovery.py \
-            tests/test_tcb_runtime_probe_cleanup.py
+            tests/test_systemd_tcb_startup_recovery.py
+      - name: Stop delegated cgroup v2 test service
+        if: always()
+        run: |
+          sudo systemctl stop frontier-ci-cgroup-delegation.service || true
+          sudo systemctl reset-failed frontier-ci-cgroup-delegation.service || true
