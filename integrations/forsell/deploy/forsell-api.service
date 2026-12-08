@@ -1,25 +1,21 @@
 [Unit]
 Description=forSell Rust API
-After=bedrock-control.service frontier-tcb.service
-Requires=bedrock-control.service frontier-tcb.service
+After=bedrock-control.service forsell-research-backend.service
+Requires=bedrock-control.service forsell-research-backend.service
 
 [Service]
 Type=simple
 User=bedrock-api
 Group=bedrock-api
-SupplementaryGroups=frontier-tcb
 WorkingDirectory=/opt/forsell/current
 Environment=PYTHONPATH=/opt/forsell/current
 Environment=FORSELL_RUNTIME_ROOT=/opt/forsell/current
-Environment=FORSELL_RESEARCH_WORKSPACE=/var/lib/forsell/research
+Environment=FORSELL_RESEARCH_BACKEND_SOCKET=/run/forsell-research/control.sock
 Environment=FORSELL_RESEARCH_JOBS_DIR=/var/lib/forsell/jobs
 Environment=FORSELL_API_BIND=127.0.0.1:8080
 Environment=FORSELL_API_TOKEN_FILE=/etc/forsell/api.token
 Environment=FORSELL_CONTROL_SOCKET=/run/bedrock-control/control.sock
-Environment=FORESELL_REQUIRE_TCB_MATH=1
-EnvironmentFile=-/etc/forsell/research.env
-ExecStartPre=/usr/bin/test -r /etc/frontier-tcb/backend.json
-ExecStartPre=/usr/bin/test -S /run/frontier-tcb/control.sock
+ExecStartPre=/usr/bin/test -S /run/forsell-research/control.sock
 ExecStart=/usr/local/bin/forsell-api
 Restart=on-failure
 RestartSec=2s
@@ -37,8 +33,7 @@ LockPersonality=yes
 MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadOnlyPaths=/etc/forsell/api.token /etc/forsell/research.env /etc/frontier-tcb/backend.json
-ReadWritePaths=/var/lib/forsell/research
+ReadOnlyPaths=/etc/forsell/api.token
 ReadWritePaths=/var/lib/forsell/jobs
 UMask=0077
 
