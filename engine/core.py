@@ -706,6 +706,11 @@ class ResearchIntelligenceCore:
         from engine.pbe_formal import prove_pbe_equivalence
 
         proof = prove_pbe_equivalence(program, specification)
+        backend_result = proof.get("proof", {})
+        execution_receipt = (
+            backend_result.get("execution_receipt")
+            if type(backend_result) is dict else None
+        )
         payload = {
             "schema": "FORESELL-PBE-FORMAL-PROOF-ARTIFACT-1",
             "name": name,
@@ -732,6 +737,14 @@ class ResearchIntelligenceCore:
                     "status": proof["status"],
                     "backend": proof["backend"],
                     "source_digest": proof.get("source_digest"),
+                    "execution_receipt_sha256": (
+                        execution_receipt.get("receipt_sha256")
+                        if type(execution_receipt) is dict else None
+                    ),
+                    "kernel_enforced_sandbox": (
+                        execution_receipt.get("kernel_enforced_sandbox")
+                        if type(execution_receipt) is dict else None
+                    ),
                     "verification_scope": proof["verification_scope"],
                 },
             )
