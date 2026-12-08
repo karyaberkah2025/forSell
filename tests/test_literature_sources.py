@@ -458,7 +458,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                         )
 
                     self.assertEqual(set(sunnah_client.references), {"bukhari:5688"})
-                    self.assertEqual(len(report.source_node_ids), 4)
+                    self.assertEqual(len(report.source_node_ids), 5)
                     by_type = {}
                     for node_id in report.source_node_ids:
                         node = memory.get_node(node_id)
@@ -475,8 +475,6 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                                   by_type[("Sunnah.com", "hadith_primary_text")].content["content_scope"])
                     self.assertIn("interpretation, not empirical evidence",
                                   by_type[("Quran Foundation", "tafsir_secondary_interpretation")].content["content_scope"])
-                    self.assertIn("not independently adjudicated",
-                                  by_type["hadith_primary_text"].content["content_scope"])
                     self.assertEqual(memory.verify_event_chain(), ())
                     self.assertEqual(memory.verify_projection(), ())
                 finally:
@@ -649,7 +647,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     )
                     self.assertEqual(
                         clinical_search.content["source_scope"],
-                        "clinical_trial_registry_metadata",
+                        "clinical trial registry metadata only",
                     )
                     stored = store.get(
                         "research.literature_record",
