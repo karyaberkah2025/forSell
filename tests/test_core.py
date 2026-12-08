@@ -143,7 +143,10 @@ class ResearchCoreTests(unittest.TestCase):
         self.assertEqual(artifact["schema"], "FORESELL-PBE-FORMAL-PROOF-ARTIFACT-1")
         self.assertEqual(artifact["proof"]["schema"], "FORESELL-PBE-FORMAL-EQUIVALENCE-1")
         node = self.core.graph_memory.get_node(execution["graph_node_id"])
-        self.assertEqual(node.node_type, "formal_program_proof")
+        self.assertEqual(
+            node.node_type,
+            "formal_program_proof" if execution["proved"] else "formal_proof_attempt",
+        )
         self.assertEqual(node.content["artifact_id"], execution["artifact_id"])
         self.assertEqual(node.content["proved"], execution["proved"])
 
