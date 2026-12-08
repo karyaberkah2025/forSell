@@ -1,6 +1,6 @@
 {
   "schema": "FRONTIER-FORSELL-INTEGRATION-4",
-  "status": "SOURCE_INTEGRATED_CI_PENDING",
+  "status": "SOURCE_INTEGRATED_CI_VERIFIED_HOST_ACCEPTANCE_PENDING",
   "project_identity": "Provably Correct Development OS — Lane L artifact/source integrity, Lane P trusted execution, BedRock VM isolation",
   "repository": "karyaberkah2025/forSell",
   "source_pins": "integrations/source-pins.json",
@@ -16,7 +16,7 @@
         "artifact_store_original": "vendor/aself/engine/artifact_store.py",
         "independent_report_verifier": "verification/independent_report_verifier.py",
         "active_store": "engine/artifact_store.py",
-        "active_store_status": "HARDENED_DERIVATIVE_GOLDEN_VECTOR_CI_PENDING",
+        "active_store_status": "HARDENED_DERIVATIVE_GOLDEN_VECTOR_CI_VERIFIED",
         "verifier_verdict": "STRUCTURAL_PASS/UNAUTHENTICATED"
       },
       "lane_p": {
@@ -81,7 +81,7 @@
     "api_capabilities": [
       "ping"
     ],
-    "api_limitation": "No arbitrary source execution or autonomous research job endpoint is exposed yet",
+    "api_limitation": "Research execution is synchronous; no durable asynchronous job queue, status polling, or cancellation endpoint is exposed. Guest execution remains limited to the ping capability; arbitrary guest source execution is not exposed.",
     "lane_l_to_lane_p_adapter": {
       "path": "engine/lane_p.py",
       "interface": "LanePExecutor.execute(source, input_json) -> LanePJob",
@@ -101,6 +101,25 @@
       "dac_bypass_capabilities": false,
       "peer_authentication": "SO_PEERCRED UID must equal the allocated VM UID",
       "installer_order": "Create every bedrock-vmN group/user before adding bedrock-mon to those groups"
+    },
+    "api_capability_scope": "The api_capabilities field lists BedRock guest broker capabilities only; the HTTP API also exposes the provider-backed research endpoint.",
+    "research_api": {
+      "method": "POST",
+      "path": "/v1/research",
+      "execution": "synchronous",
+      "max_request_bytes": 65536,
+      "max_response_bytes": 8388608,
+      "timeout_seconds": 900,
+      "max_concurrent_jobs": 2,
+      "max_iterations": {
+        "minimum": 1,
+        "maximum": 8
+      },
+      "literature_acquisition_default": true,
+      "literature_sources": [
+        "Europe PMC",
+        "arXiv"
+      ]
     }
   },
   "hardening": {
@@ -118,13 +137,13 @@
     }
   },
   "verification": {
-    "source_pins": "CI pending",
-    "lane_l_golden_vectors": "CI pending",
-    "lane_p_contracts": "CI pending",
-    "bedrock_qemu_runtime": "CI rerun required after socket permission fix; previous run reached service start but failed AF_UNIX connect with EACCES",
+    "source_pins": "PASS: exact source pin workflow run 48008135293 on commit 71dbc4219ac2359c0003501c49344dc90451164c.",
+    "lane_l_golden_vectors": "PASS: Lane L CI run 48008135241 on commit 71dbc4219ac2359c0003501c49344dc90451164c; latest documentation-only Lane L run 48009409665 also passed.",
+    "lane_p_contracts": "PASS: Lane P TCB CI run 48008135278 on commit 71dbc4219ac2359c0003501c49344dc90451164c.",
+    "bedrock_qemu_runtime": "PASS: BedRock runtime CI run 48008123948 on commit 6721829eddaa7c9048f9f9d64a31d1edfdf97585; this does not establish target-host acceptance.",
     "host_kernel_acceptance": "NOT_CLAIMED",
     "scientific_correctness": "NOT_CLAIMED",
-    "lane_l_to_lane_p_adapter": "CI pending"
+    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48008135278 on commit 71dbc4219ac2359c0003501c49344dc90451164c."
   },
   "removed_or_not_claimed": [
     "No source evidence of a complete aSelf E1-E6 mathematical synthesis engine was found in the pinned aSelf main tree or Lane L seed archive.",
