@@ -287,18 +287,18 @@ class MultiModelResearchProviderTests(unittest.TestCase):
 
         ensemble = MultiModelHypothesisResearchProvider({
             "gpt": Member("gpt", "supported_by_computation"),
-            "claude": Member("claude", "contradicted_by_computation"),
+            "gemini": Member("gemini", "contradicted_by_computation"),
         })
         request = type("Request", (), {"question": "q", "scope": "s"})()
         proposals = ensemble.propose_hypotheses(request, ())
         self.assertEqual(len(proposals), 1)
         self.assertIn("gpt rationale", proposals[0].rationale)
-        self.assertIn("claude rationale", proposals[0].rationale)
-        self.assertEqual(set(proposals[0].predictions), {"prediction gpt", "prediction claude"})
+        self.assertIn("gemini rationale", proposals[0].rationale)
+        self.assertEqual(set(proposals[0].predictions), {"prediction gpt", "prediction gemini"})
 
         plans = ensemble.design_experiments(request, (), (), ("statistics.descriptive.v1",), 1)
         self.assertEqual(len(plans), 1)
-        self.assertIn("claude", plans[0].rationale)
+        self.assertIn("gemini", plans[0].rationale)
         self.assertIn("gpt", plans[0].rationale)
 
         assessments = ensemble.evaluate_results(request, (), (), 1)
@@ -308,7 +308,7 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         critiques = ensemble.adversarial_critique(request, (), (), assessments, 1)
         self.assertEqual(
             set(critiques[0].weaknesses),
-            {"gpt: gpt weakness", "claude: claude weakness"},
+            {"gpt: gpt weakness", "gemini: gemini weakness"},
         )
         revisions = ensemble.revise_hypotheses(request, (), assessments, critiques, (), 1)
         self.assertEqual(len(revisions), 1)
@@ -337,14 +337,14 @@ class MultiModelResearchProviderTests(unittest.TestCase):
                 return ()
 
         ensemble = MultiModelHypothesisResearchProvider({
-            "claude": Member(),
+            "gemini": Member(),
             "gpt": Healthy(),
         })
         request = type("Request", (), {"question": "q", "scope": "s"})()
-        with self.assertRaisesRegex(ModelProviderError, "claude failed"):
+        with self.assertRaisesRegex(ModelProviderError, "gemini failed"):
             ensemble.propose_hypotheses(request, ())
 
-    def test_factory_builds_gpt_claude_gemini_ensemble_without_live_calls(self):
+    def test_factory_defaults_to_gpt_and_gemini_without_live_calls(self):
         from unittest.mock import patch
         from engine.model_providers import (
             MultiModelHypothesisResearchProvider, hypothesis_provider_from_environment,
@@ -352,19 +352,16 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         settings = {
             "FORESELL_OPENAI_API_KEY": "gpt-key",
             "FORESELL_OPENAI_MODEL": "gpt-test",
-            "FORESELL_ANTHROPIC_API_KEY": "claude-key",
-            "FORESELL_ANTHROPIC_MODEL": "claude-test",
             "FORESELL_GEMINI_API_KEY": "gemini-key",
             "FORESELL_GEMINI_MODEL": "gemini-test",
             "FORESELL_REASONING_PROVIDER": "ensemble",
-            "FORESELL_ENSEMBLE_PROVIDERS": "openai,anthropic,gemini",
         }
         with patch.dict(os.environ, settings, clear=True):
             provider = hypothesis_provider_from_environment()
         self.assertIsInstance(provider, MultiModelHypothesisResearchProvider)
         self.assertEqual(
             tuple(name for name, _ in provider.providers),
-            ("anthropic", "gemini", "openai"),
+            ("gemini", "openai"),
         )
 
 
