@@ -381,6 +381,8 @@ class ObsidianVaultTests(unittest.TestCase):
                                                {"op": "field", "value": ["x"]}]},
             "specification": {"op": "mul", "args": [{"op": "const", "value": 2},
                                                      {"op": "field", "value": ["x"]}]},
+            "program_expression": "add(x, x)",
+            "specification_expression": "mul(2, x)",
             "related_synthesis_artifact_id": None,
             "proved": True,
             "status": "proved",
@@ -394,6 +396,8 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertEqual(path, "proofs/" + "d" * 20 + ".md")
         self.assertIn("Formal status:** PROVED", note)
         self.assertIn("What was proved", note)
+        self.assertIn("Candidate program: add(x, x)", note)
+        self.assertIn("Reference specification: mul(2, x)", note)
         self.assertIn("What this does not prove", note)
         self.assertIn("does not establish that the specification correctly models", note)
         self.assertIn("Lean (version 4.15.0)", note)
@@ -407,6 +411,8 @@ class ObsidianVaultTests(unittest.TestCase):
             "artifact_id": "f" * 64,
             "program": {"op": "const", "value": 2},
             "specification": {"op": "const", "value": 3},
+            "program_expression": "2",
+            "specification_expression": "3",
             "related_synthesis_artifact_id": None,
             "proved": False,
             "status": "backend_unavailable",
