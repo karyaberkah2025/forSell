@@ -193,6 +193,7 @@ jobs:
           sudo chown root:bedrock-api /etc/forsell/research.env
           sudo chmod 0640 /etc/forsell/research.env
           sudo systemctl restart forsell-api.service
+          curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8080/healthz
           token=$(sudo cat /etc/forsell/api.token)
           response=$(curl --max-time 300 -fsS \
             -H "Authorization: Bearer $token" \
