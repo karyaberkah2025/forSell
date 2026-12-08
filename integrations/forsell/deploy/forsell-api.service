@@ -11,6 +11,7 @@ WorkingDirectory=/opt/forsell/current
 Environment=PYTHONPATH=/opt/forsell/current
 Environment=FORSELL_RUNTIME_ROOT=/opt/forsell/current
 Environment=FORSELL_RESEARCH_WORKSPACE=/var/lib/forsell/research
+Environment=FORSELL_RESEARCH_JOBS_DIR=/var/lib/forsell/jobs
 Environment=FORSELL_API_BIND=127.0.0.1:8080
 Environment=FORSELL_API_TOKEN_FILE=/etc/forsell/api.token
 Environment=FORSELL_CONTROL_SOCKET=/run/bedrock-control/control.sock
