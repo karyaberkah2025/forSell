@@ -149,7 +149,7 @@ Queued jobs transition directly to `cancelled`. Running jobs set a cancellation 
 - If a worker task exits unexpectedly before persisting its result, a completion guard records the job as failed with `WORKER_ABORTED` instead of leaving it indefinitely in `running`.
 - Completed, failed, and cancelled records older than 30 days are pruned when the store opens or a new job is submitted.
 - Queued jobs survive an API restart and resume after startup. Jobs persisted as running when the service restarts are marked failed with `INTERRUPTED_BY_RESTART`; they are not silently replayed because their external side effects may already have occurred.
-- Each execution has a 900 seconds deadline; stdout is read through a hard 8 MiB + 1 byte bound, and the child is terminated immediately when the bound is exceeded.
+- The Rust API enforces a 900-second overall deadline and an 8 MiB transport guard. The dedicated Research Core backend enforces the stricter 840-second child-process deadline, a 4 MiB stdout cap and a 64 KiB stderr cap, leaving time to return and persist a bounded result; exceeding a backend limit terminates the child process group.
 - Literature acquisition is enabled by default and uses Europe PMC and arXiv; set `acquire_literature: false` to disable it.
 
 Common failure responses:
@@ -165,7 +165,7 @@ Common failure responses:
 | 507 | `RESEARCH_HISTORY_FULL` | Job history has reached its 10,000-record limit |
 | 502 | `RESEARCH_FAILED` / `INVALID_RESEARCH_RESULT` | Provider/execution failure or invalid result |
 | 503 | `RESEARCH_UNAVAILABLE` | Research runtime could not be started |
-| 504 | `RESEARCH_TIMEOUT` | Research exceeded its 900 seconds deadline |
+| 504 | `RESEARCH_TIMEOUT` | Research exceeded the 900-second API deadline or the 840-second backend execution budget |
 
 The queue is local to one API instance and is not a distributed scheduler. Run one API instance per job-store directory; do not share the directory between hosts or processes. Research result artifacts and Graph Memory are persisted separately in `/var/lib/forsell/research`.
 
