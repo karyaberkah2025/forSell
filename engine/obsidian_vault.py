@@ -995,6 +995,7 @@ class ObsidianVault:
             "what_was_proved", "what_was_not_proved", "termination_reason",
             "iterations", "counterexamples_added", "formal_proof_artifact_id",
             "research_delta", "artifact_id", "graph_node_id",
+            "execution_requirement", "tcb_executions",
         }
         if type(execution) is not dict or not required <= set(execution):
             raise VaultError("polynomial research execution is missing required fields")
@@ -1012,6 +1013,7 @@ class ObsidianVault:
             "UNSUPPORTED_FORMAL_GRAMMAR", "CANDIDATE_REJECTED_NO_WITNESS",
             "TRAINING_SPECIFICATION_CONFLICT", "VALIDATION_SPECIFICATION_CONFLICT",
             "COUNTEREXAMPLE_FOUND_BUDGET_EXHAUSTED", "INCONCLUSIVE",
+            "TCB_UNAVAILABLE", "TCB_VERIFIER_DISAGREEMENT",
         }:
             raise VaultError("polynomial research status is invalid")
         for key in ("what_was_proved", "what_was_not_proved", "termination_reason"):
@@ -1041,6 +1043,26 @@ class ObsidianVault:
                 or any(type(item) not in (str, dict) for item in entries)
             ):
                 raise VaultError("polynomial research delta entries are invalid: " + category)
+        execution_requirement = execution["execution_requirement"]
+        if execution_requirement not in {
+            "aSelf_TCB_Lane_P_required", "host_exact_normalization_allowed",
+        }:
+            raise VaultError("polynomial research execution requirement is invalid")
+        tcb_executions = execution["tcb_executions"]
+        if type(tcb_executions) is not list or len(tcb_executions) > 8:
+            raise VaultError("polynomial research TCB execution records are invalid")
+        for record in tcb_executions:
+            if type(record) is not dict or record.get("status") not in {"VERIFIED", "UNAVAILABLE"}:
+                raise VaultError("polynomial research TCB execution record is invalid")
+            try:
+                record_json = json.dumps(
+                    record, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"), allow_nan=False,
+                )
+            except (TypeError, ValueError) as exc:
+                raise VaultError("polynomial research TCB execution record is not JSON-safe") from exc
+            if len(record_json.encode("utf-8")) > 8192:
+                raise VaultError("polynomial research TCB execution record exceeds 8 KiB")
         proof_id = execution["formal_proof_artifact_id"]
         if proof_id is not None and (
             type(proof_id) is not str or re.fullmatch(r"[0-9a-f]{64}", proof_id) is None
@@ -1100,6 +1122,11 @@ class ObsidianVault:
             f"- Iterations: {len(iterations)}",
             f"- Counterexamples added: {execution['counterexamples_added']}",
             f"- Termination reason: {execution['termination_reason']}",
+            "",
+            "## Mathematical execution boundary",
+            "",
+            f"- Required execution: {execution_requirement}",
+            f"- Verified aSelf TCB executions: {sum(1 for item in tcb_executions if item.get('status') == 'VERIFIED')}",
             "",
         ]
         lines.extend(["## Research delta", ""])
