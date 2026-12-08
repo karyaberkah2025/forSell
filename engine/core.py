@@ -711,7 +711,7 @@ class ResearchIntelligenceCore:
         with self._graph_memory.transaction():
             self._graph_memory.append_node(
                 node_id,
-                "formal_program_proof",
+                "formal_program_proof" if proof["proved"] else "formal_proof_attempt",
                 {
                     "name": name,
                     "artifact_id": artifact_id,
