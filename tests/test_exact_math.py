@@ -19,6 +19,7 @@ from engine.exact_math import (
     evaluate_rational,
     render_lean4_polynomial_theorem,
     verify_polynomial_identity_certificate,
+    verify_lean_execution_receipt,
 )
 from engine.experiment_runner import (
     ArtifactReference,
@@ -247,6 +248,16 @@ class Lean4AdapterTests(unittest.TestCase):
                 execution_receipt["receipt_sha256"],
                 hashlib.sha256(canonicalize_to_bytes(receipt_payload)).hexdigest(),
             )
+            self.assertTrue(
+                verify_lean_execution_receipt(
+                    execution_receipt,
+                    expected_source_digest=result["source_digest"],
+                )
+            )
+            tampered_receipt = dict(execution_receipt)
+            tampered_receipt["stdout_sha256"] = "0" * 64
+            self.assertFalse(verify_lean_execution_receipt(tampered_receipt))
+            self.assertFalse(verify_lean_execution_receipt([]))
         elif shutil.which("lean") is None:
             self.assertEqual(result["status"], "backend_unavailable")
             self.assertFalse(result["proved"])
