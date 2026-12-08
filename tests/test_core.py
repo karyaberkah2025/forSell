@@ -150,6 +150,52 @@ class ResearchCoreTests(unittest.TestCase):
         self.assertEqual(node.content["artifact_id"], execution["artifact_id"])
         self.assertEqual(node.content["proved"], execution["proved"])
 
+    def test_formal_proof_is_bound_to_the_exact_verified_synthesis_artifact(self):
+        from unittest.mock import patch
+        from engine.pbe import Example, Expr, SynthesisConfig
+
+        synthesis = self.core.synthesize_program(
+            "verified doubling",
+            (Example({"x": 1}, 2), Example({"x": 2}, 4), Example({"x": 3}, 6)),
+            (Example({"x": 7}, 14),),
+            SynthesisConfig(max_cost=3),
+        )
+        self.assertTrue(synthesis.result.verified, synthesis.result.reason)
+        program = synthesis.result.program
+        specification = Expr("mul", (
+            Expr("const", value=2), Expr("field", value=("x",)),
+        ))
+        proof = {
+            "schema": "FORESELL-PBE-FORMAL-EQUIVALENCE-1",
+            "backend": "lean4_mathlib", "status": "proved", "proved": True,
+            "source_digest": "c" * 64, "field_bindings": {"x": "forsell_v0"},
+            "proof": {"version": "Lean (version 4.15.0)"},
+            "verification_scope": "Polynomial equivalence over Q.",
+        }
+        with patch("engine.pbe_formal.prove_pbe_equivalence", return_value=proof):
+            execution = self.core.prove_program_equivalence(
+                "verified doubling theorem", program, specification,
+                related_synthesis_artifact_id=synthesis.artifact_id,
+            )
+        self.assertTrue(execution["proved"])
+        self.assertEqual(
+            self.core.graph_memory.get_node(execution["graph_node_id"]).content[
+                "related_synthesis_artifact_id"
+            ],
+            synthesis.artifact_id,
+        )
+
+        mismatched_program = Expr("add", (
+            Expr("field", value=("x",)), Expr("const", value=1),
+        ))
+        with self.assertRaisesRegex(ValueError, "must exactly match"):
+            self.core.prove_program_equivalence(
+                "mismatched program must not be linked as theorem",
+                mismatched_program,
+                specification,
+                related_synthesis_artifact_id=synthesis.artifact_id,
+            )
+
     def test_graph_memory_is_durable_by_default_across_core_restarts(self):
         database = self.store.storage_dir / "graph-memory.sqlite3"
         self.assertTrue(database.is_file())
