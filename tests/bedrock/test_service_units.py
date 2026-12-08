@@ -57,3 +57,10 @@ def test_host_installer_builds_locked_api_and_switches_validated_release_atomica
     assert 'PYTHONPATH="$stage" python3 -c' in installer
     assert 'mv -Tf "$next_link" "$APP_ROOT/current"' in installer
     assert "bedrock-monitor-sudoers" in installer
+
+
+def test_host_installer_packages_and_preflights_the_isolated_worker_policy():
+    installer = (ROOT / "integrations" / "forsell" / "deploy" / "install.sh").read_text()
+    assert '"$ROOT/sandbox" "$stage/"' in installer
+    assert '"$stage/sandbox"' in installer
+    assert "from sandbox.seccomp_policy import REQUIRED_WORKER_ALLOW_SYSCALLS" in installer
