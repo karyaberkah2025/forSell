@@ -227,6 +227,17 @@ class Lean4AdapterTests(unittest.TestCase):
         if os.environ.get("FORESELL_REQUIRE_LEAN") == "1":
             self.assertEqual(result["status"], "proved", result)
             self.assertTrue(result["proved"])
+            execution_receipt = result["execution_receipt"]
+            self.assertEqual(
+                execution_receipt["schema"], "FORESELL-LEAN-EXECUTION-RECEIPT-1"
+            )
+            self.assertEqual(
+                execution_receipt["generated_source_sha256"], result["source_digest"]
+            )
+            self.assertEqual(execution_receipt["lean_version"], result["version"])
+            self.assertTrue(execution_receipt["kernel_checked"])
+            self.assertFalse(execution_receipt["kernel_enforced_sandbox"])
+            self.assertEqual(len(execution_receipt["receipt_sha256"]), 64)
         elif shutil.which("lean") is None:
             self.assertEqual(result["status"], "backend_unavailable")
             self.assertFalse(result["proved"])
@@ -336,6 +347,15 @@ class ExperimentRunnerExactMathTests(unittest.TestCase):
             "managed_external_proof_process",
         )
         if "execution_supervision" in execution.result:
+            execution_receipt = execution.result["execution_receipt"]
+            self.assertEqual(
+                execution_receipt["schema"], "FORESELL-LEAN-EXECUTION-RECEIPT-1"
+            )
+            self.assertEqual(
+                execution_receipt["generated_source_sha256"],
+                execution.result["source_digest"],
+            )
+            self.assertFalse(execution_receipt["kernel_enforced_sandbox"])
             self.assertEqual(
                 execution.result["execution_supervision"]["profile"],
                 "lean-process-group-bounded-output-v1",
