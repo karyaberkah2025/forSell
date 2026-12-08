@@ -825,6 +825,188 @@ class StructuredModelHypothesisProvider:
 
 
 
+class MultiModelHypothesisResearchProvider:
+    """Run the same research stage through several independent model adapters.
+
+    Outputs are merged deterministically. Model agreement is metadata, never
+    scientific evidence; disagreement is downgraded to an inconclusive assessment.
+    Every configured provider is required to succeed (fail-closed ensemble).
+    """
+
+    def __init__(self, providers: dict[str, Any]):
+        if type(providers) is not dict or not 2 <= len(providers) <= 5:
+            raise ValueError("ensemble requires between two and five named providers")
+        if any(
+            type(name) is not str or not name or type(provider) not in (StructuredModelHypothesisProvider,)
+            and not all(callable(getattr(provider, method, None)) for method in (
+                "propose_hypotheses", "design_experiments", "evaluate_results",
+                "adversarial_critique", "revise_hypotheses",
+            ))
+            for name, provider in providers.items()
+        ):
+            raise TypeError("every ensemble member must implement the full hypothesis provider protocol")
+        if len(set(providers)) != len(providers):
+            raise ValueError("ensemble provider names must be unique")
+        self.providers = tuple(sorted(providers.items()))
+
+    def _collect(self, method: str, *args):
+        outputs = []
+        for name, provider in self.providers:
+            try:
+                outputs.append((name, getattr(provider, method)(*args)))
+            except Exception as exc:
+                raise ModelProviderError(
+                    "ensemble member " + name + " failed at " + method + ": " + type(exc).__name__
+                ) from exc
+        return outputs
+
+    @staticmethod
+    def _merge_hypotheses(outputs):
+        from engine.hypothesis_engine import HypothesisDraft
+
+        grouped = {}
+        for provider_name, drafts in outputs:
+            for draft in drafts:
+                key = " ".join(draft.statement.casefold().split())
+                entry = grouped.setdefault(key, {"drafts": [], "providers": []})
+                entry["drafts"].append(draft)
+                entry["providers"].append(provider_name)
+        merged = []
+        for key in sorted(grouped):
+            entry = grouped[key]
+            drafts = entry["drafts"]
+            first = drafts[0]
+            merged.append(HypothesisDraft(
+                title=first.title,
+                statement=first.statement,
+                rationale=" | ".join(
+                    name + ": " + draft.rationale
+                    for name, draft in zip(entry["providers"], drafts)
+                )[:16_000],
+                predictions=tuple(dict.fromkeys(
+                    value for draft in drafts for value in draft.predictions
+                ))[:32],
+                falsification_conditions=tuple(dict.fromkeys(
+                    value for draft in drafts for value in draft.falsification_conditions
+                ))[:32],
+                source_ids=tuple(sorted({
+                    source_id for draft in drafts for source_id in draft.source_ids
+                }))[:64],
+            ))
+        return tuple(merged[:32])
+
+    def propose_hypotheses(self, request, knowledge_context):
+        return self._merge_hypotheses(
+            self._collect("propose_hypotheses", request, knowledge_context)
+        )
+
+    def design_experiments(self, request, hypotheses, observations, available_methods, iteration):
+        from engine.hypothesis_engine import ExperimentPlan
+
+        outputs = self._collect(
+            "design_experiments", request, hypotheses, observations, available_methods, iteration,
+        )
+        merged = {}
+        for provider_name, plans in outputs:
+            for plan in plans:
+                identity = canonicalize_to_bytes({
+                    "method": plan.method,
+                    "input_payload": plan.input_payload,
+                    "parameters": plan.parameters,
+                    "hypothesis_ids": list(plan.hypothesis_ids),
+                    "seed": plan.seed,
+                })
+                key = identity.decode("utf-8")
+                if key not in merged:
+                    merged[key] = {
+                        "plan": plan,
+                        "providers": [provider_name],
+                    }
+                else:
+                    merged[key]["providers"].append(provider_name)
+        result = []
+        for key in sorted(merged):
+            item = merged[key]
+            plan = item["plan"]
+            result.append(ExperimentPlan(
+                name=plan.name,
+                method=plan.method,
+                input_payload=plan.input_payload,
+                parameters=plan.parameters,
+                hypothesis_ids=plan.hypothesis_ids,
+                seed=plan.seed,
+                rationale=(
+                    plan.rationale + " [proposed by "
+                    + ", ".join(item["providers"]) + "]"
+                )[:16_000],
+            ))
+        return tuple(result[:32])
+
+    def evaluate_results(self, request, hypotheses, observations, iteration):
+        from engine.hypothesis_engine import HypothesisAssessment
+
+        outputs = self._collect("evaluate_results", request, hypotheses, observations, iteration)
+        by_hypothesis = {}
+        for provider_name, assessments in outputs:
+            for assessment in assessments:
+                by_hypothesis.setdefault(assessment.hypothesis_id, []).append(
+                    (provider_name, assessment)
+                )
+        merged = []
+        for hypothesis_id in sorted(by_hypothesis):
+            items = by_hypothesis[hypothesis_id]
+            statuses = {item.status for _, item in items}
+            status = next(iter(statuses)) if len(statuses) == 1 else "inconclusive"
+            rationale = "Ensemble assessment; agreement " + str(len(statuses) == 1) + ". "
+            rationale += " | ".join(
+                name + "=" + item.status + ": " + item.rationale
+                for name, item in items
+            )
+            merged.append(HypothesisAssessment(
+                hypothesis_id=hypothesis_id,
+                status=status,
+                rationale=rationale[:16_000],
+                confidence=min(float(item.confidence) for _, item in items),
+                observation_ids=tuple(sorted({
+                    observation_id
+                    for _, item in items
+                    for observation_id in item.observation_ids
+                })),
+            ))
+        return tuple(merged)
+
+    def adversarial_critique(self, request, hypotheses, observations, assessments, iteration):
+        from engine.hypothesis_engine import HypothesisCritique
+
+        outputs = self._collect(
+            "adversarial_critique", request, hypotheses, observations, assessments, iteration,
+        )
+        grouped = {}
+        for provider_name, critiques in outputs:
+            for critique in critiques:
+                item = grouped.setdefault(critique.hypothesis_id, {
+                    "weaknesses": [], "alternative_explanations": [],
+                    "discriminating_tests": [], "providers": [],
+                })
+                item["providers"].append(provider_name)
+                for field in ("weaknesses", "alternative_explanations", "discriminating_tests"):
+                    item[field].extend(getattr(critique, field))
+        return tuple(
+            HypothesisCritique(
+                hypothesis_id=hypothesis_id,
+                weaknesses=tuple(dict.fromkeys(item["weaknesses"]))[:32],
+                alternative_explanations=tuple(dict.fromkeys(item["alternative_explanations"]))[:32],
+                discriminating_tests=tuple(dict.fromkeys(item["discriminating_tests"]))[:32],
+            )
+            for hypothesis_id, item in sorted(grouped.items())
+        )
+
+    def revise_hypotheses(self, request, hypotheses, assessments, critiques, observations, iteration):
+        return self._merge_hypotheses(self._collect(
+            "revise_hypotheses", request, hypotheses, assessments, critiques, observations, iteration,
+        ))
+
+
 def hypothesis_provider_from_environment(
     *,
     provider: str | None = None,
@@ -835,6 +1017,23 @@ def hypothesis_provider_from_environment(
 ) -> StructuredModelHypothesisProvider:
     """Construct a BYOK cloud provider or local Ollama provider from environment."""
     selected = (provider or os.environ.get("FORESELL_REASONING_PROVIDER") or "").casefold()
+    if selected == "ensemble":
+        if model is not None:
+            raise ModelProviderError("set provider-specific model environment variables for ensemble mode")
+        raw_members = os.environ.get("FORESELL_ENSEMBLE_PROVIDERS", "openai,anthropic,gemini")
+        members = [item.strip().casefold() for item in raw_members.split(",") if item.strip()]
+        if len(members) != len(set(members)) or not 2 <= len(members) <= 5:
+            raise ModelProviderError("FORESELL_ENSEMBLE_PROVIDERS must name 2 to 5 unique providers")
+        if any(item not in {"openai", "anthropic", "gemini", "deepseek", "qwen", "grok", "ollama"} for item in members):
+            raise ModelProviderError("ensemble contains an unsupported provider")
+        providers = {
+            name: hypothesis_provider_from_environment(
+                provider=name, max_output_tokens=max_output_tokens,
+                timeout_seconds=timeout_seconds, opener=opener,
+            )
+            for name in members
+        }
+        return MultiModelHypothesisResearchProvider(providers)
     common = {
         "max_output_tokens": max_output_tokens,
         "timeout_seconds": timeout_seconds,
