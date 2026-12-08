@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{
     collections::HashMap,
     fs::{self, File, OpenOptions},
-    io::{Read, Write},
+    io::Write,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::PathBuf,
     sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering}},
