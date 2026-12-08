@@ -593,6 +593,8 @@ class ObsidianVaultTests(unittest.TestCase):
             "artifact_id": "b" * 64,
             "graph_node_id": "polynomial-research:" + "b" * 64,
             "execution_receipt_sha256": "d" * 64,
+            "execution_requirement": "host_exact_normalization_allowed",
+            "tcb_executions": [],
         }
         path = self.vault.publish_polynomial_research_execution(execution)
         note = (self.root / path).read_text(encoding="utf-8")
@@ -604,6 +606,8 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertIn("Specification value: `4`", note)
         self.assertIn("Candidate value: `-2`", note)
         self.assertIn("Execution receipt SHA-256: " + "d" * 64, note)
+        self.assertIn("## Mathematical execution boundary", note)
+        self.assertIn("host_exact_normalization_allowed", note)
         self.assertIn("## Research delta", note)
         self.assertIn("### NEW", note)
         self.assertIn("### CHANGED", note)
