@@ -48,7 +48,7 @@ struct CreateRunRequest {
     capabilities: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 struct CreateResearchRequest {
     question: String,
