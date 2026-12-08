@@ -81,7 +81,7 @@
     "api_capabilities": [
       "ping"
     ],
-    "api_limitation": "Research execution is synchronous; no durable asynchronous job queue, status polling, or cancellation endpoint is exposed. Guest execution remains limited to the ping capability; arbitrary guest source execution is not exposed.",
+    "api_limitation": "The research job queue is durable but local to one API instance; distributed scheduling and multi-host failover are not provided. Guest execution remains limited to the ping capability; arbitrary guest source execution is not exposed.",
     "lane_l_to_lane_p_adapter": {
       "path": "engine/lane_p.py",
       "interface": "LanePExecutor.execute(source, input_json) -> LanePJob",
@@ -106,11 +106,21 @@
     "research_api": {
       "method": "POST",
       "path": "/v1/research",
-      "execution": "synchronous",
+      "status_path": "/v1/research/{job_id}",
+      "cancel_method": "DELETE",
+      "execution": "durable_asynchronous",
+      "job_store": "/var/lib/forsell/jobs",
       "max_request_bytes": 65536,
       "max_response_bytes": 8388608,
       "timeout_seconds": 900,
       "max_concurrent_jobs": 2,
+      "max_pending_jobs": 256,
+      "max_stored_jobs": 10000,
+      "terminal_job_retention_days": 30,
+      "restart_policy": {
+        "queued": "resume",
+        "running": "mark_failed_interrupted"
+      },
       "max_iterations": {
         "minimum": 1,
         "maximum": 8
@@ -134,7 +144,15 @@
     "service_privilege_split": {
       "bedrock_control": "NoNewPrivileges is intentionally absent because the daemon must use the narrow sudoers-authorized setuid launcher",
       "rust_api": "NoNewPrivileges=yes and an empty CapabilityBoundingSet"
-    }
+    },
+    "research_job_store": [
+      "private bedrock-api-owned directory with mode 0700 and per-record mode 0600",
+      "atomic temporary-file write, fsync and rename for each job state transition",
+      "persisted queued/running/completed/failed/cancelled states with startup recovery",
+      "queued jobs resume after restart; running jobs fail closed as INTERRUPTED_BY_RESTART",
+      "bounded queue (256 pending), retained history (10,000), and 30-day terminal-record pruning",
+      "cancellation flag terminates the active Research Core child process"
+    ]
   },
   "verification": {
     "source_pins": "PASS: exact source pin workflow run 48011378922 on commit 8db651942c567924360bb57848e4a049277fb3dd.",
@@ -144,7 +162,8 @@
     "bedrock_qemu_runtime": "PASS: BedRock runtime CI run 48011629116 on commit bfceb8ff838cd50b41cafd73ba6e61ba582445e9; unit-tests and vm-tests passed, including provider-backed research API execution and QEMU guest lifecycle. Target-host acceptance is not established.",
     "host_kernel_acceptance": "NOT_CLAIMED",
     "scientific_correctness": "NOT_CLAIMED",
-    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd."
+    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd.",
+    "research_job_queue": "PENDING_CI"
   },
   "removed_or_not_claimed": [
     "No source evidence of a complete aSelf E1-E6 mathematical synthesis engine was found in the pinned aSelf main tree or Lane L seed archive.",
