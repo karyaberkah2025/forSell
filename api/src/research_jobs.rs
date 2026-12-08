@@ -244,10 +244,10 @@ impl JobStore {
             _ => return Err("TERMINAL"),
         }
         Self::persist_at(&self.root, &candidate).map_err(|_| "PERSISTENCE")?;
-        if candidate.status == "running" {
-            if let Some(flag) = self.cancel_flags.lock().map_err(|_| "INTERNAL")?.get(id) {
-                flag.store(true, Ordering::Release);
-            }
+        if candidate.status == "running"
+            && let Some(flag) = self.cancel_flags.lock().map_err(|_| "INTERNAL")?.get(id)
+        {
+            flag.store(true, Ordering::Release);
         }
         records.insert(id.to_string(), candidate.clone());
         Ok(candidate)
