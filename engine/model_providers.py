@@ -408,10 +408,17 @@ class _StructuredModelClient:
             domain_system_instructions,
             research_domain_context,
         )
-        domain_context = research_domain_context(
-            payload.get("question", ""),
-            payload.get("scope", ""),
-        )
+        supplied_domain_context = payload.get("domain_context")
+        if (
+            type(supplied_domain_context) is dict
+            and supplied_domain_context.get("schema") == "FORESELL-RESEARCH-DOMAIN-PROFILES-1"
+        ):
+            domain_context = supplied_domain_context
+        else:
+            domain_context = research_domain_context(
+                payload.get("question", ""),
+                payload.get("scope", ""),
+            )
         enriched_payload = {**payload, "domain_context": domain_context}
         prompt = canonicalize_to_bytes(enriched_payload).decode("utf-8")
         system = _task_instructions(task) + " " + domain_system_instructions(domain_context)
