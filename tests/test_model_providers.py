@@ -301,17 +301,72 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         self.assertIn("gemini", plans[0].rationale)
         self.assertIn("gpt", plans[0].rationale)
 
-        assessments = ensemble.evaluate_results(request, (), (), 1)
+        active_hypotheses = ({"hypothesis_id": hypothesis_id},)
+        assessments = ensemble.evaluate_results(request, active_hypotheses, (), 1)
         self.assertEqual(assessments[0].status, "inconclusive")
         self.assertEqual(assessments[0].confidence, 0.6)
 
-        critiques = ensemble.adversarial_critique(request, (), (), assessments, 1)
+        critiques = ensemble.adversarial_critique(request, active_hypotheses, (), assessments, 1)
         self.assertEqual(
             set(critiques[0].weaknesses),
             {"gpt: gpt weakness", "gemini: gemini weakness"},
         )
-        revisions = ensemble.revise_hypotheses(request, (), assessments, critiques, (), 1)
+        revisions = ensemble.revise_hypotheses(request, active_hypotheses, assessments, critiques, (), 1)
         self.assertEqual(len(revisions), 1)
+
+    def test_each_ensemble_member_must_assess_and_critique_every_hypothesis(self):
+        from engine.hypothesis_engine import HypothesisAssessment, HypothesisCritique
+        from engine.model_providers import ModelProviderError, MultiModelHypothesisResearchProvider
+
+        hypothesis_ids = ("a" * 64, "b" * 64)
+
+        class Member:
+            def __init__(self, omitted_assessment=False, omitted_critique=False):
+                self.omitted_assessment = omitted_assessment
+                self.omitted_critique = omitted_critique
+
+            def propose_hypotheses(self, *args):
+                return ()
+
+            def design_experiments(self, *args):
+                return ()
+
+            def evaluate_results(self, *args):
+                ids = hypothesis_ids[:1] if self.omitted_assessment else hypothesis_ids
+                return tuple(HypothesisAssessment(
+                    hypothesis_id=item,
+                    status="inconclusive",
+                    rationale="bounded assessment",
+                    confidence=0.5,
+                    observation_ids=(),
+                ) for item in ids)
+
+            def adversarial_critique(self, *args):
+                ids = hypothesis_ids[:1] if self.omitted_critique else hypothesis_ids
+                return tuple(HypothesisCritique(
+                    hypothesis_id=item,
+                    weaknesses=("testable weakness",),
+                    alternative_explanations=("alternative",),
+                    discriminating_tests=("next test",),
+                ) for item in ids)
+
+            def revise_hypotheses(self, *args):
+                return ()
+
+        request = type("Request", (), {"question": "q", "scope": "s"})()
+        active = tuple({"hypothesis_id": item} for item in hypothesis_ids)
+        healthy = Member()
+        missing_assessment = MultiModelHypothesisResearchProvider({
+            "gpt": healthy, "gemini": Member(omitted_assessment=True),
+        })
+        with self.assertRaisesRegex(ModelProviderError, "gemini.*assessment"):
+            missing_assessment.evaluate_results(request, active, (), 1)
+
+        missing_critique = MultiModelHypothesisResearchProvider({
+            "gpt": healthy, "gemini": Member(omitted_critique=True),
+        })
+        with self.assertRaisesRegex(ModelProviderError, "gemini.*critique"):
+            missing_critique.adversarial_critique(request, active, (), (), 1)
 
     def test_ensemble_fails_closed_if_one_provider_fails(self):
         from engine.model_providers import ModelProviderError, MultiModelHypothesisResearchProvider
