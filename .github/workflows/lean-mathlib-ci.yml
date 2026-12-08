@@ -8,6 +8,7 @@ on:
       - "lakefile.toml"
       - "lean-toolchain"
       - "engine/exact_math.py"
+      - "engine/lean_process_supervisor.py"
       - "engine/pbe_formal.py"
       - "tests/test_pbe_formal.py"
       - "tests/test_lean_process_supervisor.py"
