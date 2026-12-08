@@ -28,7 +28,24 @@ def test_public_api_identity_cannot_invoke_privileged_launcher():
     assert "NoNewPrivileges=yes" in unit
     assert "CapabilityBoundingSet=" in unit
     assert "RestrictSUIDSGID=yes" in unit
-    assert "RestrictAddressFamilies=AF_UNIX AF_INET" in unit
+    assert "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6" in unit
+    assert "forsell-research-backend.service" in unit
+    assert "FORESELL_REQUIRE_TCB_MATH" not in unit
+    assert "frontier-tcb.service" not in unit
+    assert "EnvironmentFile=/etc/forsell/research.env" not in unit
+
+
+def test_research_backend_uses_dedicated_tcb_identity_and_secret_boundary():
+    unit = (ROOT / "integrations" / "forsell" / "deploy" / "forsell-research-backend.service").read_text()
+    assert "User=frontier-backend" in unit
+    assert "Group=frontier-backend" in unit
+    assert "Requires=frontier-tcb.service" in unit
+    assert "SupplementaryGroups=bedrock-api frontier-tcb" in unit
+    assert "FORESELL_REQUIRE_TCB_MATH=1" in unit
+    assert "EnvironmentFile=/etc/forsell/research.env" in unit
+    assert "MemoryMax=2G" in unit
+    assert "CapabilityBoundingSet=" in unit
+    assert "NoNewPrivileges=yes" in unit
 
 
 
@@ -57,6 +74,10 @@ def test_host_installer_builds_locked_api_and_switches_validated_release_atomica
     assert 'PYTHONPATH="$stage" python3 -c' in installer
     assert 'mv -Tf "$next_link" "$APP_ROOT/current"' in installer
     assert "bedrock-monitor-sudoers" in installer
+    assert "forsell-research-backend.service" in installer
+    assert "provision_tcb_backend_config.py" in installer
+    assert "systemctl enable --now frontier-tcb.service" in installer
+    assert "FORESELL_REQUIRE_TCB_MATH=1" not in installer
 
 
 def test_host_installer_packages_and_preflights_the_isolated_worker_policy():
@@ -64,3 +85,11 @@ def test_host_installer_packages_and_preflights_the_isolated_worker_policy():
     assert '"$ROOT/sandbox" "$stage/"' in installer
     assert '"$stage/sandbox"' in installer
     assert "from sandbox.seccomp_policy import REQUIRED_WORKER_ALLOW_SYSCALLS" in installer
+
+def test_installer_separates_api_jobs_from_tcb_research_workspace():
+    installer = (ROOT / "integrations" / "forsell" / "deploy" / "install.sh").read_text()
+    assert "/var/lib/forsell/jobs" in installer
+    assert "bedrock-api" in installer
+    assert "/var/lib/forsell-research" in installer
+    assert "frontier-backend" in installer
+    assert "chown root:frontier-backend /etc/forsell/research.env" in installer
