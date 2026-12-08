@@ -226,8 +226,19 @@ def reference_evaluate(expression: Expr, record: dict[str, Any]) -> Any:
 
 def verify_program(program: Expr, examples: Iterable[Example]) -> tuple[int, ...]:
     """Return indices of examples not satisfied by the reference interpreter."""
+    from itertools import islice
+    from engine.pbe import MAX_EXAMPLES_PER_SPLIT
+
+    # Bound consumption before evaluation. A caller may supply a generator;
+    # never tuple() an untrusted or infinite iterable.
+    iterator = iter(examples)
+    bounded = tuple(islice(iterator, MAX_EXAMPLES_PER_SPLIT + 1))
+    if len(bounded) > MAX_EXAMPLES_PER_SPLIT:
+        raise ValueError(
+            f"verification set must contain at most {MAX_EXAMPLES_PER_SPLIT} examples"
+        )
     failures = []
-    for index, example in enumerate(tuple(examples)):
+    for index, example in enumerate(bounded):
         try:
             if type(example) is not Example or type(example.input) is not dict:
                 raise TypeError("invalid verification example")
