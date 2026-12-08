@@ -482,7 +482,7 @@ class LiteratureSourceAdapterTests(unittest.TestCase):
                     self.assertIn("interpretation, not empirical evidence",
                                   by_type[("Quran Foundation", "tafsir_secondary_interpretation", "tafsir:169:2:255")].content["content_scope"])
                     self.assertIn(
-                        ("Quran Foundation Tafsir", "tafsir_secondary_interpretation", "tafsir:168:2:255"),
+                        ("Quran Foundation", "tafsir_secondary_interpretation", "tafsir:168:2:255"),
                         by_type,
                     )
                     self.assertEqual(memory.verify_event_chain(), ())
