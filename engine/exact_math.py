@@ -612,18 +612,26 @@ class Lean4MathlibBackend:
         )
         tool_mode = "lake_env_lean" if lake_executable is not None else "lean_direct"
 
+        from engine.lean_process_supervisor import run_bounded_process
+
+        supervision = {
+            "profile": "lean-process-group-bounded-output-v1",
+            "kernel_enforced": False,
+            "process_group_kill": True,
+            "max_capture_bytes_per_stream": 1_048_576,
+            "filesystem_isolation": False,
+            "network_isolation": False,
+            "cgroup_limits_enforced": False,
+        }
         try:
-            version = subprocess.run(
+            version = run_bounded_process(
                 [lean_executable, "--version"],
-                input="",
-                capture_output=True,
-                text=True,
-                timeout=min(self.timeout_seconds, 5),
-                check=False,
+                input_text="",
+                timeout_seconds=min(self.timeout_seconds, 5),
                 env=self._environment(),
                 cwd=working_directory,
             )
-        except (OSError, subprocess.TimeoutExpired) as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             return {
                 "backend": "lean4_mathlib",
                 "status": "backend_error",
@@ -631,9 +639,10 @@ class Lean4MathlibBackend:
                 "source_digest": source_digest,
                 "reason": type(exc).__name__,
                 "tool_mode": tool_mode,
+                "execution_supervision": supervision,
             }
         version_text = (version.stdout or version.stderr).strip()[:256]
-        if version.returncode != 0 or not version_text.startswith("Lean (version 4."):
+        if version.timed_out or version.returncode != 0 or not version_text.startswith("Lean (version 4."):
             return {
                 "backend": "lean4_mathlib",
                 "status": "unsupported_toolchain",
@@ -641,32 +650,24 @@ class Lean4MathlibBackend:
                 "source_digest": source_digest,
                 "version": version_text,
                 "tool_mode": tool_mode,
+                "execution_supervision": {
+                    **supervision,
+                    "output_truncated": version.output_truncated,
+                },
             }
 
         try:
             with tempfile.TemporaryDirectory(prefix="forsell-lean-proof-") as directory:
                 source_path = Path(directory) / "GeneratedIdentity.lean"
                 source_path.write_text(source, encoding="utf-8")
-                completed = subprocess.run(
+                completed = run_bounded_process(
                     [*tool_command, str(source_path)],
                     cwd=working_directory or directory,
-                    input="",
-                    capture_output=True,
-                    text=True,
-                    timeout=self.timeout_seconds,
-                    check=False,
+                    input_text="",
+                    timeout_seconds=self.timeout_seconds,
                     env=self._environment(),
                 )
-        except subprocess.TimeoutExpired:
-            return {
-                "backend": "lean4_mathlib",
-                "status": "timed_out",
-                "proved": False,
-                "source_digest": source_digest,
-                "version": version_text,
-                "tool_mode": tool_mode,
-            }
-        except OSError as exc:
+        except (OSError, RuntimeError, ValueError) as exc:
             return {
                 "backend": "lean4_mathlib",
                 "status": "backend_error",
@@ -675,6 +676,21 @@ class Lean4MathlibBackend:
                 "version": version_text,
                 "reason": type(exc).__name__,
                 "tool_mode": tool_mode,
+                "execution_supervision": supervision,
+            }
+
+        if completed.timed_out:
+            return {
+                "backend": "lean4_mathlib",
+                "status": "timed_out",
+                "proved": False,
+                "source_digest": source_digest,
+                "version": version_text,
+                "tool_mode": tool_mode,
+                "execution_supervision": {
+                    **supervision,
+                    "output_truncated": completed.output_truncated,
+                },
             }
 
         diagnostic = (completed.stdout + "\\n" + completed.stderr).strip()
@@ -701,6 +717,10 @@ class Lean4MathlibBackend:
             "tool_mode": tool_mode,
             "project": self.project_dir.name if project_ready else None,
             "diagnostic": diagnostic[-4_000:],
+            "execution_supervision": {
+                **supervision,
+                "output_truncated": completed.output_truncated,
+            },
             "verification_scope": (
                 "Lean 4 kernel checked a generated Mathlib ring proof for a polynomial "
                 "identity over rational numbers"
