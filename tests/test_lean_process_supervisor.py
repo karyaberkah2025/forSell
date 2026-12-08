@@ -23,6 +23,29 @@ class LeanProcessSupervisorTests(unittest.TestCase):
         self.assertEqual(len(result.stderr.encode("utf-8")), MAX_CAPTURE_BYTES)
         self.assertEqual(result.returncode, 0)
 
+
+    def test_descendant_is_killed_after_leader_exits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / "orphan-descendant-survived"
+            script = (
+                "import os,time; "
+                "pid=os.fork(); "
+                f"(os.close(1), os.close(2), time.sleep(1.5), "
+                f"open({str(marker)!r}, 'w').write('alive')) "
+                "if pid == 0 else os._exit(0)"
+            )
+            result = run_bounded_process(
+                [sys.executable, "-c", script],
+                cwd=directory,
+                env=dict(os.environ),
+                timeout_seconds=4,
+            )
+            self.assertFalse(result.timed_out)
+            self.assertEqual(result.returncode, 0)
+            import time
+            time.sleep(1.8)
+            self.assertFalse(marker.exists(), "descendant survived after leader exit")
+
     def test_timeout_kills_descendant_process_group(self):
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "descendant-survived"
