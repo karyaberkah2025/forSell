@@ -369,7 +369,10 @@ mod tests {
         store.enqueue(record(id)).unwrap();
         let (claimed, _) = store.claim_next().unwrap();
         assert_eq!(claimed.status, "running");
+        assert_eq!(claimed.request, json!({"question":"bounded test"}));
+        assert_eq!(store.records.lock().unwrap()[id].request, Value::Null);
         store.finish(id, Ok(json!({"answer":42})));
+        assert_eq!(store.records.lock().unwrap()[id].result, None);
         drop(store);
 
         let reopened = JobStore::open(path.clone()).unwrap();
