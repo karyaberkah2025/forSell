@@ -35,7 +35,6 @@ RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 ReadOnlyPaths=/etc/forsell/api.token /etc/forsell/research.env
 ReadWritePaths=/var/lib/forsell/research
 UMask=0077
-LimitFSIZE=16777216
 
 [Install]
 WantedBy=multi-user.target
