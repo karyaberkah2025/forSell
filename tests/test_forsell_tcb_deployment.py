@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from pathlib import Path
 
 from integrations.forsell.deploy.provision_tcb_backend_config import derive_backend_config
 
@@ -27,6 +28,23 @@ class ForsellTcbDeploymentTests(unittest.TestCase):
             tcb_uid=tcb_uid,
             tcb_gid=tcb_gid,
         )
+
+    def test_research_service_locks_tcb_mode_and_fixed_paths_after_environment_file(self):
+        unit = Path(
+            "integrations/forsell/deploy/forsell-research-backend.service"
+        ).read_text(encoding="utf-8")
+        lines = unit.splitlines()
+        env_file_index = lines.index("EnvironmentFile=/etc/forsell/research.env")
+        required = (
+            "Environment=PYTHONPATH=/opt/forsell/current",
+            "Environment=FORSELL_RUNTIME_ROOT=/opt/forsell/current",
+            "Environment=FORSELL_RESEARCH_WORKSPACE=/var/lib/forsell-research",
+            "Environment=FORESELL_REQUIRE_TCB_MATH=1",
+            "Environment=FORSELL_RESEARCH_BACKEND_SOCKET=/run/forsell-research/control.sock",
+        )
+        for setting in required:
+            self.assertEqual(lines.count(setting), 1, setting)
+            self.assertGreater(lines.index(setting), env_file_index, setting)
 
     def test_derives_only_public_root_owned_backend_trust_anchors(self):
         result = self.derive()
