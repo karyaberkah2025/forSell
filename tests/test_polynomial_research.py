@@ -101,6 +101,7 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
         self.assertNotEqual(witness["actual"], witness["expected"])
         self.assertEqual(witness["verification"], "exact_rational_evaluation")
         self.assertIsNone(result["theorem_statement"])
+        self.assertIsNotNone(result["conjecture_statement"])
         graph_node = self.core.graph_memory.get_node(result["graph_node_id"])
         self.assertEqual(graph_node.content["status"], "COUNTEREXAMPLE_FOUND_BUDGET_EXHAUSTED")
 
