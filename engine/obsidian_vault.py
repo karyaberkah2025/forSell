@@ -630,6 +630,155 @@ class ObsidianVault:
             tuple(source_paths[key] for key in sorted(source_paths)), report,
         )
 
+    def publish_hypothesis_research_execution(
+        self, execution: dict[str, Any], artifact_id: str,
+    ) -> str:
+        """Publish a bounded, human-readable hypothesis run linked to its graph record."""
+        required = {
+            "schema", "run_id", "question", "scope", "hypotheses", "observations",
+            "assessments", "critiques", "iteration_count", "termination_reason",
+            "evidence_level", "empirical_validation", "limitations",
+        }
+        if type(execution) is not dict or not required <= set(execution):
+            raise VaultError("hypothesis research result is missing required fields")
+        if execution["schema"] != "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1":
+            raise VaultError("unsupported hypothesis research result schema")
+        if type(artifact_id) is not str or re.fullmatch(r"[0-9a-f]{64}", artifact_id) is None:
+            raise VaultError("hypothesis research artifact ID must be a SHA-256 digest")
+        run_id = execution["run_id"]
+        if type(run_id) is not str or re.fullmatch(r"[0-9a-f]{64}", run_id) is None:
+            raise VaultError("hypothesis research run ID must be a SHA-256 digest")
+        for field in ("question", "scope", "termination_reason", "evidence_level",
+                      "empirical_validation"):
+            value = execution[field]
+            if type(value) is not str or not value.strip() or len(value) > 16_384:
+                raise VaultError(f"hypothesis research {field} is invalid")
+        for field, maximum in (("hypotheses", 256), ("observations", 128),
+                               ("assessments", 256), ("critiques", 256),
+                               ("limitations", 64)):
+            value = execution[field]
+            if type(value) is not list or len(value) > maximum:
+                raise VaultError(f"hypothesis research {field} exceeds its publication bound")
+        if any(type(item) is not dict for field in
+               ("hypotheses", "observations", "assessments", "critiques")
+               for item in execution[field]):
+            raise VaultError("hypothesis research records must be objects")
+        if type(execution["iteration_count"]) is not int or not 0 <= execution["iteration_count"] <= 8:
+            raise VaultError("hypothesis research iteration_count is invalid")
+        if any(type(item) is not str or len(item) > 4096
+               for item in execution["limitations"]):
+            raise VaultError("hypothesis research limitations are invalid")
+
+        def bounded(value: Any, maximum: int = 2_000) -> str:
+            if type(value) not in (str, int, float, bool) and value is not None:
+                return "not recorded"
+            rendered = str(value) if value is not None else "not recorded"
+            return rendered.replace("\n", " ")[:maximum]
+
+        hypothesis_sections = []
+        for index, item in enumerate(execution["hypotheses"], 1):
+            hypothesis_id = item.get("hypothesis_id")
+            if type(hypothesis_id) is not str or re.fullmatch(r"[0-9a-f]{64}", hypothesis_id) is None:
+                raise VaultError("hypothesis record contains an invalid hypothesis ID")
+            predictions = item.get("predictions", [])
+            falsifiers = item.get("falsification_conditions", [])
+            if type(predictions) is not list or type(falsifiers) is not list:
+                raise VaultError("hypothesis predictions and falsification conditions must be lists")
+            hypothesis_sections.append(
+                f"## Hypothesis {index}: {bounded(item.get('title'))}\n\n"
+                f"- ID: `{hypothesis_id}`\n"
+                f"- Statement: {bounded(item.get('statement'), 4000)}\n"
+                f"- Rationale: {bounded(item.get('rationale'), 4000)}\n"
+                "- Predictions:\n"
+                + ("".join(f"  - {bounded(value, 1000)}\n" for value in predictions[:32])
+                   or "  - Not recorded\n")
+                + "- Falsification conditions:\n"
+                + ("".join(f"  - {bounded(value, 1000)}\n" for value in falsifiers[:32])
+                   or "  - Not recorded\n")
+                + "- Cited graph source IDs: "
+                + (", ".join(f"`{bounded(value, 128)}`" for value in item.get("source_ids", [])[:32])
+                   if type(item.get("source_ids", [])) is list else "not recorded")
+                + "\n"
+            )
+        observation_lines = []
+        for item in execution["observations"]:
+            observation_lines.append(
+                f"- **{bounded(item.get('method'), 128)}** — status: "
+                f"`{bounded(item.get('status'), 64)}`; "
+                f"observation: `{bounded(item.get('observation_id'), 64)}`; "
+                f"plan: `{bounded(item.get('plan_artifact_id'), 64)}`; "
+                f"execution receipt: `{bounded(item.get('execution_artifact_id'), 64)}`; "
+                f"result artifact: `{bounded(item.get('result_artifact_id'), 64)}`."
+            )
+        assessment_lines = [
+            f"- `{bounded(item.get('hypothesis_id'), 64)}`: "
+            f"**{bounded(item.get('status'), 64)}** — "
+            f"{bounded(item.get('rationale'), 2000)} "
+            f"(confidence {bounded(item.get('confidence'), 32)})."
+            for item in execution["assessments"]
+        ]
+        critique_lines = []
+        for item in execution["critiques"]:
+            weaknesses = item.get("weaknesses", [])
+            alternatives = item.get("alternative_explanations", [])
+            tests = item.get("discriminating_tests", [])
+            critique_lines.append(
+                f"- Hypothesis `{bounded(item.get('hypothesis_id'), 64)}`: "
+                f"weaknesses: {bounded('; '.join(weaknesses) if type(weaknesses) is list else 'not recorded')}; "
+                f"alternatives: {bounded('; '.join(alternatives) if type(alternatives) is list else 'not recorded')}; "
+                f"next tests: {bounded('; '.join(tests) if type(tests) is list else 'not recorded')}."
+            )
+        relative = "hypotheses/" + run_id[:20] + ".md"
+        title = "Hypothesis research — " + execution["question"][:160]
+        content = (
+            "---\n"
+            f"title: {self._yaml_string(title)}\n"
+            f"run_id: {self._yaml_string(run_id)}\n"
+            f"artifact_id: {self._yaml_string(artifact_id)}\n"
+            f"graph_node_id: {self._yaml_string('research-run:' + run_id)}\n"
+            f"evidence_level: {self._yaml_string(execution['evidence_level'])}\n"
+            f"empirical_validation: {self._yaml_string(execution['empirical_validation'])}\n"
+            "tags:\n  - hypothesis-research\n  - computational-evidence\n"
+            "---\n\n"
+            f"# {title}\n\n"
+            f"**Research question:** {execution['question']}\n\n"
+            f"**Scope:** {execution['scope']}\n\n"
+            "## Result classification\n\n"
+            f"- Evidence level: **{execution['evidence_level']}**\n"
+            f"- Empirical validation: **{execution['empirical_validation']}**\n"
+            f"- Iterations: {execution['iteration_count']}\n"
+            f"- Termination: `{execution['termination_reason']}`\n"
+            f"- Immutable result artifact: `{artifact_id}`\n"
+            f"- Graph run node: `research-run:{run_id}`\n\n"
+            "Provider assessments are recorded interpretations of computational observations, "
+            "not formal proofs or empirical validation.\n\n"
+            "## Hypotheses\n\n"
+            + ("\n".join(hypothesis_sections) if hypothesis_sections else "No hypotheses recorded.\n")
+            + "\n## Computational observations\n\n"
+            + ("\n".join(observation_lines) if observation_lines else "No observations recorded.")
+            + "\n\n## Assessments\n\n"
+            + ("\n".join(assessment_lines) if assessment_lines else "No assessments recorded.")
+            + "\n\n## Adversarial critiques\n\n"
+            + ("\n".join(critique_lines) if critique_lines else "No critiques recorded.")
+            + "\n\n## Limitations\n\n"
+            + ("".join(f"- {item}\n" for item in execution["limitations"])
+               or "No limitations recorded.\n")
+        )
+        self._write_note(relative, content)
+        self.sync()
+        note_id = self._note_id(relative)
+        run_node_id = "research-run:" + run_id
+        edge_id = "obsidian-research-report:" + _stable_id(
+            "research-report", note_id + "\0" + run_node_id + "\0" + artifact_id
+        )
+        existing_edges = self.memory.neighbors(note_id)
+        if not any(edge.edge_id == edge_id for edge in existing_edges):
+            self.memory.append_edge(
+                edge_id, note_id, run_node_id, "DOCUMENTS_RESEARCH_RUN",
+                {"artifact_id": artifact_id, "path": relative},
+            )
+        return relative
+
     def publish_synthesis_execution(
         self, name: str, result: Any, artifact_id: str,
         related_research_result_id: str | None = None,
