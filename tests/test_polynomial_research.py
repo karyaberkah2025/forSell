@@ -188,6 +188,30 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
         # the modelling assumption or turn finite observations into empirical truth.
         self.assertIn("does not prove that the supplied specification models", result["what_was_not_proved"])
 
+    def test_required_tcb_math_fails_closed_without_external_tcb(self):
+        from unittest.mock import patch
+
+        with patch.dict(os.environ, {"FORESELL_REQUIRE_TCB_MATH": "1"}):
+            result = self.core.research_polynomial_conjecture(
+                "square theorem requires aSelf TCB",
+                (Example({"x": 1}, 1),),
+                (Example({"x": 0}, 0),),
+                self.square_specification(),
+                config=SynthesisConfig(
+                    max_cost=4,
+                    max_candidates=30_000,
+                    max_per_training_signature=64,
+                ),
+                max_iterations=4,
+                max_counterexample_evaluations=25,
+            )
+        self.assertEqual(result["status"], "TCB_UNAVAILABLE")
+        self.assertIsNone(result["theorem_statement"])
+        self.assertEqual(result["execution_requirement"], "aSelf_TCB_Lane_P_required")
+        self.assertTrue(result["tcb_executions"])
+        self.assertEqual(result["tcb_executions"][-1]["status"], "UNAVAILABLE")
+        self.assertIn("aSelf Lane P TCB execution was unavailable", result["what_was_not_proved"])
+
     def test_polynomial_research_links_back_to_the_completed_hypothesis_run(self):
         hypothesis_summary = {
             "schema": "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1",
