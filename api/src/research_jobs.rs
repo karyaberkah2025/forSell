@@ -195,20 +195,19 @@ impl JobStore {
                 records.remove(&id);
             }
         }
-        if let Some(key) = record.idempotency_key.as_deref() {
-            if let Some(existing_id) = records
+        if let Some(key) = record.idempotency_key.as_deref()
+            && let Some(existing_id) = records
                 .values()
                 .find(|existing| existing.idempotency_key.as_deref() == Some(key))
                 .map(|existing| existing.job_id.clone())
+        {
+            let existing = self.read_at(&existing_id).ok_or("PERSISTENCE")?;
+            if existing.request == record.request
+                && existing.acquire_literature == record.acquire_literature
             {
-                let existing = self.read_at(&existing_id).ok_or("PERSISTENCE")?;
-                if existing.request == record.request
-                    && existing.acquire_literature == record.acquire_literature
-                {
-                    return Ok(Some(existing));
-                }
-                return Err("IDEMPOTENCY_CONFLICT");
+                return Ok(Some(existing));
             }
+            return Err("IDEMPOTENCY_CONFLICT");
         }
         if records.len() >= MAX_STORED {
             return Err("STORAGE_FULL");
