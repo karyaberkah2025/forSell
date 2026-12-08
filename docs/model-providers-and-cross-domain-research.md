@@ -55,7 +55,7 @@ For one selected provider, a research run follows this sequence:
 
 The active workflow uses one selected model provider for the run. Multi-model debate, model voting, specialist sub-agents and provider consensus are not yet implemented as an orchestrated ensemble. They are a logical next stage, not a current feature.
 
-The model proposes and critiques. The registered computation executes. Neither model confidence nor a successful program execution alone establishes empirical truth.
+The model proposes and critiques. The registered computation executes. Neither model confidence nor a successful program execution alone establishes empirical truth. The current run selects one reasoning provider; Claude/GPT/Gemini multi-model debate, independent proposal comparison, disagreement resolution and provider-level provenance are not yet implemented as an ensemble.
 
 ## 3. Cross-domain computational coverage
 
@@ -70,7 +70,7 @@ The following are executable method families currently registered in the experim
 | Chemistry | Exact stoichiometric reaction balancing, molarity and dilution | Molecular structure parsing, kinetics, equilibrium, thermochemistry, spectroscopy and curated reference-data adapters |
 | Biology / bioinformatics | Exponential/logistic growth, DNA sequence QC and standard-code CDS translation | Sequence alignment, variant analysis, omics, pathway/network analysis, phylogenetics and ecological population models |
 | Computer science | Dijkstra shortest path, topological sort, strongly connected components and bounded program-by-example synthesis | Broader static analysis, compiler validation, distributed-systems models and reproducible benchmark suites |
-| Medicine / pharmacy | Literature and clinical-trial registry metadata, PubChem compound identity/properties, Fisher exact and basic unadjusted binary-outcome effects | Structured trial-result extraction, risk-of-bias assessment, diagnostic accuracy, survival models, PK/PD and pharmacovigilance |
+| Medicine / pharmacy | Literature and clinical-trial registry metadata, PubChem compound identity/properties, Fisher exact and unadjusted binary-outcome effects, exact 2x2 diagnostic sensitivity/specificity/likelihood ratios, bounded one-compartment IV-bolus PK model | Structured trial-result extraction, validated reference datasets, risk-of-bias assessment, confidence intervals, survival models, multi-compartment/oral PK/PD and pharmacovigilance |
 | Environment / Earth science | Water-balance calculation | Sensor and geospatial datasets, hydrology/climate models, spatial and temporal statistics, uncertainty and calibration pipelines |
 | Astronomy | Domain standards and general literature discovery | Astronomical catalogue/observation adapters, coordinate/time standards, orbital mechanics and independent observation checks |
 | Materials science | Domain standards and general literature discovery | Crystal/material structure datasets, phase/property models, processing/characterization workflows and uncertainty |
