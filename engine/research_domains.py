@@ -77,7 +77,7 @@ _PROFILES = (
     ),
     ResearchDomainProfile(
         "pharmacy", "Pharmacy and pharmaceutical sciences",
-        ("pharmacy", "farmasi", "obat", "pharmaceutical", "drug", "medicine", "medicinal", "pharmacology", "pharmacokinetic", "pharmacodynamic", "dose", "formulation", "bioavailability", "toxicity", "adverse event", "drug interaction", "herbal", "honey", "black seed", "nigella"),
+        ("pharmacy", "farmasi", "obat", "pharmaceutical", "drug", "medicine", "medicinal", "pharmacology", "pharmacokinetic", "pharmacodynamic", "dose", "formulation", "bioavailability", "toxicity", "adverse event", "drug interaction", "herbal", "honey", "madu", "black seed", "nigella"),
         (
             "Separate identity, purity, formulation, route, dose, exposure, pharmacokinetics, pharmacodynamics, efficacy, toxicity, and clinical outcomes.",
             "Never infer clinical efficacy from in-vitro, animal, docking, mechanistic, traditional-use, or computational evidence alone.",
