@@ -656,7 +656,7 @@ class StructuredModelHypothesisProvider:
             "question": request.question,
             "scope": request.scope,
             "knowledge_context": list(knowledge_context),
-            "domain_context": request.domain_context or {},
+            "domain_context": getattr(request, "domain_context", None) or {},
         }
         response = self.client.complete_json("propose_hypotheses", payload)
         raw_items = response.get("hypotheses")
@@ -683,7 +683,7 @@ class StructuredModelHypothesisProvider:
             "hypotheses": list(hypotheses),
             "observations": list(observations),
             "available_methods": list(available_methods),
-            "domain_context": request.domain_context or {},
+            "domain_context": getattr(request, "domain_context", None) or {},
         })
         raw_items = response.get("plans")
         if type(raw_items) is not list or len(raw_items) > 32:
@@ -725,7 +725,7 @@ class StructuredModelHypothesisProvider:
             "iteration": iteration,
             "hypotheses": list(hypotheses),
             "observations": list(observations),
-            "domain_context": request.domain_context or {},
+            "domain_context": getattr(request, "domain_context", None) or {},
         })
         raw_items = response.get("assessments")
         if type(raw_items) is not list or len(raw_items) > 32:
@@ -749,7 +749,7 @@ class StructuredModelHypothesisProvider:
             "iteration": iteration,
             "hypotheses": list(hypotheses),
             "observations": list(observations),
-            "domain_context": request.domain_context or {},
+            "domain_context": getattr(request, "domain_context", None) or {},
             "assessments": [
                 {
                     "hypothesis_id": item.hypothesis_id,
@@ -792,7 +792,7 @@ class StructuredModelHypothesisProvider:
                 }
                 for item in assessments
             ],
-            "domain_context": request.domain_context or {},
+            "domain_context": getattr(request, "domain_context", None) or {},
             "critiques": [
                 {
                     "hypothesis_id": item.hypothesis_id,
