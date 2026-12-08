@@ -51,6 +51,15 @@ class ExperimentRequestError(ValueError):
     """An experiment specification violates the execution contract."""
 
 
+def _tcb_math_required() -> bool:
+    raw = os.environ.get("FORESELL_REQUIRE_TCB_MATH", "0")
+    if raw not in {"0", "1"}:
+        raise ExperimentRequestError(
+            "FORESELL_REQUIRE_TCB_MATH must be exactly 0 or 1"
+        )
+    return raw == "1"
+
+
 _EXPERIMENT_RESULT_SCHEMA = "FORESELL-EXPERIMENT-RESULT-1"
 
 
@@ -908,7 +917,7 @@ class ExperimentRunner:
 
     def methods(self) -> tuple[str, ...]:
         methods = set(self._methods)
-        if os.environ.get("FORESELL_REQUIRE_TCB_MATH") == "1":
+        if _tcb_math_required():
             # Host-side proof adapters must not be offered as executable research
             # methods when production theorem acceptance requires aSelf Lane P.
             methods.difference_update(_TCB_REQUIRED_PROOF_METHODS)
@@ -949,7 +958,7 @@ class ExperimentRunner:
         status = "succeeded"
         try:
             if (
-                os.environ.get("FORESELL_REQUIRE_TCB_MATH") == "1"
+                _tcb_math_required()
                 and request.method in _TCB_REQUIRED_PROOF_METHODS
             ):
                 raise ExperimentRequestError(
