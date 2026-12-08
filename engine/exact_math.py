@@ -769,6 +769,97 @@ class Lean4MathlibBackend:
         }
 
 
+
+def verify_lean_execution_receipt(
+    receipt: Any,
+    *,
+    expected_source_digest: str | None = None,
+) -> bool:
+    """Verify receipt structure and content hashes; this does not authenticate its producer."""
+    required = {
+        "schema", "generated_source_sha256", "lean_version",
+        "project_manifest_sha256", "project_manifest", "tool_mode", "command",
+        "return_code", "timed_out", "output_truncated", "stdout_sha256",
+        "stderr_sha256", "kernel_checked", "kernel_enforced_sandbox",
+        "execution_supervision", "receipt_sha256",
+    }
+    if type(receipt) is not dict or set(receipt) != required:
+        return False
+    if receipt.get("schema") != "FORESELL-LEAN-EXECUTION-RECEIPT-1":
+        return False
+    digest_fields = (
+        "generated_source_sha256", "project_manifest_sha256",
+        "stdout_sha256", "stderr_sha256", "receipt_sha256",
+    )
+    if any(
+        type(receipt.get(key)) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", receipt[key], re.ASCII) is None
+        for key in digest_fields
+    ):
+        return False
+    if expected_source_digest is not None and (
+        type(expected_source_digest) is not str
+        or receipt["generated_source_sha256"] != expected_source_digest
+    ):
+        return False
+    if (
+        type(receipt.get("lean_version")) is not str
+        or not receipt["lean_version"].startswith("Lean (version 4.")
+        or type(receipt.get("return_code")) is not int
+        or type(receipt.get("timed_out")) is not bool
+        or type(receipt.get("output_truncated")) is not bool
+        or type(receipt.get("kernel_checked")) is not bool
+        or receipt["kernel_checked"] is not (
+            receipt["return_code"] == 0 and not receipt["timed_out"]
+        )
+        or receipt.get("kernel_enforced_sandbox") is not False
+    ):
+        return False
+    mode_commands = {
+        "lake_env_lean": ["lake", "env", "lean", "<generated-source>"],
+        "lean_direct": ["lean", "<generated-source>"],
+    }
+    mode = receipt.get("tool_mode")
+    if type(mode) is not str or receipt.get("command") != mode_commands.get(mode):
+        return False
+    manifest = receipt.get("project_manifest")
+    if type(manifest) is not list:
+        return False
+    allowed_manifest_paths = {
+        "lean-toolchain", "lakefile.lean", "lakefile.toml", "lake-manifest.json",
+    }
+    seen_paths = set()
+    for item in manifest:
+        if (
+            type(item) is not dict or set(item) != {"path", "sha256"}
+            or item.get("path") not in allowed_manifest_paths
+            or item["path"] in seen_paths
+            or type(item.get("sha256")) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", item["sha256"], re.ASCII) is None
+        ):
+            return False
+        seen_paths.add(item["path"])
+    if manifest != sorted(manifest, key=lambda item: item["path"]):
+        return False
+    if hashlib.sha256(canonicalize_to_bytes(manifest)).hexdigest() != receipt[
+        "project_manifest_sha256"
+    ]:
+        return False
+    supervision = receipt.get("execution_supervision")
+    if (
+        type(supervision) is not dict
+        or supervision.get("profile") != "lean-process-group-bounded-output-v1"
+        or supervision.get("kernel_enforced") is not False
+        or supervision.get("filesystem_isolation") is not False
+        or supervision.get("network_isolation") is not False
+        or supervision.get("cgroup_limits_enforced") is not False
+    ):
+        return False
+    unsigned = {key: value for key, value in receipt.items() if key != "receipt_sha256"}
+    expected_receipt_digest = hashlib.sha256(canonicalize_to_bytes(unsigned)).hexdigest()
+    return receipt["receipt_sha256"] == expected_receipt_digest
+
+
 def exact_rational_result(expression: Any, variables: Any = None) -> dict[str, Any]:
     value = evaluate_rational(expression, variables)
     return {
