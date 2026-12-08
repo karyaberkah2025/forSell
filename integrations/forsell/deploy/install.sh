@@ -42,13 +42,21 @@ visudo -cf "$DONOR/sudoers-bedrock"
 visudo -cf "$INTEGRATION/bedrock-monitor-sudoers"
 
 # Stop services before switching the runtime release.
-systemctl stop forsell-api.service bedrock-control.service 2>/dev/null || true
+systemctl stop forsell-api.service forsell-research-backend.service bedrock-control.service 2>/dev/null || true
 
 getent group bedrock >/dev/null 2>&1 || groupadd -r bedrock
 getent group bedrock-ctl >/dev/null 2>&1 || groupadd -r bedrock-ctl
 getent group bedrock-api >/dev/null 2>&1 || groupadd -r bedrock-api
 
 id bedrock-api >/dev/null 2>&1 || useradd -r -M -s /usr/sbin/nologin -g bedrock-api bedrock-api
+
+# The aSelf TCB owns the separate research-backend identity. Do not synthesize
+# a new UID here: it must already match the TCB daemon's backend_uid/backend_gid.
+getent group frontier-backend >/dev/null 2>&1 || fail "install/configure the aSelf frontier-backend group first"
+getent group frontier-tcb >/dev/null 2>&1 || fail "install/configure the aSelf frontier-tcb group first"
+id frontier-backend >/dev/null 2>&1 || fail "install/configure the aSelf frontier-backend user first"
+id frontier-tcb >/dev/null 2>&1 || fail "install/configure the aSelf frontier-tcb user first"
+systemctl cat frontier-tcb.service >/dev/null 2>&1 || fail "frontier-tcb.service must be installed by aSelf first"
 id bedrock-mon >/dev/null 2>&1 || useradd -r -M -s /usr/sbin/nologin -g bedrock-api -G bedrock,bedrock-ctl bedrock-mon
 usermod -aG bedrock,bedrock-ctl bedrock-mon
 id bedrock-vm >/dev/null 2>&1 || useradd -r -M -s /usr/sbin/nologin -g bedrock bedrock-vm
@@ -106,14 +114,16 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 cp -a "$ROOT/bedrock" "$ROOT/engine" "$ROOT/forsell_control" "$ROOT/sandbox" "$stage/"
+mkdir -p "$stage/ci"
+install -o root -g root -m 0644 "$ROOT/ci/verify_aself_tcb_math.py" "$stage/ci/verify_aself_tcb_math.py"
 chown -R root:root "$stage"
 find "$stage" -type d -exec chmod 0755 {} +
 find "$stage" -type f -exec chmod 0644 {} +
 
 PYTHONPATH="$stage" python3 -m compileall -q \
-  "$stage/bedrock" "$stage/engine" "$stage/forsell_control" "$stage/sandbox"
+  "$stage/bedrock" "$stage/engine" "$stage/forsell_control" "$stage/sandbox" "$stage/ci"
 PYTHONPATH="$stage" python3 -c \
-  'from forsell_control.control_daemon import BedRockControl, main; from bedrock.service import build_monitor; from sandbox.seccomp_policy import REQUIRED_WORKER_ALLOW_SYSCALLS, install_worker_lockdown; assert REQUIRED_WORKER_ALLOW_SYSCALLS; assert callable(install_worker_lockdown); print("FORSELL_PYTHON_IMPORT=PASS")'
+  'from forsell_control.control_daemon import BedRockControl, main; from forsell_control.research_backend_daemon import ResearchBackendError; from bedrock.service import build_monitor; from sandbox.seccomp_policy import REQUIRED_WORKER_ALLOW_SYSCALLS, install_worker_lockdown; assert REQUIRED_WORKER_ALLOW_SYSCALLS; assert ResearchBackendError; assert callable(install_worker_lockdown); print("FORSELL_PYTHON_IMPORT=PASS")'
 
 if [ -e "$release" ]; then
   rm -rf "$stage"
@@ -129,30 +139,32 @@ install -o root -g root -m 0755 "$BUILD" /usr/local/bin/forsell-api
 
 install -d -o bedrock-mon -g bedrock-api -m 0700 /var/lib/bedrock/state
 install -d -o root -g root -m 0755 /etc/bedrock /etc/forsell
-install -d -o bedrock-api -g bedrock-api -m 0700 /var/lib/forsell/research
 install -d -o bedrock-api -g bedrock-api -m 0700 /var/lib/forsell/jobs
 [ ! -L /var/lib/forsell/jobs ] || fail "research job store must not be a symlink"
 [ -d /var/lib/forsell/jobs ] || fail "research job store must be a directory"
 [ "$(stat -c '%u' /var/lib/forsell/jobs)" = "$(id -u bedrock-api)" ] || fail "research job store owner must be bedrock-api"
 [ "$(stat -c '%a' /var/lib/forsell/jobs)" = "700" ] || fail "research job store permissions must be 0700"
-[ ! -L /var/lib/forsell/research ] || fail "research workspace must not be a symlink"
-[ -d /var/lib/forsell/research ] || fail "research workspace must be a directory"
-[ "$(stat -c '%u' /var/lib/forsell/research)" = "$(id -u bedrock-api)" ] || fail "research workspace owner must be bedrock-api"
-[ "$(stat -c '%a' /var/lib/forsell/research)" = "700" ] || fail "research workspace permissions must be 0700"
 
-# Provider credentials are operator-managed; create an empty protected environment
-# file once and never overwrite an existing provider key or endpoint.
+# Research artifacts and Graph Memory belong to the dedicated TCB backend,
+# never to the BedRock API identity.
+install -d -o frontier-backend -g frontier-backend -m 0700 /var/lib/forsell-research
+[ ! -L /var/lib/forsell-research ] || fail "research workspace must not be a symlink"
+[ -d /var/lib/forsell-research ] || fail "research workspace must be a directory"
+[ "$(stat -c '%u' /var/lib/forsell-research)" = "$(id -u frontier-backend)" ] || fail "research workspace owner must be frontier-backend"
+[ "$(stat -c '%g' /var/lib/forsell-research)" = "$(id -g frontier-backend)" ] || fail "research workspace group must be frontier-backend"
+[ "$(stat -c '%a' /var/lib/forsell-research)" = "700" ] || fail "research workspace permissions must be 0700"
+
+# Provider credentials are operator-managed; only the TCB-bound backend may read them.
 if [ ! -e /etc/forsell/research.env ]; then
   : > /etc/forsell/research.env
-  chown root:bedrock-api /etc/forsell/research.env
-  chmod 0640 /etc/forsell/research.env
 fi
 [ ! -L /etc/forsell/research.env ] || fail "research environment must not be a symlink"
 [ -f /etc/forsell/research.env ] || fail "research environment must be a regular file"
 [ "$(stat -c '%u' /etc/forsell/research.env)" = "0" ] || fail "research environment must be root-owned"
-[ "$(stat -c '%a' /etc/forsell/research.env)" = "640" ] || fail "research environment permissions must be 0640"
-research_group_gid=$(getent group bedrock-api | cut -d: -f3)
-[ "$(stat -c '%g' /etc/forsell/research.env)" = "$research_group_gid" ] || fail "research environment group must be bedrock-api"
+chown root:frontier-backend /etc/forsell/research.env
+chmod 0640 /etc/forsell/research.env
+research_group_gid=$(getent group frontier-backend | cut -d: -f3)
+[ "$(stat -c '%g' /etc/forsell/research.env)" = "$research_group_gid" ] || fail "research environment group must be frontier-backend"
 
 # Provision secrets only once; never silently replace an existing credential.
 if [ ! -e /etc/bedrock/master.key ]; then
@@ -183,13 +195,23 @@ if [ ! -e /etc/bedrock/control.env ]; then
 fi
 
 install -o root -g root -m 0644 "$INTEGRATION/bedrock-control.service" /etc/systemd/system/bedrock-control.service
+install -o root -g root -m 0644 "$INTEGRATION/forsell-research-backend.service" /etc/systemd/system/forsell-research-backend.service
 install -o root -g root -m 0644 "$INTEGRATION/forsell-api.service" /etc/systemd/system/forsell-api.service
 systemctl daemon-reload
+
+# The TCB daemon must be active before the backend trust file can be bound to
+# its live socket and public-key fingerprint.
+systemctl enable --now frontier-tcb.service
+python3 "$INTEGRATION/provision_tcb_backend_config.py"
+systemctl enable --now forsell-research-backend.service
+systemctl enable --now bedrock-control.service
+systemctl enable --now forsell-api.service
 
 printf '%s\n' "forSell BedRock host integration installed."
 printf '%s\n' "Rust API built and installed at /usr/local/bin/forsell-api."
 printf '%s\n' "Python runtime installed at $APP_ROOT/current (release $release_id)."
 printf '%s\n' "Provision VM images at /var/lib/bedrock/img/vmlinuz and initramfs.gz."
-printf '%s\n' "Research workspace: /var/lib/forsell/research (private to bedrock-api)."
-printf '%s\n' "Configure provider credentials in root-owned /etc/forsell/research.env before submitting research jobs."
-printf '%s\n' "Start with: systemctl enable --now bedrock-control.service forsell-api.service"
+printf '%s\n' "Research workspace: /var/lib/forsell-research (private to frontier-backend)."
+printf '%s\n' "Provider credentials: root-owned /etc/forsell/research.env, readable only by frontier-backend group."
+printf '%s\n' "Research jobs flow: bedrock-api -> authenticated research socket -> frontier-backend -> aSelf TCB Lane P."
+printf '%s\n' "Start services: frontier-tcb.service, forsell-research-backend.service, bedrock-control.service, forsell-api.service."
