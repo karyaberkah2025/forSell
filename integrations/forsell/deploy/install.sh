@@ -123,7 +123,7 @@ find "$stage" -type f -exec chmod 0644 {} +
 PYTHONPATH="$stage" python3 -m compileall -q \
   "$stage/bedrock" "$stage/engine" "$stage/forsell_control" "$stage/sandbox" "$stage/ci"
 PYTHONPATH="$stage" python3 -c \
-  'from forsell_control.control_daemon import BedRockControl, main; from forsell_control.research_backend_daemon import ResearchBackendError; from bedrock.service import build_monitor; from sandbox.seccomp_policy import REQUIRED_WORKER_ALLOW_SYSCALLS, install_worker_lockdown; assert REQUIRED_WORKER_ALLOW_SYSCALLS; assert ResearchBackendError; assert callable(install_worker_lockdown); print("FORSELL_PYTHON_IMPORT=PASS")'
+  'from forsell_control.control_daemon import BedRockControl, main; from forsell_control.research_backend_daemon import ResearchBackendError; from engine.lane_p import LanePExecutor; from bedrock.service import build_monitor; from sandbox.seccomp_policy import REQUIRED_WORKER_ALLOW_SYSCALLS, install_worker_lockdown; assert REQUIRED_WORKER_ALLOW_SYSCALLS; assert ResearchBackendError; assert callable(LanePExecutor.from_host); assert callable(install_worker_lockdown); print("FORSELL_PYTHON_IMPORT=PASS")'
 
 if [ -e "$release" ]; then
   rm -rf "$stage"
