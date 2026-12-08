@@ -97,6 +97,19 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "bounded exact integers"):
             parse_polynomial_conjecture_request(oversized_constant)
 
+        oversized_work = self.square_request_payload()
+        oversized_work["training_examples"] = [
+            {"input": {"x": index}, "output": index * index}
+            for index in range(100)
+        ]
+        oversized_work["validation_examples"] = [
+            {"input": {"x": index + 100}, "output": (index + 100) ** 2}
+            for index in range(100)
+        ]
+        oversized_work["max_iterations"] = 8
+        with self.assertRaisesRegex(ValueError, "candidate-example budget"):
+            parse_polynomial_conjecture_request(oversized_work)
+
     def test_counterexample_guided_synthesis_reaches_a_kernel_checked_theorem(self):
         # One positive and one zero observation cannot distinguish x from x^2.
         # The deterministic exact search finds x=-2, rejects x, adds (-2, 4),
