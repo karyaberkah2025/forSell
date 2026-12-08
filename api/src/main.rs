@@ -258,7 +258,9 @@ async fn create_run(
 
 fn read_bounded_output<R: Read>(reader: R, limit: usize) -> std::io::Result<Vec<u8>> {
     let mut output = Vec::with_capacity(limit.min(64 * 1024));
-    reader.take((limit as u64).saturating_add(1)).read_to_end(&mut output)?;
+    reader
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut output)?;
     Ok(output)
 }
 
