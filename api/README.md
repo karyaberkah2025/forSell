@@ -95,6 +95,14 @@ The CEGIS stage synthesizes a candidate from training rows, checks held-out rows
 Production `forsell-api.service` sets `FORESELL_REQUIRE_TCB_MATH=1`. In that mode, each polynomial candidate must be independently normalized by `engine/polynomial_tcb_worker.py` through `LanePExecutor`; the host certificate must match the TCB worker certificate, and the backend must return `isolation_status=VERIFIED`, a TCB attestation artifact, verified termination, and cgroup cleanup. The host exact normalizer and host Lean process are not accepted as substitutes for production theorem acceptance.
 If the external aSelf TCB cannot execute or attest the worker, the result is `TCB_UNAVAILABLE`; if the two normalizers disagree, it is `TCB_VERIFIER_DISAGREEMENT`. Neither status carries a theorem statement.
 In production TCB math mode, the standalone host-only methods `math.proof.polynomial_identity.v1`, `math.proof.verify_certificate.v1`, and `math.proof.lean4_mathlib.v1` are removed from the hypothesis engine's advertised method set and rejected if called directly. They cannot bypass the Lane P acceptance path.
+
+To verify the deployed mathematical execution path without using a mock, run this on the configured forSell host after the external aSelf TCB service is active:
+
+```bash
+FORESELL_REQUIRE_TCB_MATH=1 python ci/verify_aself_tcb_math.py
+```
+
+Accept only exit code 0 and JSON `status=VERIFIED`. The command submits a sealed polynomial identity worker through `LanePExecutor`, requires a signed TCB attestation plus verified isolation/termination/cgroup cleanup, and independently checks the returned exact certificate. It proves only the stated polynomial identity over Q; it does not validate a scientific or empirical claim.
 **Runtime limitation, not hidden by CI:** `ci/tcb_runtime_deployment_probe.py` records `clone3_worker_launch=NOT_VALIDATED` because the backend and worker use distinct UIDs and the native launcher cannot perform that identity transition under its current no-capability policy. The new Lane P math path is fail-closed but is not yet demonstrated as an accepted production execution. The BedRock API acceptance workflow explicitly sets `FORESELL_REQUIRE_TCB_MATH=0`; it tests the Research API and DeepSeek adapter, not TCB theorem acceptance. Lane P unit/contract CI is not proof of a successful TCB worker launch.
 
 The complete HTTP request body is limited to 64 KiB. API keys and provider credentials are never accepted in the request body. Configure the provider through the root-owned `/etc/forsell/research.env` file, which is loaded by the API systemd unit. The research CLI supports OpenAI/GPT, Anthropic/Claude, DeepSeek, Gemini, Qwen and Grok cloud BYOK providers through their provider-specific environment settings.
