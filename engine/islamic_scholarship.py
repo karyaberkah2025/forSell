@@ -122,9 +122,11 @@ def catalog_search(query: str, *, max_results: int = 12) -> LiteratureSearchResu
     )
     ranked = []
     for work in _CATALOG:
+        # Rank only on bibliographic identity and genre. Scope notes are
+        # explanatory metadata, not evidence that a work is about every
+        # incidental topic mentioned in a note.
         haystack = " ".join((
-            work.scholar, work.work, work.genre, work.period,
-            work.tradition_or_method, work.scope_note,
+            work.scholar, work.work, work.genre,
         )).casefold()
         score = sum(token in haystack for token in tokens)
         if score:
