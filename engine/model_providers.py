@@ -375,6 +375,17 @@ def _extract_anthropic_text(response: dict[str, Any]) -> str:
 
 
 class _StructuredModelClient:
+    provider_name = "unspecified"
+    endpoint = None
+
+    def metadata(self) -> dict[str, str | None]:
+        """Return non-secret provider identity for research provenance."""
+        return {
+            "provider": self.provider_name,
+            "model": self.model,
+            "endpoint": self.endpoint,
+        }
+
     def __init__(
         self,
         *,
@@ -423,6 +434,9 @@ class _StructuredModelClient:
 
 class OpenAIResponsesClient(_StructuredModelClient):
     """OpenAI Responses API client using strict Structured Outputs."""
+
+    provider_name = "openai"
+    endpoint = _OPENAI_RESPONSES_URL
 
     def __init__(
         self,
@@ -479,6 +493,9 @@ class OpenAIResponsesClient(_StructuredModelClient):
 
 class AnthropicMessagesClient(_StructuredModelClient):
     """Anthropic Messages API client using strict structured JSON outputs."""
+
+    provider_name = "anthropic"
+    endpoint = _ANTHROPIC_MESSAGES_URL
 
     def __init__(
         self,
@@ -564,12 +581,17 @@ class OpenAICompatibleChatClient(_StructuredModelClient):
     """
     def __init__(
         self, *, api_key: str, model: str, base_url: str,
+        provider_name: str = "openai-compatible",
         max_output_tokens: int = 4_000, timeout_seconds: int = 60, opener=None,
     ):
         if type(api_key) is not str or not api_key.strip() or len(api_key) > 16_384:
             raise ValueError("provider API key must be a non-empty string")
         self._api_key = api_key.strip()
+        if type(provider_name) is not str or not provider_name or len(provider_name) > 64:
+            raise ValueError("provider_name must be a bounded non-empty string")
+        self.provider_name = provider_name
         self.base_url = _validated_base_url(base_url, allow_loopback_http=True)
+        self.endpoint = self.base_url + "/chat/completions"
         super().__init__(
             model=model, max_output_tokens=max_output_tokens,
             timeout_seconds=timeout_seconds, opener=opener,
@@ -611,6 +633,9 @@ class OpenAICompatibleChatClient(_StructuredModelClient):
 
 class StructuredModelHypothesisProvider:
     """Implement the complete iterative research protocol using one structured model client."""
+
+    def metadata(self) -> dict[str, Any]:
+        return {"mode": "single", **self.client.metadata()}
 
     def __init__(self, client: _StructuredModelClient):
         if not isinstance(client, _StructuredModelClient):
@@ -803,6 +828,16 @@ class MultiModelHypothesisResearchProvider:
         if len(set(providers)) != len(providers):
             raise ValueError("ensemble provider names must be unique")
         self.providers = tuple(sorted(providers.items()))
+
+    def metadata(self) -> dict[str, Any]:
+        return {
+            "mode": "ensemble",
+            "members": [
+                {"member": name, **provider.metadata()}
+                for name, provider in self.providers
+                if callable(getattr(provider, "metadata", None))
+            ],
+        }
 
     def _collect(self, method: str, *args):
         outputs = []
@@ -1083,6 +1118,7 @@ def hypothesis_provider_from_environment(
                 base_name + " is required for Qwen; configure the actual regional Workspace URL"
             )
         client = OpenAICompatibleChatClient(
-            api_key=api_key, model=selected_model, base_url=base_url, **common,
+            api_key=api_key, model=selected_model, base_url=base_url,
+            provider_name=selected, **common,
         )
     return StructuredModelHypothesisProvider(client)
