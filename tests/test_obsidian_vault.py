@@ -372,6 +372,95 @@ class ObsidianVaultTests(unittest.TestCase):
             artifact = store.get("pbe.synthesis", result["artifact_id"])
         self.assertTrue(artifact["verified"])
 
+    def test_formal_proof_note_distinguishes_theorem_scope_from_empirical_truth(self):
+        execution = {
+            "schema": "FORESELL-PBE-FORMAL-PROOF-EXECUTION-1",
+            "name": "doubling identity",
+            "artifact_id": "d" * 64,
+            "program": {"op": "add", "args": [{"op": "field", "value": ["x"]},
+                                               {"op": "field", "value": ["x"]}]},
+            "specification": {"op": "mul", "args": [{"op": "const", "value": 2},
+                                                     {"op": "field", "value": ["x"]}]},
+            "related_synthesis_artifact_id": None,
+            "proved": True,
+            "status": "proved",
+            "backend": "lean4_mathlib",
+            "source_digest": "e" * 64,
+            "verification_scope": "Lean kernel proof of polynomial equivalence over Q.",
+            "proof": {"version": "Lean (version 4.15.0)", "diagnostic": "Build succeeded."},
+        }
+        path = self.vault.publish_formal_proof_execution(execution)
+        note = (self.root / path).read_text(encoding="utf-8")
+        self.assertEqual(path, "proofs/" + "d" * 20 + ".md")
+        self.assertIn("Formal status:** PROVED", note)
+        self.assertIn("What was proved", note)
+        self.assertIn("What this does not prove", note)
+        self.assertIn("does not establish that the specification correctly models", note)
+        self.assertIn("Lean (version 4.15.0)", note)
+        self.assertEqual(self.vault.backlinks(path), ())
+        self.assertEqual(self.memory.verify_event_chain(), ())
+
+    def test_formal_proof_note_never_labels_unavailable_backend_as_a_false_theorem(self):
+        execution = {
+            "schema": "FORESELL-PBE-FORMAL-PROOF-EXECUTION-1",
+            "name": "unavailable backend example",
+            "artifact_id": "f" * 64,
+            "program": {"op": "const", "value": 2},
+            "specification": {"op": "const", "value": 3},
+            "related_synthesis_artifact_id": None,
+            "proved": False,
+            "status": "backend_unavailable",
+            "backend": "lean4_mathlib",
+            "source_digest": "a" * 64,
+            "verification_scope": "Lean proof was not run.",
+            "proof": {"reason": "Lean executable missing"},
+        }
+        path = self.vault.publish_formal_proof_execution(execution)
+        note = (self.root / path).read_text(encoding="utf-8")
+        self.assertIn("NOT PROVED", note)
+        self.assertIn("not evidence that the statement is false", note)
+        self.assertIn("backend_unavailable", note)
+        execution["proved"] = True
+        with self.assertRaisesRegex(VaultError, "boolean and backend status disagree"):
+            self.vault.publish_formal_proof_execution(execution)
+
+    def test_research_core_formal_proof_is_published_to_obsidian(self):
+        from unittest.mock import patch
+        from engine.artifact_store import ContentAddressedArtifactStore
+        from engine.core import ResearchIntelligenceCore
+        from engine.pbe import Expr
+
+        proof = {
+            "schema": "FORESELL-PBE-FORMAL-EQUIVALENCE-1",
+            "backend": "lean4_mathlib",
+            "status": "proved",
+            "proved": True,
+            "source_digest": "b" * 64,
+            "field_bindings": {"x": "forsell_v0"},
+            "proof": {"version": "Lean (version 4.15.0)", "diagnostic": "Build succeeded."},
+            "verification_scope": "Lean kernel proof of polynomial equivalence over Q.",
+        }
+        program = Expr("add", (Expr("field", value=("x",)), Expr("field", value=("x",))))
+        specification = Expr("mul", (Expr("const", value=2), Expr("field", value=("x",))))
+        with ContentAddressedArtifactStore(Path(self.temp.name) / "formal-proof-store") as store:
+            core = ResearchIntelligenceCore(
+                store, graph_memory=self.memory, obsidian_vault=self.vault,
+            )
+            with patch("engine.pbe_formal.prove_pbe_equivalence", return_value=proof):
+                execution = core.prove_program_equivalence(
+                    "doubling identity", program, specification,
+                )
+            artifact = store.get("pbe.formal_proof", execution["artifact_id"])
+        self.assertTrue(execution["proved"])
+        self.assertEqual(execution["published_note_path"],
+                         "proofs/" + execution["artifact_id"][:20] + ".md")
+        self.assertTrue((self.root / execution["published_note_path"]).is_file())
+        self.assertTrue(artifact["proved"])
+        self.assertEqual(
+            self.memory.get_node(execution["graph_node_id"]).node_type,
+            "formal_program_proof",
+        )
+
     def test_obsidian_cli_sync_and_export_are_executable(self):
         import contextlib
         import io
