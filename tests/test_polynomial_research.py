@@ -37,7 +37,7 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
             config=SynthesisConfig(
                 max_cost=4,
                 max_candidates=30_000,
-                max_per_training_signature=8,
+                max_per_training_signature=64,
             ),
             max_iterations=4,
             max_counterexample_evaluations=25,
