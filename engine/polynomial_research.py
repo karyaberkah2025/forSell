@@ -323,6 +323,8 @@ class PolynomialConjectureEngine:
         config: SynthesisConfig | None = None,
         max_iterations: int = 4,
         max_counterexample_evaluations: int = 25_000,
+        related_hypothesis_run_node_id: str | None = None,
+        related_hypothesis_artifact_id: str | None = None,
     ) -> PolynomialResearchResult:
         if type(name) is not str or not name.strip() or len(name) > 400:
             raise ValueError("name must be a non-empty string of at most 400 characters")
@@ -344,6 +346,31 @@ class PolynomialConjectureEngine:
                 "max_counterexample_evaluations must be in "
                 f"[1, {MAX_COUNTEREXAMPLE_EVALUATIONS}]"
             )
+        if (related_hypothesis_run_node_id is None) != (related_hypothesis_artifact_id is None):
+            raise ValueError("hypothesis run node and artifact must be supplied together")
+        if related_hypothesis_run_node_id is not None:
+            if (
+                type(related_hypothesis_run_node_id) is not str
+                or not related_hypothesis_run_node_id.startswith("research-run:")
+                or type(related_hypothesis_artifact_id) is not str
+                or len(related_hypothesis_artifact_id) != 64
+                or any(ch not in "0123456789abcdef" for ch in related_hypothesis_artifact_id)
+            ):
+                raise ValueError("related hypothesis run reference is malformed")
+            related_run = self._core.graph_memory.get_node(related_hypothesis_run_node_id)
+            if (
+                related_run.node_type != "hypothesis_research_run"
+                or related_run.content.get("artifact_id") != related_hypothesis_artifact_id
+            ):
+                raise ValueError("related hypothesis run is not a completed persisted Research Core run")
+            prior_artifact = self._core.artifact_store.get(
+                "research.agent_run", related_hypothesis_artifact_id,
+            )
+            if (
+                type(prior_artifact) is not dict
+                or prior_artifact.get("schema") != "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1"
+            ):
+                raise ValueError("related hypothesis artifact schema is invalid")
         synthesis_config = config or SynthesisConfig()
         working_training = list(training_examples)
         iterations: list[dict[str, Any]] = []
@@ -494,6 +521,8 @@ class PolynomialConjectureEngine:
         payload: dict[str, Any] = {
             "schema": "FORESELL-POLYNOMIAL-CEGIS-RESEARCH-1",
             "name": name,
+            "related_hypothesis_run_node_id": related_hypothesis_run_node_id,
+            "related_hypothesis_artifact_id": related_hypothesis_artifact_id,
             "status": final_status,
             "proof_method": proof_method,
             "theorem_statement": theorem_statement,
@@ -548,6 +577,16 @@ class PolynomialConjectureEngine:
                 "counterexamples_added": payload["counterexamples_added"],
                 "iteration_count": len(iterations),
             })
+            if related_hypothesis_run_node_id is not None:
+                memory.append_edge(
+                    "polynomial-research-hypothesis:" + hashlib.sha256(
+                        (artifact_id + "\\0" + related_hypothesis_run_node_id).encode("utf-8")
+                    ).hexdigest(),
+                    graph_node_id,
+                    related_hypothesis_run_node_id,
+                    "EXTENDS_HYPOTHESIS_RESEARCH",
+                    {"hypothesis_artifact_id": related_hypothesis_artifact_id},
+                )
             for item in iterations:
                 synthesis_id = item["synthesis_artifact_id"]
                 memory.append_edge(
