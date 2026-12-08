@@ -4,7 +4,7 @@ This document distinguishes executable capabilities from discipline profiles, so
 
 ## 1. Reasoning providers: BYOK and local inference
 
-The forSell-owned `HypothesisResearchEngine` is the research orchestrator. It is not a proprietary foundation model. Configure one provider for a research run through `FORESELL_REASONING_PROVIDER`.
+The forSell-owned `HypothesisResearchEngine` is the research orchestrator. It is not a proprietary foundation model. Configure one provider or the optional multi-model ensemble through `FORESELL_REASONING_PROVIDER`.
 
 | Provider | Adapter | Required environment variables |
 |---|---|---|
@@ -40,9 +40,20 @@ The Ollama adapter does not use a cloud API key. Plain HTTP is allowed only for 
 
 Cloud credentials must be passed through a secret manager or protected environment variables. Do not put API keys in research questions, source records, artifacts, logs or Git.
 
+### Multi-model debate
+
+```bash
+export FORESELL_REASONING_PROVIDER=ensemble
+export FORESELL_ENSEMBLE_PROVIDERS=openai,anthropic,gemini
+# Configure FORESELL_OPENAI_*, FORESELL_ANTHROPIC_* and FORESELL_GEMINI_* secrets.
+python -m engine.hypothesis_cli question.json --artifact-dir ./research-workspace --provider ensemble
+```
+
+The ensemble is fail-closed: if one configured model fails, the stage fails rather than silently shrinking the panel. It merges independently proposed hypotheses, deduplicates identical executable plans, marks conflicting assessments inconclusive, and retains provider labels in rationale/critique records. Model agreement is not scientific evidence or a substitute for independent replication.
+
 ## 2. What the research agent does today
 
-For one selected provider, a research run follows this sequence:
+For a single provider or configured ensemble, a research run follows this sequence:
 
 1. **Question decomposition and domain routing.** The question and scope are used to identify all matching disciplines, rather than forcing a single-domain label.
 2. **Literature acquisition.** Configured indexes are queried. Domain-specific adapters activate for relevant topics. Provider failures are reported separately and do not silently become evidence.
@@ -53,7 +64,7 @@ For one selected provider, a research run follows this sequence:
 7. **Evaluation and adversarial critique.** The model assesses observed outputs, identifies weaknesses and alternative explanations, then may revise or stop the hypothesis set.
 8. **Terminal status and persistence.** The run is recorded as completed or failed, with evidence-level labels and links to its source and computation artifacts.
 
-The active workflow uses one selected model provider for the run. Multi-model debate, model voting, specialist sub-agents and provider consensus are not yet implemented as an orchestrated ensemble. They are a logical next stage, not a current feature.
+The default remains one provider. Set `FORESELL_REASONING_PROVIDER=ensemble` and `FORESELL_ENSEMBLE_PROVIDERS=openai,anthropic,gemini` to run GPT, Claude and Gemini through the same five-stage protocol. Every configured member must succeed; proposals and plans are deterministically merged, assessment disagreement becomes `inconclusive`, and critique entries retain provider attribution. The ensemble does not treat agreement as independent evidence, does not vote a theorem into existence, and does not replace registered computations or formal verification. Provider credentials and model identifiers remain separate environment secrets.
 
 The model proposes and critiques. The registered computation executes. Neither model confidence nor a successful program execution alone establishes empirical truth. The current run selects one reasoning provider; Claude/GPT/Gemini multi-model debate, independent proposal comparison, disagreement resolution and provider-level provenance are not yet implemented as an ensemble.
 
