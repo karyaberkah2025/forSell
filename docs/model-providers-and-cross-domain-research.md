@@ -14,29 +14,15 @@ The forSell-owned `HypothesisResearchEngine` is the research orchestrator. It is
 | Google Gemini | OpenAI-compatible Chat Completions | `FORESELL_GEMINI_API_KEY`, `FORESELL_GEMINI_MODEL`; optional `FORESELL_GEMINI_BASE_URL` |
 | Alibaba Qwen | OpenAI-compatible Chat Completions | `FORESELL_QWEN_API_KEY`, `FORESELL_QWEN_MODEL`, `FORESELL_QWEN_BASE_URL` |
 | xAI Grok | OpenAI-compatible Chat Completions | `FORESELL_GROK_API_KEY`, `FORESELL_GROK_MODEL`; optional `FORESELL_GROK_BASE_URL` |
-| Local Ollama | Ollama `/api/chat` | `FORESELL_OLLAMA_MODEL`; optional `FORESELL_OLLAMA_BASE_URL` |
 
 Defaults currently used by the adapter:
 
 - DeepSeek: `https://api.deepseek.com`
 - Gemini OpenAI-compatible endpoint: `https://generativelanguage.googleapis.com/v1beta/openai`
 - Grok: `https://api.x.ai/v1`
-- Ollama: `http://127.0.0.1:11434`
 - Qwen deliberately has no default endpoint. Supply the real region- and Workspace-specific Model Studio compatibility URL.
 
 The compatibility adapter requests JSON-object output, requires the system instruction to explicitly request JSON, and locally validates the returned object against the task schema. It rejects truncated/non-stop responses and malformed or incorrectly typed JSON. JSON mode is not treated as a guarantee that every field is present or valid. The native GPT and Claude adapters also pass through local schema validation.
-
-### Running without cloud BYOK
-
-Use a locally installed Ollama runtime and an already downloaded model:
-
-```bash
-export FORESELL_REASONING_PROVIDER=ollama
-export FORESELL_OLLAMA_MODEL=your-installed-model
-python -m engine.hypothesis_cli question.json --artifact-dir ./research-workspace --provider ollama
-```
-
-The Ollama adapter does not use a cloud API key. Plain HTTP is allowed only for loopback addresses; a remote Ollama endpoint must use HTTPS. Model weights and the Ollama runtime must be provided by the operator. This is local inference, not a foundation model trained by forSell.
 
 Cloud credentials must be passed through a secret manager or protected environment variables. Do not put API keys in research questions, source records, artifacts, logs or Git.
 
@@ -49,7 +35,7 @@ export FORESELL_ENSEMBLE_PROVIDERS=openai,gemini
 python -m engine.hypothesis_cli question.json --artifact-dir ./research-workspace --provider ensemble
 ```
 
-The default ensemble uses GPT and Gemini; Anthropic is not enabled by default. The ensemble is fail-closed: if one configured model fails, the stage fails rather than silently shrinking the panel. It merges independently proposed hypotheses, deduplicates identical executable plans, marks conflicting assessments inconclusive, and retains provider labels in rationale/critique records. Model agreement is not scientific evidence or a substitute for independent replication.
+The default ensemble includes all six configured cloud providers: OpenAI/GPT, Anthropic/Claude, Gemini, DeepSeek, Qwen and Grok. `FORESELL_ENSEMBLE_PROVIDERS` can select a smaller panel of two to six providers. The ensemble is fail-closed: if one configured model fails, the stage fails rather than silently shrinking the panel. It merges independently proposed hypotheses, deduplicates identical executable plans, marks conflicting assessments inconclusive, and retains provider labels in rationale/critique records. Model agreement is not scientific evidence or a substitute for independent replication.
 
 ## 2. What the research agent does today
 
@@ -64,9 +50,9 @@ For a single provider or configured ensemble, a research run follows this sequen
 7. **Evaluation and adversarial critique.** The model assesses observed outputs, identifies weaknesses and alternative explanations, then may revise or stop the hypothesis set.
 8. **Terminal status and persistence.** The run is recorded as completed or failed, with evidence-level labels and links to its source and computation artifacts.
 
-The default remains one provider. Set `FORESELL_REASONING_PROVIDER=ensemble` and `FORESELL_ENSEMBLE_PROVIDERS=openai,gemini` to run GPT, Claude and Gemini through the same five-stage protocol. Every configured member must succeed; proposals and plans are deterministically merged, assessment disagreement becomes `inconclusive`, and critique entries retain provider attribution. The ensemble does not treat agreement as independent evidence, does not vote a theorem into existence, and does not replace registered computations or formal verification. Provider credentials and model identifiers remain separate environment secrets.
+Single-provider mode remains available. Set `FORESELL_REASONING_PROVIDER=ensemble` to run the six-provider panel by default, or set `FORESELL_ENSEMBLE_PROVIDERS=openai,anthropic,gemini` to select GPT, Claude and Gemini through the same five-stage protocol. Every configured member must succeed; proposals and plans are deterministically merged, assessment disagreement becomes `inconclusive`, and critique entries retain provider attribution. The ensemble does not treat agreement as independent evidence, does not vote a theorem into existence, and does not replace registered computations or formal verification. Provider credentials and model identifiers remain separate environment secrets.
 
-The model proposes and critiques. The registered computation executes. Neither model confidence nor a successful program execution alone establishes empirical truth. The current run selects one reasoning provider; Claude/GPT/Gemini multi-model debate, independent proposal comparison, disagreement resolution and provider-level provenance are not yet implemented as an ensemble.
+The model proposes and critiques. The registered computation executes. Neither model confidence nor a successful program execution alone establishes empirical truth. The multi-model ensemble is implemented. It preserves provider attribution, deterministic merges and fail-closed behavior; provider agreement remains metadata and is never treated as scientific evidence.
 
 ## 3. Cross-domain computational coverage
 
@@ -133,6 +119,6 @@ GraphMemory preserves relationships and history; content-addressed artifacts pre
 
 ## 8. Verification status
 
-Provider-adapter unit tests use mocked HTTP responses. They verify request format, credentials header, local schema validation, truncation rejection, provider-specific environment selection and endpoint policy. This is not a live credential/API smoke test. Real inference requires valid API access, the correct model identifier and actual Qwen region/Workspace endpoint. Ollama inference additionally requires the local service and model weights to be running.
+Provider-adapter unit tests use mocked HTTP responses. They verify request format, credentials header, local schema validation, truncation rejection, provider-specific environment selection and endpoint policy. This is not a live credential/API smoke test. Real inference requires valid API access, the correct model identifier and actual Qwen region/Workspace endpoint. No local inference runtime is supported; the six cloud BYOK adapters require valid credentials and model identifiers.
 
 No model provider, Qur'an API, Sunnah.com API or empirical instrument should be reported as live-verified until an integration smoke test with real credentials/data has passed.
