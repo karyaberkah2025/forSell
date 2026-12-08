@@ -195,12 +195,18 @@ jobs:
           sudo systemctl restart forsell-api.service
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8080/healthz
           token=$(sudo cat /etc/forsell/api.token)
-          response=$(curl --max-time 300 -fsS \
+          research_code=$(curl --max-time 300 -sS -o /tmp/forsell-research-result.json -w '%{http_code}' \
             -H "Authorization: Bearer $token" \
             -H 'Content-Type: application/json' \
             -d '{"question":"Compute the arithmetic mean of 1, 2 and 3, and test the competing claim that it equals 3.","scope":"Only the finite vector [1,2,3]; run one deterministic descriptive-statistics experiment.","max_iterations":1,"acquire_literature":false}' \
             -X POST http://127.0.0.1:8080/v1/research)
-          printf '%s' "$response" >/tmp/forsell-research-result.json
+          if [ "$research_code" != "200" ]; then
+            echo "Research API returned HTTP $research_code"
+            cat /tmp/forsell-research-result.json || true
+            sudo journalctl -u forsell-api.service -n 120 --no-pager || true
+            cat /tmp/forsell-mock-ollama.log || true
+            exit 1
+          fi
           python3 - <<'PY'
           import json
           with open("/tmp/forsell-research-result.json", encoding="utf-8") as stream:
