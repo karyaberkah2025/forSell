@@ -668,6 +668,18 @@ class ObsidianVault:
         if any(type(item) is not str or len(item) > 4096
                for item in execution["limitations"]):
             raise VaultError("hypothesis research limitations are invalid")
+        provider_metadata = execution.get("provider_metadata", {})
+        if type(provider_metadata) is not dict:
+            raise VaultError("hypothesis research provider_metadata must be an object")
+        try:
+            provider_metadata_json = json.dumps(
+                provider_metadata, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"), allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise VaultError("hypothesis research provider_metadata is not JSON-safe") from exc
+        if len(provider_metadata_json.encode("utf-8")) > 4096:
+            raise VaultError("hypothesis research provider_metadata exceeds 4 KiB")
 
         def bounded(value: Any, maximum: int = 2_000) -> str:
             if type(value) not in (str, int, float, bool) and value is not None:
@@ -750,6 +762,8 @@ class ObsidianVault:
             f"- Termination: `{execution['termination_reason']}`\n"
             f"- Immutable result artifact: `{artifact_id}`\n"
             f"- Graph run node: `research-run:{run_id}`\n\n"
+            "## Reasoning provider provenance\\n\\n"
+            f"`{provider_metadata_json}`\\n\\n"
             "Provider assessments are recorded interpretations of computational observations, "
             "not formal proofs or empirical validation.\n\n"
             "## Hypotheses\n\n"
