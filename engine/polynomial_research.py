@@ -10,9 +10,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import islice, product
 import hashlib
+import os
+from pathlib import Path
 from typing import Any
 
-from engine.artifact_store import canonicalize_to_bytes
+from engine.artifact_store import canonicalize_to_bytes, parse_json_strict
 from engine.exact_math import (
     create_polynomial_identity_certificate,
     evaluate_rational,
@@ -23,6 +25,56 @@ from engine.pbe import (
     Example, Expr, SynthesisConfig, render, MAX_SYNTHESIS_EXAMPLE_EVALUATIONS,
 )
 from engine.pbe_formal import to_polynomial_ast
+
+
+def _run_tcb_polynomial_verifier(core: Any, left: dict[str, Any], right: dict[str, Any]):
+    """Run the independent exact normalizer as an immutable aSelf Lane P worker."""
+    from engine.lane_p import LanePExecutor
+
+    source_path = Path(__file__).with_name("polynomial_tcb_worker.py")
+    source = source_path.read_text(encoding="utf-8")
+    job = LanePExecutor.from_host(core.artifact_store).execute(
+        source,
+        canonicalize_to_bytes({"left": left, "right": right}),
+    )
+    result = job.result
+    if (
+        result.execution_status != "EXITED"
+        or result.exit_code != 0
+        or result.timed_out
+        or result.output_limit_exceeded
+        or result.isolation_status != "VERIFIED"
+        or result.termination_verified is not True
+        or result.cgroup_removed is not True
+        or result.cleanup_error is not None
+        or type(result.tcb_attestation_artifact_id) is not str
+    ):
+        raise RuntimeError(
+            "aSelf Lane P did not return a complete verified TCB execution "
+            f"(execution={result.execution_status}, isolation={result.isolation_status})"
+        )
+    certificate = parse_json_strict(result.stdout)
+    if type(certificate) is not dict or certificate.get(
+        "schema"
+    ) != "FORESELL-POLYNOMIAL-IDENTITY-CERTIFICATE-1":
+        raise RuntimeError("aSelf Lane P worker returned an invalid polynomial certificate")
+    execution = {
+        "status": "VERIFIED",
+        "execution_location": "aSelf_TCB_Lane_P",
+        "run_id": result.run_id,
+        "source_artifact_id": job.source_artifact_id,
+        "input_artifact_id": job.input_artifact_id,
+        "report_artifact_id": result.report_artifact_id,
+        "verification_artifact_id": result.verification_artifact_id,
+        "os_evidence_artifact_id": result.os_evidence_artifact_id,
+        "tcb_attestation_artifact_id": result.tcb_attestation_artifact_id,
+        "isolation_status": result.isolation_status,
+        "execution_status": result.execution_status,
+        "exit_code": result.exit_code,
+        "termination_verified": result.termination_verified,
+        "cgroup_removed": result.cgroup_removed,
+    }
+    return certificate, execution
 
 
 MAX_CEGIS_ITERATIONS = 8
