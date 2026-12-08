@@ -286,7 +286,9 @@ impl JobStore {
 
     pub fn cancel(&self, id: &str) -> Result<JobRecord, &'static str> {
         let mut records = self.records.lock().map_err(|_| "INTERNAL")?;
-        let current = records.get(id).ok_or("NOT_FOUND")?;
+        if !records.contains_key(id) {
+            return Err("NOT_FOUND");
+        }
         let Some(mut candidate) = self.read_at(id) else {
             return Err("PERSISTENCE");
         };
