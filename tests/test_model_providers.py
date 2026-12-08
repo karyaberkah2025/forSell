@@ -427,6 +427,13 @@ class MultiModelResearchProviderTests(unittest.TestCase):
             ("anthropic", "deepseek", "gemini", "grok", "openai", "qwen"),
         )
         self.assertEqual(len(provider.providers), 6)
+        metadata = provider.metadata()
+        self.assertEqual(metadata["mode"], "ensemble")
+        self.assertEqual(
+            {item["provider"] for item in metadata["members"]},
+            {"openai", "anthropic", "gemini", "deepseek", "qwen", "grok"},
+        )
+        self.assertTrue(all(item["model"] for item in metadata["members"]))
 
 
 
@@ -505,6 +512,10 @@ class OpenAICompatibleProviderTests(unittest.TestCase):
                 self.assertIsInstance(provider, StructuredModelHypothesisProvider)
                 self.assertIsInstance(provider.client, OpenAICompatibleChatClient)
                 self.assertEqual(provider.client.base_url, base_url)
+                metadata = provider.metadata()
+                self.assertEqual(metadata["provider"], name)
+                self.assertEqual(metadata["model"], settings[f"FORESELL_{name.upper()}_MODEL"])
+                self.assertEqual(metadata["endpoint"], base_url + "/chat/completions")
 
     def test_qwen_requires_a_real_region_workspace_endpoint(self):
         from unittest.mock import patch
