@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import unittest
 
+from engine.experiment_runner import _default_method_registry
 from engine.research_domains import (
+    _DOMAIN_METHODS,
     domain_system_instructions,
     identify_research_domains,
     research_domain_context,
@@ -65,6 +67,39 @@ class ResearchDomainProfileTests(unittest.TestCase):
         ))
         self.assertIn("statistics", domains)
         self.assertIn("medicine", domains)
+
+    def test_every_advertised_domain_method_is_in_the_real_execution_registry(self):
+        registered = set(_default_method_registry())
+        self.assertGreater(len(registered), 30)
+        for domain_id, method_ids in _DOMAIN_METHODS.items():
+            with self.subTest(domain=domain_id):
+                self.assertTrue(method_ids)
+                self.assertFalse(
+                    set(method_ids) - registered,
+                    msg=f"{domain_id} advertises methods that cannot execute: "
+                    f"{sorted(set(method_ids) - registered)}",
+                )
+
+    def test_domain_profiles_expose_the_expanded_real_method_families(self):
+        cases = {
+            "mathematics": (
+                "exact rational arithmetic", "Lean theorem proof", "polynomial calculus",
+            ),
+            "biology": ("biology", "gene sequence translation"),
+            "physics": ("physics", "ODE simulation"),
+            "chemistry": ("chemistry", "reaction balancing"),
+            "medicine": ("medicine", "diagnostic accuracy"),
+            "pharmacy": ("pharmacy", "pharmacokinetic"),
+            "computer_science": ("computer science", "graph algorithm"),
+        }
+        for domain_id, (question, scope) in cases.items():
+            with self.subTest(domain=domain_id):
+                context = research_domain_context(question, scope)
+                profile = next(
+                    item for item in context["domains"]
+                    if item["domain_id"] == domain_id
+                )
+                self.assertTrue(profile["method_ids"])
 
     def test_domain_matching_does_not_treat_air_inside_chair_as_environment(self):
         domains = set(identify_research_domains("I want to repair a chair"))
