@@ -319,9 +319,22 @@ jobs:
           print("ASYNC_RESEARCH_API_OBSIDIAN_NOTE=" + note)
           PY
           published_note=$(python3 -c 'import json; report=json.load(open("/tmp/forsell-research-result.json"))["result"]; print(report["published_note_path"])')
+          run_id=$(python3 -c 'import json; report=json.load(open("/tmp/forsell-research-result.json"))["result"]; print(report["run_id"])')
+          artifact_id=$(python3 -c 'import json; report=json.load(open("/tmp/forsell-research-result.json"))["result"]; print(report["artifact_id"])')
           case "$published_note" in hypotheses/*.md) ;; *) echo "invalid Obsidian note path: $published_note"; exit 1;; esac
-          sudo test -s "/var/lib/forsell/research/obsidian-vault/$published_note"
-          sudo grep -q 'evidence_level: "computational"' "/var/lib/forsell/research/obsidian-vault/$published_note"
+          sudo python3 - "$published_note" "$run_id" "$artifact_id" <<'PY'
+          from pathlib import Path
+          import sys
+          relative, run_id, artifact_id = sys.argv[1:]
+          root = Path("/var/lib/forsell/research/obsidian-vault").resolve(strict=True)
+          note = (root / relative).resolve(strict=True)
+          assert note.is_relative_to(root), note
+          content = note.read_text(encoding="utf-8")
+          assert f'graph_node_id: "research-run:{run_id}"' in content, note
+          assert f'artifact_id: "{artifact_id}"' in content, note
+          assert 'evidence_level: "computational"' in content, note
+          print("Verified Obsidian note shares Research Core run and artifact provenance")
+          PY
           echo "ASYNC_RESEARCH_API_OBSIDIAN_GRAPH_PUBLICATION=PASS"
           sudo test -f "/var/lib/forsell/jobs/$job_id.json"
           sudo test "$(sudo stat -c '%a' "/var/lib/forsell/jobs/$job_id.json")" = "600"
