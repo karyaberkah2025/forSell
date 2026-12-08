@@ -261,6 +261,16 @@
           "does not prove empirical or real-world claims",
           "Lean process is process-supervised, not kernel-sandboxed by aSelf"
         ]
+      },
+      "obsidian_publication": {
+        "enabled_for_hypothesis_cli_and_research_api": true,
+        "default_directory": "<artifact-dir>/obsidian-vault",
+        "override_environment_variable": "FORESELL_OBSIDIAN_VAULT_DIR",
+        "override_cli_argument": "--obsidian-vault",
+        "graph_memory": "same Research Core GraphMemory instance and database",
+        "hypothesis_note_pattern": "hypotheses/<run-id>.md",
+        "mathematical_research_note": "separate polynomial-research Markdown note",
+        "failure_policy": "research_run_fails_if_note_publication_fails"
       }
     }
   },
