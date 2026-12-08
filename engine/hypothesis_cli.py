@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -65,13 +66,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("request", type=Path, help="FORESELL-HYPOTHESIS-REQUEST-1 JSON file")
     parser.add_argument("--artifact-dir", required=True, type=Path,
                         help="persistent content-addressed Research Core workspace")
+    parser.add_argument("--obsidian-vault", type=Path,
+                        help="Obsidian vault directory; defaults to FORESELL_OBSIDIAN_VAULT_DIR or <artifact-dir>/obsidian-vault")
     parser.add_argument("--provider", choices=("openai", "anthropic", "deepseek", "gemini", "qwen", "grok", "ollama", "ensemble"),
                         help="reasoning provider or local Ollama; defaults to FORESELL_REASONING_PROVIDER")
     parser.add_argument("--model", help="provider model ID; defaults to provider environment")
     parser.add_argument("--max-iterations", type=int,
                         help="override max_iterations from the request file")
     parser.add_argument("--no-literature", action="store_true",
-                        help="disable automatic Europe PMC and arXiv acquisition")
+                        help="disable all automatic literature acquisition")
     args = parser.parse_args(argv)
     if args.provider == "ensemble" and args.model is not None:
         parser.error("--model cannot be used with ensemble; configure each provider model in its environment variable")
@@ -83,6 +86,15 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("max-iterations must be in [1, 8]")
         with ContentAddressedArtifactStore(args.artifact_dir) as store:
             with ResearchIntelligenceCore(store) as core:
+                configured_vault = args.obsidian_vault or os.environ.get(
+                    "FORESELL_OBSIDIAN_VAULT_DIR"
+                )
+                vault_root = (
+                    Path(configured_vault).expanduser()
+                    if configured_vault else args.artifact_dir / "obsidian-vault"
+                )
+                vault_root.mkdir(parents=True, exist_ok=True, mode=0o700)
+                core.attach_obsidian_vault(vault_root)
                 result = core.run_hypothesis_research_from_environment(
                     request,
                     provider_name=args.provider,
