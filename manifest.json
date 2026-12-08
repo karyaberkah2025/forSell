@@ -324,6 +324,9 @@
       ],
       "host_lean_and_normalizer_fallback": "prohibited for production theorem acceptance when FORESELL_REQUIRE_TCB_MATH=1",
       "known_runtime_blocker": "ci/tcb_runtime_deployment_probe.py records clone3_worker_launch=NOT_VALIDATED because the native launcher cannot transition from the distinct backend UID/GID to worker UID/GID without a privileged mechanism",
+      "runtime_acceptance_command": "FORESELL_REQUIRE_TCB_MATH=1 python ci/verify_aself_tcb_math.py",
+      "runtime_acceptance_state": "NOT_YET_EXECUTED_ON_DEPLOYED_HOST",
+      "runtime_acceptance_scope": "Real sealed polynomial worker through LanePExecutor and external aSelf TCB, signed attestation, independent exact certificate verification, termination and cgroup cleanup",
       "ci_scope": "BedRock API acceptance explicitly sets FORESELL_REQUIRE_TCB_MATH=0; it does not validate aSelf TCB theorem execution"
     }
   },
