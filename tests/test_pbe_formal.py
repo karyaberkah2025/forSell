@@ -68,8 +68,9 @@ class PBEFormalProofTests(unittest.TestCase):
         self.assertEqual(result["status"], "proved")
         self.assertEqual(
             result["verification_scope"],
-            "Lean kernel proof of polynomial equivalence over Q for all field assignments; "
-            "the correctness of the user-supplied specification remains a separate obligation",
+            "Lean kernel proof of polynomial equivalence over Q; this implies equivalence for "
+            "integer-valued inputs under exact integer semantics, but does not certify Python "
+            "binary-float execution. The user-supplied specification remains a separate obligation.",
         )
 
 
