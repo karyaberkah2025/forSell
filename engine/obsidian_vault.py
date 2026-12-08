@@ -976,6 +976,7 @@ class ObsidianVault:
         """Publish a human-readable counterexample-guided polynomial research report."""
         required = {
             "schema", "name", "status", "proof_method", "theorem_statement",
+            "conjecture_statement",
             "candidate_expression", "specification_expression",
             "what_was_proved", "what_was_not_proved", "termination_reason",
             "iterations", "counterexamples_added", "formal_proof_artifact_id",
@@ -1012,10 +1013,16 @@ class ObsidianVault:
             raise VaultError("formal proof artifact ID is invalid")
         title = "Polynomial research — " + name.replace("\n", " ").replace("\r", " ")
         theorem = execution["theorem_statement"]
+        conjecture = execution["conjecture_statement"]
         theorem_text = (
             "`" + theorem + "`"
             if type(theorem) is str and theorem else
-            "No universal theorem statement was established."
+            "No universal theorem was established in this run."
+        )
+        conjecture_text = (
+            "`" + conjecture + "`"
+            if type(conjecture) is str and conjecture else
+            "No supported polynomial candidate was produced."
         )
         candidate = execution["candidate_expression"]
         specification = execution["specification_expression"]
@@ -1043,6 +1050,10 @@ class ObsidianVault:
             "## Conjectured identity",
             "",
             theorem_text,
+            "",
+            "## Candidate claim under investigation",
+            "",
+            conjecture_text,
             "",
             "## Candidate and specification",
             "",
