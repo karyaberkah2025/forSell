@@ -1,19 +1,20 @@
 """Bounded process lifecycle for Lean/Lake tool invocations.
 
 This is process supervision only, not a kernel sandbox. It bounds wall time and
-captured output and kills the complete process group on timeout. Filesystem,
-network, cgroup, and syscall isolation require a separately attested TCB.
+captured output and kills the complete process group. Filesystem, network,
+cgroup, and syscall isolation require a separately attested TCB.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 import os
-from pathlib import Path
+import selectors
 import signal
 import subprocess
-import tempfile
+import time
 
 MAX_CAPTURE_BYTES = 1024 * 1024
+_READ_CHUNK_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +34,7 @@ def run_bounded_process(
     timeout_seconds: int,
     input_text: str = "",
 ) -> BoundedProcessResult:
-    """Run one tool in a fresh process group with bounded file-backed logs."""
+    """Run a tool in a fresh process group with bounded, drained output pipes."""
     if os.name != "posix":
         raise RuntimeError("Lean process-group supervision requires a POSIX host")
     if (type(command) is not list or not command
@@ -41,56 +42,65 @@ def run_bounded_process(
         raise ValueError("command must be a non-empty list of exact strings")
     if type(timeout_seconds) is not int or timeout_seconds < 1:
         raise ValueError("timeout_seconds must be a positive integer")
-    if type(input_text) is not str:
-        raise TypeError("input_text must be an exact string")
+    if type(input_text) is not str or input_text:
+        raise ValueError("Lean supervisor accepts no stdin payload")
 
-    def apply_file_limit() -> None:
-        import resource
-        resource.setrlimit(
-            resource.RLIMIT_FSIZE, (MAX_CAPTURE_BYTES, MAX_CAPTURE_BYTES)
-        )
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    process = subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+        close_fds=True,
+    )
+    assert process.stdout is not None and process.stderr is not None
+    selector = selectors.DefaultSelector()
+    streams = {"stdout": bytearray(), "stderr": bytearray()}
+    truncated = False
+    for name, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
+        os.set_blocking(stream.fileno(), False)
+        selector.register(stream, selectors.EVENT_READ, name)
 
-    with tempfile.TemporaryDirectory(prefix="forsell-lean-supervisor-") as directory:
-        stdout_path = Path(directory) / "stdout.log"
-        stderr_path = Path(directory) / "stderr.log"
-        timed_out = False
-        with stdout_path.open("wb") as stdout_file, stderr_path.open("wb") as stderr_file:
-            process = subprocess.Popen(
-                command,
-                cwd=cwd,
-                env=env,
-                stdin=subprocess.PIPE,
-                stdout=stdout_file,
-                stderr=stderr_file,
-                start_new_session=True,
-                close_fds=True,
-                preexec_fn=apply_file_limit,
-            )
-            try:
-                process.communicate(
-                    input=input_text.encode("utf-8"),
-                    timeout=timeout_seconds,
-                )
-            except subprocess.TimeoutExpired:
+    deadline = time.monotonic() + timeout_seconds
+    timed_out = False
+    try:
+        while selector.get_map() or process.poll() is None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 timed_out = True
-                try:
-                    os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
-                process.communicate()
-            returncode = process.returncode
+                break
+            for key, _ in selector.select(min(remaining, 0.1)):
+                chunk = os.read(key.fileobj.fileno(), _READ_CHUNK_BYTES)
+                if not chunk:
+                    selector.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                target = streams[key.data]
+                available = MAX_CAPTURE_BYTES - len(target)
+                if available > 0:
+                    target.extend(chunk[:available])
+                if len(chunk) > available:
+                    truncated = True
+    finally:
+        # The process group survives its leader if a tool daemonizes a child.
+        # Always terminate remaining members before releasing supervisor state.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        if process.poll() is None:
+            process.wait()
+        for key in list(selector.get_map().values()):
+            selector.unregister(key.fileobj)
+            key.fileobj.close()
+        selector.close()
 
-        stdout_bytes = stdout_path.read_bytes()
-        stderr_bytes = stderr_path.read_bytes()
-        truncated = (
-            len(stdout_bytes) >= MAX_CAPTURE_BYTES
-            or len(stderr_bytes) >= MAX_CAPTURE_BYTES
-        )
-        return BoundedProcessResult(
-            returncode=returncode,
-            stdout=stdout_bytes.decode("utf-8", "replace"),
-            stderr=stderr_bytes.decode("utf-8", "replace"),
-            timed_out=timed_out,
-            output_truncated=truncated,
-        )
+    return BoundedProcessResult(
+        returncode=process.returncode,
+        stdout=bytes(streams["stdout"]).decode("utf-8", "replace"),
+        stderr=bytes(streams["stderr"]).decode("utf-8", "replace"),
+        timed_out=timed_out,
+        output_truncated=truncated,
+    )
