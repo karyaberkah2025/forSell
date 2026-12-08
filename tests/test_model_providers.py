@@ -306,7 +306,10 @@ class MultiModelResearchProviderTests(unittest.TestCase):
         self.assertEqual(assessments[0].confidence, 0.6)
 
         critiques = ensemble.adversarial_critique(request, (), (), assessments, 1)
-        self.assertEqual(set(critiques[0].weaknesses), {"gpt weakness", "claude weakness"})
+        self.assertEqual(
+            set(critiques[0].weaknesses),
+            {"gpt: gpt weakness", "claude: claude weakness"},
+        )
         revisions = ensemble.revise_hypotheses(request, (), assessments, critiques, (), 1)
         self.assertEqual(len(revisions), 1)
 
