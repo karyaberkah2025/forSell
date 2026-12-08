@@ -129,6 +129,21 @@ install -o root -g root -m 0755 "$BUILD" /usr/local/bin/forsell-api
 
 install -d -o bedrock-mon -g bedrock-api -m 0700 /var/lib/bedrock/state
 install -d -o root -g root -m 0755 /etc/bedrock /etc/forsell
+install -d -o bedrock-api -g bedrock-api -m 0700 /var/lib/forsell/research
+
+# Provider credentials are operator-managed; create an empty protected environment
+# file once and never overwrite an existing provider key or endpoint.
+if [ ! -e /etc/forsell/research.env ]; then
+  : > /etc/forsell/research.env
+  chown root:bedrock-api /etc/forsell/research.env
+  chmod 0640 /etc/forsell/research.env
+fi
+[ ! -L /etc/forsell/research.env ] || fail "research environment must not be a symlink"
+[ -f /etc/forsell/research.env ] || fail "research environment must be a regular file"
+[ "$(stat -c '%u' /etc/forsell/research.env)" = "0" ] || fail "research environment must be root-owned"
+[ "$(stat -c '%a' /etc/forsell/research.env)" = "640" ] || fail "research environment permissions must be 0640"
+research_group_gid=$(getent group bedrock-api | cut -d: -f3)
+[ "$(stat -c '%g' /etc/forsell/research.env)" = "$research_group_gid" ] || fail "research environment group must be bedrock-api"
 
 # Provision secrets only once; never silently replace an existing credential.
 if [ ! -e /etc/bedrock/master.key ]; then
@@ -166,4 +181,6 @@ printf '%s\n' "forSell BedRock host integration installed."
 printf '%s\n' "Rust API built and installed at /usr/local/bin/forsell-api."
 printf '%s\n' "Python runtime installed at $APP_ROOT/current (release $release_id)."
 printf '%s\n' "Provision VM images at /var/lib/bedrock/img/vmlinuz and initramfs.gz."
+printf '%s\n' "Research workspace: /var/lib/forsell/research (private to bedrock-api)."
+printf '%s\n' "Configure provider credentials in root-owned /etc/forsell/research.env before submitting research jobs."
 printf '%s\n' "Start with: systemctl enable --now bedrock-control.service forsell-api.service"
