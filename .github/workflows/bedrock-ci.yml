@@ -205,6 +205,30 @@ jobs:
             cat /tmp/forsell-research-result.json || true
             sudo journalctl -u forsell-api.service -n 120 --no-pager || true
             cat /tmp/forsell-mock-ollama.log || true
+            sudo /usr/bin/python3 - <<'PY'
+          import json
+          import sqlite3
+          database = "/var/lib/forsell/research/graph-memory.sqlite3"
+          try:
+              connection = sqlite3.connect(database)
+              rows = connection.execute(
+                  "SELECT content_json FROM graph_node_versions "
+                  "WHERE node_type = 'research_hypothesis_observation'"
+              ).fetchall()
+              for (raw,) in rows:
+                  if isinstance(raw, bytes):
+                      raw = raw.decode("utf-8")
+                  observation = json.loads(raw)
+                  print("RESEARCH_OBSERVATION_DIAGNOSTIC=" + json.dumps({
+                      "status": observation.get("status"),
+                      "error": observation.get("error"),
+                      "worker_isolation": observation.get("worker_isolation"),
+                      "method": observation.get("method"),
+                  }, sort_keys=True))
+              connection.close()
+          except Exception as error:
+              print("RESEARCH_GRAPH_DIAGNOSTIC_ERROR=" + type(error).__name__ + ":" + str(error))
+          PY
             exit 1
           fi
           python3 - <<'PY'
