@@ -536,7 +536,7 @@ class OpenAICompatibleProviderTests(unittest.TestCase):
         opener = _CaptureOpener({
             "choices": [{
                 "finish_reason": "stop",
-                "message": {"role": "assistant", "content": json.dumps({"accepted": True})},
+                "message": {"role": "assistant", "content": json.dumps(_hypothesis_response())},
             }],
         })
         with patch.dict(os.environ, settings, clear=True):
@@ -551,7 +551,7 @@ class OpenAICompatibleProviderTests(unittest.TestCase):
         answer = provider.client.complete_json(
             "propose_hypotheses", {"question": "q", "scope": "s"},
         )
-        self.assertEqual(answer, {"accepted": True})
+        self.assertEqual(answer, _hypothesis_response())
         self.assertEqual(opener.request.get_header("Authorization"), "Bearer ollama")
         self.assertEqual(opener.request.full_url, "http://127.0.0.1:11434/v1/chat/completions")
 
