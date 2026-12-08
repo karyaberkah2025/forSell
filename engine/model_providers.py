@@ -837,8 +837,8 @@ class MultiModelHypothesisResearchProvider:
         if type(providers) is not dict or not 2 <= len(providers) <= 5:
             raise ValueError("ensemble requires between two and five named providers")
         if any(
-            type(name) is not str or not name or type(provider) not in (StructuredModelHypothesisProvider,)
-            and not all(callable(getattr(provider, method, None)) for method in (
+            type(name) is not str or not name
+            or not all(callable(getattr(provider, method, None)) for method in (
                 "propose_hypotheses", "design_experiments", "evaluate_results",
                 "adversarial_critique", "revise_hypotheses",
             ))
@@ -990,7 +990,9 @@ class MultiModelHypothesisResearchProvider:
                 })
                 item["providers"].append(provider_name)
                 for field in ("weaknesses", "alternative_explanations", "discriminating_tests"):
-                    item[field].extend(getattr(critique, field))
+                    item[field].extend(
+                        provider_name + ": " + value for value in getattr(critique, field)
+                    )
         return tuple(
             HypothesisCritique(
                 hypothesis_id=hypothesis_id,
