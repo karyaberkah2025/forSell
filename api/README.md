@@ -2,6 +2,8 @@
 
 The public API is Rust. It does not invoke QEMU, systemctl, sudo, or shell commands directly. It sends bounded JSON requests over a Unix-domain socket to the dedicated BedRock control daemon. Provider-backed research is executed by a bounded Python Research Core process under a durable Rust-managed job queue.
 
+**Execution boundary:** the research job runs on the BedRock host, not inside the QEMU guest. Registered built-in computations currently run in `engine.isolated_worker` Linux subprocesses with resource limits, Landlock write confinement, `no_new_privs` and seccomp. Lean/Mathlib proofs currently run as managed host child processes with time/output supervision only; they are not under aSelf Lane P TCB and are not guest-isolated. `engine.lane_p.LanePExecutor` requires an external TCB but is not yet wired into the Research API/ExperimentRunner; its runtime is marked not accepted on the target kernel. The QEMU guest API remains `ping` only. Do not interpret the presence of these components or CI contract tests as proof that Lean or research executes inside the guest or aSelf TCB.
+
 ## Endpoints
 
 | Method | Path | Purpose |
