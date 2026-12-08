@@ -205,6 +205,30 @@ _PROFILES = (
 )
 
 
+_DOMAIN_METHODS = {
+    "quranic_studies": ("quran.arabic_text_statistics.v1",),
+    "hadith_studies": ("hadith.isnad_structure_audit.v1",),
+    "computer_science": ("cs.dijkstra_shortest_path.v1", "cs.topological_sort.v1"),
+    "pharmacy": ("pharmacy.one_compartment_iv_bolus.v1",),
+    "physics": ("physics.ideal_gas_law.v1", "physics.newton_second_law.v1"),
+    "biology": ("biology.exponential_growth.v1", "bioinformatics.dna_sequence_qc.v1"),
+    "chemistry": ("chemistry.molarity.v1", "chemistry.dilution.v1"),
+    "mathematics": (
+        "math.exact_rational.v1", "math.proof.polynomial_identity.v1",
+        "math.proof.lean4_mathlib.v1",
+    ),
+    "environment": ("environment.water_balance.v1",),
+    "statistics": (
+        "statistics.descriptive.v1", "statistics.linear_regression_ols.v1",
+        "statistics.permutation_mean_difference.v1",
+        "statistics.random_effects_meta_analysis_dl.v1",
+    ),
+    "medicine": (
+        "clinical.diagnostic_accuracy_2x2.v1", "clinical.binary_outcome_effect.v1",
+    ),
+}
+
+
 def identify_research_domains(question: str, scope: str = "") -> tuple[str, ...]:
     """Identify matching disciplines without substring false positives."""
     if type(question) is not str or type(scope) is not str:
@@ -233,6 +257,7 @@ def research_domain_context(question: str, scope: str = "") -> dict[str, Any]:
                 "label": profile.label,
                 "standards": list(profile.standards),
                 "evidence_requirements": list(profile.evidence_requirements),
+                "method_ids": list(_DOMAIN_METHODS.get(profile.domain_id, ())),
             }
             for profile in profiles
         ],
