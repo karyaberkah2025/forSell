@@ -74,13 +74,13 @@ def test_manifest_describes_the_durable_asynchronous_research_api():
         "literature_sources": ["OpenAlex","Europe PMC","arXiv","ClinicalTrials.gov","PubChem compound identity lookup when a compound: or drug: identifier is supplied","Quran Foundation Search and Content API when QF credentials are configured","Sunnah.com exact-reference lookup when SUNNAH_COM_API_KEY is configured","forSell Islamic Scholarship bibliography catalogue"],
         "reasoning_provider_modes": {
             "single": [
-                "openai", "anthropic", "deepseek", "gemini", "qwen", "grok", "ollama",
+                "openai", "anthropic", "deepseek", "gemini", "qwen", "grok",
             ],
             "ensemble": {
                 "environment_variable": "FORESELL_ENSEMBLE_PROVIDERS",
-                "default_members": ["openai", "gemini"],
+                "default_members": ["openai", "anthropic", "gemini", "deepseek", "qwen", "grok"],
                 "minimum_members": 2,
-                "maximum_members": 5,
+                "maximum_members": 6,
                 "failure_policy": "fail_closed_if_any_configured_provider_fails",
                 "assessment_disagreement": "inconclusive",
                 "agreement_is_evidence": False,
