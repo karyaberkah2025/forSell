@@ -157,21 +157,36 @@ jobs:
         run: |
           set -e
           token=$(sudo cat /etc/forsell/api.token)
-          payload='{"question":"Can the research service validate a bounded arithmetic hypothesis?","scope":"Only a small deterministic arithmetic example.","max_iterations":1}'
+          payload='{"question":"Can the research service validate a bounded arithmetic hypothesis?","scope":"Only a small deterministic arithmetic example.","max_iterations":1,"acquire_literature":false}'
           unauth_code=$(curl -sS -o /tmp/research-unauthorized.json -w '%{http_code}' \
             -H 'Content-Type: application/json' -d "$payload" \
             -X POST http://127.0.0.1:8080/v1/research)
           test "$unauth_code" = "401"
-          research_code=$(curl -sS -o /tmp/research-no-provider.json -w '%{http_code}' \
+          submit_code=$(curl -sS -o /tmp/research-no-provider-submission.json -w '%{http_code}' \
             -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
             -d "$payload" -X POST http://127.0.0.1:8080/v1/research)
-          test "$research_code" = "502"
-          python3 - <<'PY'
+          test "$submit_code" = "202"
+          job_id=$(python3 -c 'import json; print(json.load(open("/tmp/research-no-provider-submission.json"))["job_id"])')
+          python3 - "$token" "$job_id" <<'PY'
           import json
-          with open("/tmp/research-no-provider.json", encoding="utf-8") as stream:
-              response = json.load(stream)
-          assert response["error"]["code"] == "RESEARCH_FAILED", response
-          print("RESEARCH_API_AUTH_AND_FAIL_CLOSED=PASS")
+          import sys
+          import time
+          import urllib.request
+          token, job_id = sys.argv[1:]
+          url = "http://127.0.0.1:8080/v1/research/" + job_id
+          for attempt in range(60):
+              request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+              with urllib.request.urlopen(request, timeout=10) as response:
+                  job = json.load(response)
+              if job["status"] == "failed":
+                  assert job["error"]["code"] == "RESEARCH_FAILED", job
+                  print("RESEARCH_API_AUTH_AND_FAIL_CLOSED=PASS")
+                  break
+              if job["status"] == "completed":
+                  raise SystemExit("research job unexpectedly succeeded without a configured provider")
+              time.sleep(1)
+          else:
+              raise SystemExit("research job did not fail closed within 60 seconds")
           PY
       - name: Execute a complete provider-backed asynchronous research job through the public API
         run: |
