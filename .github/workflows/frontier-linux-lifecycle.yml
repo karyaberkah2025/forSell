@@ -176,6 +176,30 @@ jobs:
             tests/test_lifecycle_primitive.py \
             tests/test_sandbox_cleanup.py \
             tests/test_systemd_tcb_startup_recovery.py
+      - name: Execute exact polynomial worker inside aSelf Lane P TCB
+        run: |
+          set -euo pipefail
+          evidence_file="/tmp/forsell-tcb-math-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
+          python_bin="$(command -v python)"
+          sudo env FRONTIER_TCB_RUNTIME_EVIDENCE="$evidence_file" "$python_bin" ci/forsell_tcb_math_runtime_probe.py
+          sudo chmod 0644 "$evidence_file"
+          python3 - "$evidence_file" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              evidence = json.load(stream)
+          assert evidence.get("status") == "PASS", evidence
+          worker = evidence.get("clone3_worker_launch")
+          assert isinstance(worker, dict) and worker.get("status") == "VERIFIED", worker
+          math = evidence.get("lane_p_math_worker")
+          assert isinstance(math, dict) and math.get("status") == "VERIFIED", math
+          assert math.get("execution_location") == "aSelf_TCB_Lane_P", math
+          assert math.get("certificate_identity") is True, math
+          assert math.get("certificate_independently_verified") is True, math
+          assert math.get("tcb_attestation_artifact_id"), math
+          assert evidence.get("cleanup_complete") is True, evidence.get("cleanup_errors")
+          print("ASELF_TCB_LANE_P_POLYNOMIAL_WORKER=PASS")
+          PY
       - name: Stop delegated cgroup v2 test service
         if: always()
         run: |
