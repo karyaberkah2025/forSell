@@ -4,9 +4,10 @@ import os
 import tempfile
 import unittest
 
-from engine.artifact_store import ContentAddressedArtifactStore
+from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes
 from engine.core import ResearchIntelligenceCore
 from engine.pbe import Example, Expr, SynthesisConfig
+from engine.polynomial_research import parse_polynomial_conjecture_request
 
 
 class PolynomialConjectureResearchTests(unittest.TestCase):
@@ -24,6 +25,61 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
     def square_specification():
         x = Expr("field", value=("x",))
         return Expr("mul", (x, x))
+
+    @staticmethod
+    def square_request_payload():
+        return {
+            "schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
+            "name": "square function from sparse observations",
+            "training_examples": [
+                {"input": {"x": 1}, "output": 1},
+            ],
+            "validation_examples": [
+                {"input": {"x": 0}, "output": 0},
+            ],
+            "specification": {
+                "op": "mul",
+                "args": [
+                    {"op": "field", "value": ["x"]},
+                    {"op": "field", "value": ["x"]},
+                ],
+            },
+            "config": {
+                "max_cost": 4,
+                "max_candidates": 30000,
+                "max_per_training_signature": 64,
+            },
+            "max_iterations": 4,
+            "max_counterexample_evaluations": 25,
+        }
+
+    def test_strict_polynomial_conjecture_request_parser(self):
+        request = parse_polynomial_conjecture_request(self.square_request_payload())
+        self.assertEqual(request.name, "square function from sparse observations")
+        self.assertEqual(request.training_examples, (Example({"x": 1}, 1),))
+        self.assertEqual(request.validation_examples, (Example({"x": 0}, 0),))
+        self.assertEqual(request.specification, self.square_specification())
+        self.assertEqual(request.max_iterations, 4)
+        self.assertEqual(request.max_counterexample_evaluations, 25)
+        self.assertEqual(
+            request.to_payload()["schema"],
+            "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
+        )
+
+        invalid_output = self.square_request_payload()
+        invalid_output["training_examples"][0]["output"] = True
+        with self.assertRaisesRegex(ValueError, "exact integer"):
+            parse_polynomial_conjecture_request(invalid_output)
+
+        unsupported_op = self.square_request_payload()
+        unsupported_op["specification"] = {"op": "div", "args": []}
+        with self.assertRaisesRegex(ValueError, "only field"):
+            parse_polynomial_conjecture_request(unsupported_op)
+
+        unsupported_field = self.square_request_payload()
+        unsupported_field["unexpected"] = "field"
+        with self.assertRaisesRegex(ValueError, "unsupported fields"):
+            parse_polynomial_conjecture_request(unsupported_field)
 
     def test_counterexample_guided_synthesis_reaches_a_kernel_checked_theorem(self):
         # One positive and one zero observation cannot distinguish x from x^2.
@@ -83,6 +139,46 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
         # The result is explicit that the mathematical theorem does not certify
         # the modelling assumption or turn finite observations into empirical truth.
         self.assertIn("does not prove that the supplied specification models", result["what_was_not_proved"])
+
+    def test_polynomial_research_links_back_to_the_completed_hypothesis_run(self):
+        hypothesis_summary = {
+            "schema": "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1",
+            "run_id": "h" * 64,
+            "question": "Investigate a polynomial relation from supplied data",
+        }
+        hypothesis_artifact_id = self.store.put(
+            "research.agent_run", canonicalize_to_bytes(hypothesis_summary),
+        )
+        hypothesis_node_id = "research-run:" + "h" * 64
+        self.core.graph_memory.append_node(
+            hypothesis_node_id,
+            "hypothesis_research_run",
+            {"artifact_id": hypothesis_artifact_id, "status": "completed"},
+        )
+        result = self.core.research_polynomial_conjecture(
+            "linked square conjecture",
+            (Example({"x": 1}, 1),),
+            (Example({"x": 0}, 0),),
+            self.square_specification(),
+            config=SynthesisConfig(
+                max_cost=4,
+                max_candidates=30_000,
+                max_per_training_signature=64,
+            ),
+            max_iterations=4,
+            max_counterexample_evaluations=25,
+            related_hypothesis_run_node_id=hypothesis_node_id,
+            related_hypothesis_artifact_id=hypothesis_artifact_id,
+        )
+        self.assertEqual(result["status"], "THEOREM_PROVED", result["termination_reason"])
+        self.assertEqual(result["related_hypothesis_run_node_id"], hypothesis_node_id)
+        self.assertEqual(result["related_hypothesis_artifact_id"], hypothesis_artifact_id)
+        edges = self.core.graph_memory.neighbors(
+            result["graph_node_id"], relation="EXTENDS_HYPOTHESIS_RESEARCH",
+        )
+        self.assertEqual(len(edges), 1)
+        self.assertEqual(edges[0].target_id, hypothesis_node_id)
+        self.assertEqual(self.core.graph_memory.verify_event_chain(), ())
 
     def test_single_iteration_returns_a_real_exact_counterexample_not_a_false_theorem(self):
         result = self.core.research_polynomial_conjecture(
