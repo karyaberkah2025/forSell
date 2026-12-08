@@ -942,18 +942,61 @@ class MultiModelHypothesisResearchProvider:
             ))
         return tuple(result[:32])
 
+    @staticmethod
+    def _expected_hypothesis_ids(hypotheses):
+        expected = []
+        for hypothesis in hypotheses:
+            hypothesis_id = (
+                hypothesis.get("hypothesis_id") if type(hypothesis) is dict else None
+            )
+            if type(hypothesis_id) is not str or len(hypothesis_id) != 64:
+                raise ModelProviderError("ensemble hypothesis set contains an invalid identifier")
+            expected.append(hypothesis_id)
+        if len(expected) != len(set(expected)):
+            raise ModelProviderError("ensemble hypothesis set contains duplicate identifiers")
+        return set(expected)
+
+    @staticmethod
+    def _require_complete_member_output(provider_name, method, items, expected_ids, item_type):
+        if type(items) is not tuple or len(items) != len(expected_ids):
+            raise ModelProviderError(
+                "ensemble member " + provider_name + " must return exactly one "
+                + method + " record for every active hypothesis"
+            )
+        seen = set()
+        for item in items:
+            if type(item) is not item_type:
+                raise ModelProviderError(
+                    "ensemble member " + provider_name + " returned an untyped " + method
+                )
+            hypothesis_id = item.hypothesis_id
+            if hypothesis_id not in expected_ids or hypothesis_id in seen:
+                raise ModelProviderError(
+                    "ensemble member " + provider_name + " returned an unknown or duplicate "
+                    + method + " hypothesis"
+                )
+            seen.add(hypothesis_id)
+        if seen != expected_ids:
+            raise ModelProviderError(
+                "ensemble member " + provider_name + " omitted one or more " + method + " hypotheses"
+            )
+
     def evaluate_results(self, request, hypotheses, observations, iteration):
         from engine.hypothesis_engine import HypothesisAssessment
 
+        expected_ids = self._expected_hypothesis_ids(hypotheses)
         outputs = self._collect("evaluate_results", request, hypotheses, observations, iteration)
         by_hypothesis = {}
         for provider_name, assessments in outputs:
+            self._require_complete_member_output(
+                provider_name, "assessment", assessments, expected_ids, HypothesisAssessment,
+            )
             for assessment in assessments:
                 by_hypothesis.setdefault(assessment.hypothesis_id, []).append(
                     (provider_name, assessment)
                 )
         merged = []
-        for hypothesis_id in sorted(by_hypothesis):
+        for hypothesis_id in sorted(expected_ids):
             items = by_hypothesis[hypothesis_id]
             statuses = {item.status for _, item in items}
             status = next(iter(statuses)) if len(statuses) == 1 else "inconclusive"
@@ -978,11 +1021,15 @@ class MultiModelHypothesisResearchProvider:
     def adversarial_critique(self, request, hypotheses, observations, assessments, iteration):
         from engine.hypothesis_engine import HypothesisCritique
 
+        expected_ids = self._expected_hypothesis_ids(hypotheses)
         outputs = self._collect(
             "adversarial_critique", request, hypotheses, observations, assessments, iteration,
         )
         grouped = {}
         for provider_name, critiques in outputs:
+            self._require_complete_member_output(
+                provider_name, "critique", critiques, expected_ids, HypothesisCritique,
+            )
             for critique in critiques:
                 item = grouped.setdefault(critique.hypothesis_id, {
                     "weaknesses": [], "alternative_explanations": [],
