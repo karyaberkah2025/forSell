@@ -348,6 +348,123 @@ def fisher_exact_2x2(payload: Any) -> dict[str, Any]:
     }
 
 
+def random_effects_meta_analysis(payload: Any) -> dict[str, Any]:
+    """Fixed-effect and DerSimonian-Laird random-effects synthesis of independent estimates."""
+    data = _object(payload, {"studies"})
+    studies = data["studies"]
+    if type(studies) is not list or not 2 <= len(studies) <= 200:
+        raise ScientificMethodError("meta-analysis requires 2 to 200 independent studies")
+    identifiers: set[str] = set()
+    effects: list[float] = []
+    variances: list[float] = []
+    for index, study in enumerate(studies):
+        if type(study) is not dict or set(study) != {"study_id", "effect", "standard_error"}:
+            raise ScientificMethodError(
+                f"studies[{index}] must contain study_id, effect and standard_error"
+            )
+        identifier = study["study_id"]
+        if (type(identifier) is not str or not identifier or len(identifier) > 128
+                or identifier in identifiers):
+            raise ScientificMethodError("study_id values must be unique non-empty strings")
+        identifiers.add(identifier)
+        effect = _decimal(study["effect"], f"studies[{index}].effect")
+        standard_error = _decimal(
+            study["standard_error"], f"studies[{index}].standard_error",
+        )
+        if abs(effect) > Decimal("1000000") or not Decimal(0) < standard_error <= Decimal("1000000"):
+            raise ScientificMethodError("effects must be bounded and standard errors strictly positive")
+        effects.append(float(effect))
+        variances.append(float(standard_error * standard_error))
+
+    fixed_weights = [1.0 / variance for variance in variances]
+    fixed_weight_sum = math.fsum(fixed_weights)
+    fixed_mean = math.fsum(
+        weight * effect for weight, effect in zip(fixed_weights, effects)
+    ) / fixed_weight_sum
+    q_statistic = math.fsum(
+        weight * (effect - fixed_mean) ** 2
+        for weight, effect in zip(fixed_weights, effects)
+    )
+    degrees_freedom = len(studies) - 1
+    c_value = fixed_weight_sum - math.fsum(
+        weight * weight for weight in fixed_weights
+    ) / fixed_weight_sum
+    tau_squared = (
+        max(0.0, (q_statistic - degrees_freedom) / c_value)
+        if c_value > 0.0 else 0.0
+    )
+    random_weights = [1.0 / (variance + tau_squared) for variance in variances]
+    random_weight_sum = math.fsum(random_weights)
+    random_mean = math.fsum(
+        weight * effect for weight, effect in zip(random_weights, effects)
+    ) / random_weight_sum
+    fixed_se = math.sqrt(1.0 / fixed_weight_sum)
+    random_se = math.sqrt(1.0 / random_weight_sum)
+    z_critical = 1.959963984540054
+    fixed_z = fixed_mean / fixed_se
+    random_z = random_mean / random_se
+    i_squared = (
+        max(0.0, (q_statistic - degrees_freedom) / q_statistic) * 100.0
+        if q_statistic > 0.0 else 0.0
+    )
+    warnings = []
+    if tau_squared == 0.0:
+        warnings.append("estimated_between_study_variance_is_zero")
+    if i_squared >= 75.0:
+        warnings.append("substantial_statistical_heterogeneity")
+    if i_squared >= 50.0:
+        warnings.append("moderate_or_greater_statistical_heterogeneity")
+    return {
+        "method": "statistics.random_effects_meta_analysis_dl.v1",
+        "study_count": len(studies),
+        "study_ids": [study["study_id"] for study in studies],
+        "fixed_effect": {
+            "estimate": fixed_mean,
+            "standard_error": fixed_se,
+            "confidence_interval_95": [
+                fixed_mean - z_critical * fixed_se,
+                fixed_mean + z_critical * fixed_se,
+            ],
+            "z_statistic": fixed_z,
+            "two_sided_p_value_normal_approximation": math.erfc(abs(fixed_z) / math.sqrt(2.0)),
+        },
+        "random_effects_der_simonian_laird": {
+            "estimate": random_mean,
+            "standard_error": random_se,
+            "confidence_interval_95": [
+                random_mean - z_critical * random_se,
+                random_mean + z_critical * random_se,
+            ],
+            "z_statistic": random_z,
+            "two_sided_p_value_normal_approximation": math.erfc(abs(random_z) / math.sqrt(2.0)),
+            "between_study_variance_tau_squared": tau_squared,
+        },
+        "heterogeneity": {
+            "cochran_q": q_statistic,
+            "degrees_of_freedom": degrees_freedom,
+            "i_squared_percent": i_squared,
+            "interpretation": (
+                "I-squared describes the proportion of observed dispersion attributed "
+                "to between-study heterogeneity under this model; it is not a measure "
+                "of the magnitude or clinical importance of heterogeneity"
+            ),
+        },
+        "warnings": warnings,
+        "assumptions": [
+            "each study contributes one independent approximately normal effect estimate",
+            "standard errors are known or treated as fixed and are strictly positive",
+            "DerSimonian-Laird method-of-moments estimator for between-study variance",
+            "Wald normal confidence intervals and p-values; no small-sample correction",
+            "no adjustment for publication bias, dependent effects, or study-level confounding",
+        ],
+        "verification_scope": (
+            "numerical synthesis of supplied effect estimates and standard errors; "
+            "does not validate source studies, causal identification, clinical relevance, "
+            "or the suitability of the effect scale"
+        ),
+    }
+
+
 def _ode_eval(raw: Any, variables: dict[str, float], *, depth: int = 0,
               counter: list[int] | None = None) -> float:
     if counter is None:
@@ -567,6 +684,8 @@ def _dispatch(method: str, inputs: tuple[Any, ...], parameters: dict[str, Any],
         return logistic_growth(payload)
     if method == "clinical.fisher_exact_2x2.v1":
         return fisher_exact_2x2(payload)
+    if method == "statistics.random_effects_meta_analysis_dl.v1":
+        return random_effects_meta_analysis(payload)
     if method == "cs.strongly_connected_components.v1":
         return strongly_connected_components(payload)
     raise ScientificMethodError("unknown scientific extension method")
@@ -582,6 +701,7 @@ def registered_extended_methods():
         "physics.scalar_ode.rk4.v1",
         "biology.logistic_growth.v1",
         "clinical.fisher_exact_2x2.v1",
+        "statistics.random_effects_meta_analysis_dl.v1",
         "cs.strongly_connected_components.v1",
     )
     return {
