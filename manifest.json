@@ -153,23 +153,31 @@
       "bounded queue (256 pending), retained history (10,000), and 30-day terminal-record pruning",
       "cancellation flag terminates the active Research Core child process",
       "optional client Idempotency-Key is persisted with each job; identical retries resolve to the original job across service restart",
-      "reusing an idempotency key with a different request or literature setting is rejected with HTTP 409"
+      "reusing an idempotency key with a different request or literature setting is rejected with HTTP 409",
+      "optional Idempotency-Key is durably stored; identical retries resolve to the original job after restart",
+      "eight concurrent submissions with the same key create exactly one job; a different payload using that key is rejected",
+      "worker task panic or abort is finalized as failed with WORKER_ABORTED rather than leaving a stale running job"
     ],
     "research_subprocess": [
       "stdout is piped to a bounded reader that retains at most 8 MiB plus one detection byte per job",
-      "the supervisor terminates the child immediately when stdout exceeds the configured bound",
+      "the supervisor terminates the child when stdout exceeds the configured bound; a hostile-child test catches BrokenPipe and attempts to continue, proving supervisor termination",
       "with two concurrent workers, captured stdout memory is bounded to approximately 16 MiB plus two detection bytes, excluding JSON parsing overhead"
+    ],
+    "research_worker_lifecycle": [
+      "an RAII completion guard persists WORKER_ABORTED when an asynchronous worker task exits unexpectedly before recording a result",
+      "unit test verifies an interrupted running job is finalized as failed rather than remaining indefinitely running"
     ]
   },
   "verification": {
-    "source_pins": "PASS: exact source pin workflow run 48011378922 on commit 8db651942c567924360bb57848e4a049277fb3dd; source-pinned trees were unchanged by this API hardening.",
-    "lane_l_golden_vectors": "PASS: Lane L CI run 48017925501 on final integration commit aaeb3827b3511fbb922a3ad2647d571434182183.",
-    "lane_p_contracts": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd; Lane P source and contract files were unchanged by this API hardening.",
-    "rust_api": "PASS: Rust API CI run 48017612327 on commit 24e7dd5ee5aa3be3f77d400bb143925590fad519; formatting, 14 unit tests, and Clippy all passed. The tested API source is identical to the final integration commit.",
-    "bedrock_qemu_runtime": "PASS: BedRock runtime CI run 48017925687 on final integration commit aaeb3827b3511fbb922a3ad2647d571434182183; unit-tests and vm-tests passed, including authenticated provider-backed async research, idempotency replay/conflict, durable result persistence, Graph Memory integrity, QEMU guest lifecycle, per-run UID isolation, and QEMU hardening/attack tests. This is CI-host acceptance, not deployment acceptance on the user's production host.",
-    "research_job_queue": "PASS: durable queued/running/completed/failed/cancelled lifecycle, restart recovery, cancellation, retention, and end-to-end provider-backed job execution verified by Rust API CI 48017612327 and BedRock runtime CI 48017925687.",
-    "research_api_idempotency": "PASS: store restart and conflict unit tests in Rust API CI 48017612327; HTTP replay and conflicting-payload test in BedRock runtime CI 48017925687.",
-    "research_output_bounds": "PASS: bounded-reader unit tests in Rust API CI 48017612327; normal provider-backed API execution in BedRock runtime CI 48017925687. Over-limit child termination is implemented but has not yet had a dedicated hostile-child integration test.",
+    "source_pins": "PASS: exact source pin workflow run 48011378922 on commit 8db651942c567924360bb57848e4a049277fb3dd; source-pinned trees were not modified by this API work.",
+    "lane_l_golden_vectors": "PASS: Lane L CI run 48019480094 on commit 30a319825ea5f37cc89d6a2a200cb23584ac26ca.",
+    "lane_p_contracts": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd; Lane P sources were not modified by this API work.",
+    "rust_api": "PASS: Rust API CI run 48019479950 on commit 30a319825ea5f37cc89d6a2a200cb23584ac26ca; 17 unit tests passed, formatting passed, and Clippy passed with warnings denied.",
+    "bedrock_qemu_runtime": "PASS: BedRock runtime CI run 48019479970 on commit 30a319825ea5f37cc89d6a2a200cb23584ac26ca; both unit-tests and vm-tests passed, including authenticated provider-backed asynchronous research, durable job persistence, idempotency replay/conflict, QEMU guest lifecycle, per-run UID isolation, and QEMU hardening/attack tests.",
+    "research_job_queue": "PASS: persistent queued/running/completed/failed/cancelled lifecycle, restart recovery, cancellation, retention, and full provider-backed job execution verified by Rust API CI 48019479950 and BedRock runtime CI 48019479970.",
+    "research_api_idempotency": "PASS: restart persistence, concurrent deduplication, and payload-conflict unit tests in Rust API CI 48019479950; real HTTP replay and conflict test in BedRock runtime CI 48019479970.",
+    "research_output_bounds": "PASS: bounded-reader and hostile-child termination tests in Rust API CI 48019479950; provider-backed API execution in BedRock runtime CI 48019479970.",
+    "research_worker_lifecycle": "PASS: unexpected worker exit guard test in Rust API CI 48019479950.",
     "host_kernel_acceptance": "NOT_CLAIMED",
     "scientific_correctness": "NOT_CLAIMED",
     "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd."
