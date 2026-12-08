@@ -6,11 +6,16 @@ on:
     paths:
       - "api/**"
       - "bedrock/**"
+      - "engine/**"
+      - "sandbox/**"
+      - "ci/**"
       - "forsell_control/**"
       - "integrations/forsell/deploy/**"
       - "deploy/**"
       - "spec/**"
       - "tests/bedrock/**"
+      - "tests/test_isolated_worker.py"
+      - "tests/test_hypothesis_cli.py"
       - "requirements-bedrock-test.txt"
       - ".github/workflows/bedrock-ci.yml"
   pull_request:
