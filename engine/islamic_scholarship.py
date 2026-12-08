@@ -34,7 +34,7 @@ _CATALOG = (
         "Bibliographic discovery record; verify edition, isnad discussion and exact passage.",
     ),
     IslamicScholarWork(
-        "Isma'il ibn Kathir", "Tafsir al-Qur'an al-'Azim",
+        "Isma'il Ibn Kathir", "Tafsir al-Qur'an al-'Azim",
         "tafsir", "classical", "Qur'an, hadith and transmitted exegesis",
         "classical_tafsir_bibliography", "https://quran.com/tafsirs",
         "Use the named resource/edition; distinguish quoted reports from the mufassir's evaluation.",
