@@ -137,13 +137,14 @@
     }
   },
   "verification": {
-    "source_pins": "PASS: exact source pin workflow run 48008135293 on commit 71dbc4219ac2359c0003501c49344dc90451164c.",
-    "lane_l_golden_vectors": "PASS: Lane L CI run 48008135241 on commit 71dbc4219ac2359c0003501c49344dc90451164c; latest documentation-only Lane L run 48009409665 also passed.",
-    "lane_p_contracts": "PASS: Lane P TCB CI run 48008135278 on commit 71dbc4219ac2359c0003501c49344dc90451164c.",
-    "bedrock_qemu_runtime": "PASS: BedRock runtime CI run 48008123948 on commit 6721829eddaa7c9048f9f9d64a31d1edfdf97585; this does not establish target-host acceptance.",
+    "source_pins": "PASS: exact source pin workflow run 48011378922 on commit 8db651942c567924360bb57848e4a049277fb3dd.",
+    "lane_l_golden_vectors": "PASS: Lane L CI run 48011666201 on final manifest commit 262f633b5505d651c733cf9c8f3f1c23a57e3e00.",
+    "lane_p_contracts": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd.",
+    "rust_api": "PASS: Rust API CI run 48011629056 on commit bfceb8ff838cd50b41cafd73ba6e61ba582445e9.",
+    "bedrock_qemu_runtime": "PASS: BedRock runtime CI run 48011629116 on commit bfceb8ff838cd50b41cafd73ba6e61ba582445e9; unit-tests and vm-tests passed, including provider-backed research API execution and QEMU guest lifecycle. Target-host acceptance is not established.",
     "host_kernel_acceptance": "NOT_CLAIMED",
     "scientific_correctness": "NOT_CLAIMED",
-    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48008135278 on commit 71dbc4219ac2359c0003501c49344dc90451164c."
+    "lane_l_to_lane_p_adapter": "PASS: Lane P TCB CI run 48011378925 on commit 8db651942c567924360bb57848e4a049277fb3dd."
   },
   "removed_or_not_claimed": [
     "No source evidence of a complete aSelf E1-E6 mathematical synthesis engine was found in the pinned aSelf main tree or Lane L seed archive.",
