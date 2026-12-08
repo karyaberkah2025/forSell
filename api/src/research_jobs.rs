@@ -6,7 +6,10 @@ use std::{
     io::Write,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::PathBuf,
-    sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering}},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -15,12 +18,18 @@ pub const MAX_PENDING: usize = 256;
 pub const MAX_STORED: usize = 10_000;
 
 pub fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 pub fn valid_id(value: &str) -> bool {
-    value.len() == 36 && value.starts_with("job-")
-        && value.as_bytes()[4..].iter().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
+    value.len() == 36
+        && value.starts_with("job-")
+        && value.as_bytes()[4..]
+            .iter()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -61,15 +70,24 @@ impl JobStore {
         let mut records = HashMap::new();
         for entry in fs::read_dir(&root).map_err(|_| "job directory unreadable")? {
             let path = entry.map_err(|_| "job directory unreadable")?.path();
-            if path.extension().and_then(|v| v.to_str()) != Some("json") { continue; }
-            let metadata = fs::symlink_metadata(&path).map_err(|_| "job record metadata unavailable")?;
-            if !metadata.file_type().is_file() || metadata.mode() & 0o077 != 0 || metadata.len() > 9 * 1024 * 1024 {
+            if path.extension().and_then(|v| v.to_str()) != Some("json") {
+                continue;
+            }
+            let metadata =
+                fs::symlink_metadata(&path).map_err(|_| "job record metadata unavailable")?;
+            if !metadata.file_type().is_file()
+                || metadata.mode() & 0o077 != 0
+                || metadata.len() > 9 * 1024 * 1024
+            {
                 return Err("job record has unsafe type, permissions, or size".into());
             }
             let bytes = fs::read(&path).map_err(|_| "job record unreadable")?;
-            let mut record: JobRecord = serde_json::from_slice(&bytes).map_err(|_| "job record malformed")?;
-            if !valid_id(&record.job_id) || path.file_stem().and_then(|v| v.to_str()) != Some(&record.job_id)
-                || record.schema != "FORESELL-RESEARCH-JOB-1" {
+            let mut record: JobRecord =
+                serde_json::from_slice(&bytes).map_err(|_| "job record malformed")?;
+            if !valid_id(&record.job_id)
+                || path.file_stem().and_then(|v| v.to_str()) != Some(&record.job_id)
+                || record.schema != "FORESELL-RESEARCH-JOB-1"
+            {
                 return Err("job record identity invalid".into());
             }
             if record.status == "running" {
@@ -81,37 +99,71 @@ impl JobStore {
                 record.updated_at_epoch_seconds = now();
                 Self::persist_at(&root, &record)?;
             }
-            if !matches!(record.status.as_str(), "queued" | "completed" | "failed" | "cancelled") {
+            if !matches!(
+                record.status.as_str(),
+                "queued" | "completed" | "failed" | "cancelled"
+            ) {
                 return Err("job record has unknown state".into());
             }
             records.insert(record.job_id.clone(), record);
         }
-        if records.len() > MAX_STORED { return Err("job history storage limit exceeded".into()); }
-        Ok(Self { root, records: Mutex::new(records), cancel_flags: Mutex::new(HashMap::new()), notify: tokio::sync::Notify::new() })
+        if records.len() > MAX_STORED {
+            return Err("job history storage limit exceeded".into());
+        }
+        Ok(Self {
+            root,
+            records: Mutex::new(records),
+            cancel_flags: Mutex::new(HashMap::new()),
+            notify: tokio::sync::Notify::new(),
+        })
     }
 
     fn persist_at(root: &PathBuf, record: &JobRecord) -> Result<(), String> {
         let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temporary = root.join(format!(".{}.{}.{}.tmp", record.job_id, std::process::id(), seq));
+        let temporary = root.join(format!(
+            ".{}.{}.{}.tmp",
+            record.job_id,
+            std::process::id(),
+            seq
+        ));
         let destination = root.join(format!("{}.json", record.job_id));
         let bytes = serde_json::to_vec(record).map_err(|_| "job serialization failed")?;
-        let mut file = OpenOptions::new().write(true).create_new(true).mode(0o600)
-            .open(&temporary).map_err(|_| "job temporary file unavailable")?;
-        if file.write_all(&bytes).and_then(|_| file.sync_all()).is_err() {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)
+            .map_err(|_| "job temporary file unavailable")?;
+        if file
+            .write_all(&bytes)
+            .and_then(|_| file.sync_all())
+            .is_err()
+        {
             let _ = fs::remove_file(&temporary);
             return Err("job record write failed".into());
         }
         fs::rename(&temporary, &destination).map_err(|_| "job record atomic replace failed")?;
-        File::open(root).and_then(|dir| dir.sync_all()).map_err(|_| "job directory sync failed")?;
+        File::open(root)
+            .and_then(|dir| dir.sync_all())
+            .map_err(|_| "job directory sync failed")?;
         Ok(())
     }
 
     pub fn enqueue(&self, record: JobRecord) -> Result<(), &'static str> {
         let mut records = self.records.lock().map_err(|_| "INTERNAL")?;
-        if records.len() >= MAX_STORED { return Err("STORAGE_FULL"); }
-        let pending = records.values().filter(|r| r.status == "queued" || r.status == "running").count();
-        if pending >= MAX_PENDING { return Err("QUEUE_FULL"); }
-        if records.contains_key(&record.job_id) { return Err("COLLISION"); }
+        if records.len() >= MAX_STORED {
+            return Err("STORAGE_FULL");
+        }
+        let pending = records
+            .values()
+            .filter(|r| r.status == "queued" || r.status == "running")
+            .count();
+        if pending >= MAX_PENDING {
+            return Err("QUEUE_FULL");
+        }
+        if records.contains_key(&record.job_id) {
+            return Err("COLLISION");
+        }
         Self::persist_at(&self.root, &record).map_err(|_| "PERSISTENCE")?;
         records.insert(record.job_id.clone(), record);
         drop(records);
