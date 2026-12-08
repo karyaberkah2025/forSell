@@ -19,7 +19,9 @@ from engine.exact_math import (
     MAX_RATIONAL_BITS,
     verify_polynomial_identity_certificate,
 )
-from engine.pbe import Example, Expr, SynthesisConfig, render
+from engine.pbe import (
+    Example, Expr, SynthesisConfig, render, MAX_SYNTHESIS_EXAMPLE_EVALUATIONS,
+)
 from engine.pbe_formal import to_polynomial_ast
 
 
@@ -291,6 +293,9 @@ def parse_polynomial_conjecture_request(value: Any) -> PolynomialConjectureReque
     max_iterations = value.get("max_iterations", 4)
     if type(max_iterations) is not int or not 1 <= max_iterations <= MAX_CEGIS_ITERATIONS:
         raise ValueError("polynomial max_iterations must be in [1, 8]")
+    worst_case_examples = len(training) + len(validation) + max_iterations - 1
+    if worst_case_examples * config.max_candidates > MAX_SYNTHESIS_EXAMPLE_EVALUATIONS:
+        raise ValueError("polynomial request exceeds the bounded synthesis candidate-example budget")
     max_evaluations = value.get("max_counterexample_evaluations", 25_000)
     if (
         type(max_evaluations) is not int
