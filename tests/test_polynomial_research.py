@@ -210,7 +210,10 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
         self.assertEqual(result["execution_requirement"], "aSelf_TCB_Lane_P_required")
         self.assertTrue(result["tcb_executions"])
         self.assertEqual(result["tcb_executions"][-1]["status"], "UNAVAILABLE")
-        self.assertIn("aSelf Lane P TCB execution was unavailable", result["what_was_not_proved"])
+        self.assertIn(
+            "did not complete with a verified attestation",
+            result["what_was_not_proved"],
+        )
 
     def test_polynomial_research_links_back_to_the_completed_hypothesis_run(self):
         hypothesis_summary = {
