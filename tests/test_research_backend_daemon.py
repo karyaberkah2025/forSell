@@ -22,6 +22,13 @@ class ResearchBackendProtocolTests(unittest.TestCase):
         value.update(updates)
         return canonicalize_to_bytes(value)
 
+    def test_backend_runtime_and_output_budgets_fit_inside_api_limits(self):
+        from forsell_control.research_backend_daemon import (
+            _MAX_RESPONSE_BYTES, _MAX_RUNTIME_SECONDS,
+        )
+        self.assertEqual(_MAX_RUNTIME_SECONDS, 840)
+        self.assertEqual(_MAX_RESPONSE_BYTES, 4 * 1024 * 1024)
+
     def test_accepts_exact_request_and_canonicalizes_input(self):
         job_id, input_bytes, acquire_literature = _validate_request(self._request())
         self.assertEqual(job_id, "job-0123456789abcdef0123456789abcdef")
