@@ -32,6 +32,35 @@ def test_manifest_describes_the_durable_asynchronous_research_api():
         },
         "max_iterations": {"minimum": 1, "maximum": 8},
         "literature_acquisition_default": True,
+        "research_execution_boundary": {
+            "registered_computational_methods": {
+                "executor": "engine.experiment_runner.ExperimentRunner",
+                "worker": "engine.isolated_worker.run_isolated_method",
+                "isolation": "Linux subprocess with resource limits, Landlock filesystem-write confinement, no_new_privs and seccomp syscall policy",
+                "host_read_scope": "host-readable filesystem; this boundary is not a confidentiality boundary against host data",
+                "aSelf_tcb_attested": False,
+                "qemu_guest": False,
+            },
+            "lean_math_proof": {
+                "executor": "engine.exact_math.Lean4MathlibBackend via engine.lean_process_supervisor",
+                "execution_location": "host-managed child process",
+                "isolation": False,
+                "aSelf_tcb_attested": False,
+                "qemu_guest": False,
+                "kernel_enforced_sandbox": False,
+            },
+            "lane_p_adapter": {
+                "module": "engine.lane_p.LanePExecutor",
+                "requires_external_tcb": True,
+                "called_by_experiment_runner_or_research_api": False,
+                "runtime_status": "NOT_YET_ACCEPTED_ON_TARGET_KERNEL",
+            },
+            "bedrock_guest": {
+                "guest_capabilities": ["ping"],
+                "research_job_executes_in_guest": False,
+                "lean_or_mathlib_installed_in_guest": False,
+            },
+        },
         "obsidian_publication": {
             "enabled_for_hypothesis_cli_and_research_api": True,
             "default_directory": "<artifact-dir>/obsidian-vault",
