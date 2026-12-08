@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 
@@ -47,6 +48,10 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
                          if result["formal_proof_status"] == "proved"
                          else "independent_exact_polynomial_normalization")
         self.assertGreaterEqual(result["counterexamples_added"], 1)
+        if os.environ.get("FORESELL_REQUIRE_LEAN") == "1":
+            self.assertEqual(result["proof_method"], "lean4_mathlib_kernel")
+            self.assertEqual(result["formal_proof_status"], "proved")
+            self.assertEqual(len(result["execution_receipt_sha256"]), 64)
         self.assertTrue(result["theorem_statement"])
         self.assertIn("x", result["theorem_statement"])
         self.assertEqual(result["total_training_examples"], 2)
