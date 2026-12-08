@@ -258,7 +258,7 @@ def parse_polynomial_conjecture_request(value: Any) -> PolynomialConjectureReque
                 or type(item["output"]) is not int
                 or not _exact_integer_record(item["input"])
             ):
-                raise ValueError(key + "[" + str(index) + "] must contain integer input fields and output")
+                raise ValueError(key + "[" + str(index) + "] must contain exact integer input fields and exact integer output")
             parsed.append(Example(item["input"], item["output"]))
         return tuple(parsed)
 
