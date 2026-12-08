@@ -61,12 +61,9 @@ def run_bounded_process(
     selector = selectors.DefaultSelector()
     streams = {"stdout": bytearray(), "stderr": bytearray()}
     truncated = False
-    for name, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
-        os.set_blocking(stream.fileno(), False)
-        selector.register(stream, selectors.EVENT_READ, name)
-
     deadline = time.monotonic() + timeout_seconds
     timed_out = False
+
     def leader_exited_without_reaping() -> bool:
         # WNOWAIT leaves the leader as a zombie, pinning its PID/PGID until
         # killpg has run. Popen.poll() here would reap it and open a PGID-reuse
@@ -77,6 +74,9 @@ def run_bounded_process(
         return observed is not None and observed.si_pid == process.pid
 
     try:
+        for name, stream in (("stdout", process.stdout), ("stderr", process.stderr)):
+            os.set_blocking(stream.fileno(), False)
+            selector.register(stream, selectors.EVENT_READ, name)
         while selector.get_map() or not leader_exited_without_reaping():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -103,9 +103,14 @@ def run_bounded_process(
             pass
         process.wait()
         for key in list(selector.get_map().values()):
-            selector.unregister(key.fileobj)
-            key.fileobj.close()
+            try:
+                selector.unregister(key.fileobj)
+            except (KeyError, ValueError):
+                pass
         selector.close()
+        for stream in (process.stdout, process.stderr):
+            if stream is not None and not stream.closed:
+                stream.close()
 
     return BoundedProcessResult(
         returncode=process.returncode,
