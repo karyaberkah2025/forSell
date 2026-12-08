@@ -32,6 +32,21 @@ class PBEIndependentVerifierTests(unittest.TestCase):
             verify_program(Expr("const", value=0), unbounded())
         self.assertEqual(len(consumed), MAX_EXAMPLES_PER_SPLIT + 1)
 
+    def test_verifier_enforces_example_byte_budget(self):
+        oversized = Example({"payload": "x" * (256 * 1024)}, "ok")
+        with self.assertRaisesRegex(ValueError, "256 KiB size budget"):
+            verify_program(Expr("const", value="ok"), (oversized,))
+
+    def test_verifier_enforces_aggregate_byte_budget(self):
+        from engine.pbe import MAX_EXAMPLE_BYTES
+
+        examples = tuple(
+            Example({"payload": "x" * (MAX_EXAMPLE_BYTES // 2)}, index)
+            for index in range(33)
+        )
+        with self.assertRaisesRegex(ValueError, "8 MiB aggregate size budget"):
+            verify_program(Expr("const", value=0), examples)
+
     def test_reference_interpreter_matches_search_interpreter_for_dsl_operators(self):
         expressions = (
             Expr("add", (field("n"), const(2))),
