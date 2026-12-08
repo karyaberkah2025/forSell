@@ -833,6 +833,7 @@ def verify_lean_execution_receipt(
     for item in manifest:
         if (
             type(item) is not dict or set(item) != {"path", "sha256"}
+            or type(item.get("path")) is not str
             or item.get("path") not in allowed_manifest_paths
             or item["path"] in seen_paths
             or type(item.get("sha256")) is not str
@@ -842,9 +843,11 @@ def verify_lean_execution_receipt(
         seen_paths.add(item["path"])
     if manifest != sorted(manifest, key=lambda item: item["path"]):
         return False
-    if hashlib.sha256(canonicalize_to_bytes(manifest)).hexdigest() != receipt[
-        "project_manifest_sha256"
-    ]:
+    try:
+        manifest_digest = hashlib.sha256(canonicalize_to_bytes(manifest)).hexdigest()
+    except (TypeError, ValueError, RecursionError):
+        return False
+    if manifest_digest != receipt["project_manifest_sha256"]:
         return False
     supervision = receipt.get("execution_supervision")
     if (
@@ -857,7 +860,12 @@ def verify_lean_execution_receipt(
     ):
         return False
     unsigned = {key: value for key, value in receipt.items() if key != "receipt_sha256"}
-    expected_receipt_digest = hashlib.sha256(canonicalize_to_bytes(unsigned)).hexdigest()
+    try:
+        expected_receipt_digest = hashlib.sha256(
+            canonicalize_to_bytes(unsigned)
+        ).hexdigest()
+    except (TypeError, ValueError, RecursionError):
+        return False
     return receipt["receipt_sha256"] == expected_receipt_digest
 
 
