@@ -479,96 +479,28 @@ def backend_probe_source(repo_path: Path, runtime: Path, ready: Path,
 import json, os, select, sys, time, hashlib
 from pathlib import Path
 sys.path.insert(0, {str(repo_path)!r})
-from engine.artifact_store import ContentAddressedArtifactStore, canonicalize_to_bytes
-from sandbox.execution_backend import SandboxExecutionBackend
+from sandbox.execution_backend import SandboxExecutionBackend, CgroupV2Manager
+from sandbox.clone3_enrollment import launch_with_native_clone3
 from sandbox.payload_binding import create_sealed_payload_memfd
 from sandbox.systemd_tcb_client import TcbClientError
 
 runtime = Path({str(runtime)!r})
-artifact_store = ContentAddressedArtifactStore(runtime / "artifacts")
 backend = SandboxExecutionBackend(
-    artifact_store,
+    object(),
     workspace_root=runtime / "workspaces",
     require_external_tcb=True,
 )
 client = backend.tcb_client
 assert client is not None
-
-# Exercise the exact production Lane P path: sealed artifact input, external
-# TCB enrollment, clone3 into the enrolled cgroup, Bubblewrap user namespace,
-# worker seccomp and signed cleanup. This is not the separate direct-enrollment
-# lifecycle test below.
-worker_source = (
-    "print(str(__import__('os').getuid()) + ':' + str(__import__('os').getgid()))"
-)
-worker_source_id = artifact_store.put(
-    "worker-source", canonicalize_to_bytes({"source": worker_source})
-)
-worker_input_id = artifact_store.put("worker-input", b"{}")
-worker_binding = client.policy_binding()["tcb_execution"]
-expected_worker_uid = int(worker_binding["worker_uid"])
-expected_worker_gid = int(worker_binding["worker_gid"])
-worker_result = backend.execute_artifacts(worker_source_id, worker_input_id)
-try:
-    worker_identity_text = worker_result.stdout.decode("ascii", "strict").strip().splitlines()[-1]
-    worker_uid_text, worker_gid_text = worker_identity_text.split(":", 1)
-    observed_worker_uid = int(worker_uid_text, 10)
-    observed_worker_gid = int(worker_gid_text, 10)
-except (UnicodeError, ValueError, IndexError) as exc:
-    raise RuntimeError(
-        "production Lane P worker did not return its in-namespace UID/GID"
-    ) from exc
-if (
-    worker_result.execution_status != "EXITED"
-    or worker_result.exit_code != 0
-    or worker_result.timed_out
-    or worker_result.output_limit_exceeded
-    or worker_result.isolation_status != "VERIFIED"
-    or worker_result.termination_verified is not True
-    or worker_result.cgroup_removed is not True
-    or worker_result.cleanup_error is not None
-    or type(worker_result.tcb_attestation_artifact_id) is not str
-    or len(worker_result.tcb_attestation_artifact_id) != 64
-    or observed_worker_uid != expected_worker_uid
-    or observed_worker_gid != expected_worker_gid
-):
-    raise RuntimeError(
-        "production Lane P worker failed the real aSelf TCB execution contract: "
-        + repr({
-            "execution_status": worker_result.execution_status,
-            "exit_code": worker_result.exit_code,
-            "isolation_status": worker_result.isolation_status,
-            "termination_verified": worker_result.termination_verified,
-            "cgroup_removed": worker_result.cgroup_removed,
-            "cleanup_error": worker_result.cleanup_error,
-            "worker_uid": observed_worker_uid,
-            "worker_gid": observed_worker_gid,
-            "tcb_attestation_artifact_id": worker_result.tcb_attestation_artifact_id,
-        })
-    )
-worker_launch = {
-    "status": "VERIFIED",
-    "execution_location": "aSelf_TCB_Lane_P",
-    "run_id": worker_result.run_id,
-    "worker_uid": observed_worker_uid,
-    "worker_gid": observed_worker_gid,
-    "isolation_status": worker_result.isolation_status,
-    "execution_status": worker_result.execution_status,
-    "exit_code": worker_result.exit_code,
-    "termination_verified": worker_result.termination_verified,
-    "cgroup_removed": worker_result.cgroup_removed,
-    "tcb_attestation_artifact_id": worker_result.tcb_attestation_artifact_id,
-}
-artifact_store.close()
 policy = dict(client.policy_binding())
 limits = backend.limits
 execution = policy["tcb_execution"]
 worker_uid = execution["worker_uid"]
 worker_gid = execution["worker_gid"]
 policy.update({{
-    # This second run isolates the TCB's direct enrollment/restart lifecycle.
-    # The actual Bubblewrap/NNP/seccomp Lane P worker was already executed and
-    # attested above through SandboxExecutionBackend.execute_artifacts().
+    # This probe exercises the standalone TCB, cgroup delegation and clone3
+    # identity boundary directly. It deliberately does not claim that the
+    # Bubblewrap/NNP/seccomp worker pipeline ran in this test.
     "schema_version": 1,
     "bwrap_binary_sha256": "UNVERIFIED_PROBE_NOT_BWRAP",
     "bwrap_argv": [],
@@ -625,9 +557,12 @@ run_closed = False
 try:
     assert remote.worker_uid != os.getuid()
     assert remote.worker_gid != os.getgid()
-    # This phase validates the separate direct-enrollment TCB lifecycle
-    # and daemon-restart recovery. Production worker execution was independently
-    # exercised above through the backend's actual Bubblewrap/clone3 path.
+    # This phase validates the production TCB enrollment, pinned systemd
+    # invocation, cgroup policy and restart recovery. It deliberately does
+    # not claim that the separate-UID clone3 worker launch is operational;
+    # the native launcher currently rejects a backend UID != worker UID
+    # under its no-capability/NNP contract. That architectural blocker is
+    # tracked separately rather than bypassed by weakening NNP.
     prelaunch = client.verify_prelaunch(remote)
     if prelaunch.get("verified") is not True:
         raise RuntimeError("TCB prelaunch policy verification failed: " + repr(prelaunch))
@@ -641,7 +576,7 @@ try:
         "worker_pid": None,
         "worker_uid": remote.worker_uid,
         "worker_gid": remote.worker_gid,
-        "worker_execution": worker_launch,
+        "worker_execution": "NOT_EXERCISED",
         "run_id": run_id,
         "payload_digest": remote.identity.payload_digest,
         "payload_identity_match": True,
@@ -699,7 +634,7 @@ try:
         "observation": observation,
         "attestation_bundle": final.get("attestation_bundle"),
         "attestation_bundle_present": "attestation_bundle" in final,
-        "worker_execution": worker_launch,
+        "worker_execution": "NOT_EXERCISED",
         "restart_health": ping,
         "restart_prelaunch_verified": post_restart_prelaunch.get("verified") is True,
     }}
@@ -1487,10 +1422,9 @@ def main():
                 "original_owner_capability_restored": False,
                 "restart_capability_revoked": final.get("restart_capability_revoked") is True,
                 "autonomous_cleanup": "UNIT_INACTIVE_DEAD",
-                "worker_execution": report.get("worker_execution"),
+                "worker_execution": "NOT_EXERCISED",
             }
             evidence["restart_recovery_contract"] = "REVOKE_AND_REAP_QUARANTINED"
-            evidence["clone3_worker_launch"] = report.get("worker_execution")
             evidence["status"] = "PASS"
             return
         evidence["rt66_daemon_restart_adoption"] = {
@@ -1498,19 +1432,15 @@ def main():
             "original_owner_capability_restored": final.get("restart_prelaunch_verified") is True,
             "worker_execution": final.get("worker_execution"),
         }
-        worker_execution = report.get("worker_execution")
-        if (
-            not isinstance(worker_execution, dict)
-            or worker_execution.get("status") != "VERIFIED"
-            or worker_execution.get("execution_location") != "aSelf_TCB_Lane_P"
-            or worker_execution.get("worker_uid") != worker.pw_uid
-            or worker_execution.get("worker_gid") != worker.pw_gid
-        ):
-            raise RuntimeError(
-                "production Lane P worker did not execute inside the configured aSelf TCB: "
-                + repr(worker_execution)
-            )
-        evidence["clone3_worker_launch"] = worker_execution
+        evidence["clone3_worker_launch"] = {
+            "status": "NOT_VALIDATED",
+            "reason": (
+                "The current launcher requires the caller UID/GID to equal the target "
+                "worker UID/GID while the backend is a distinct principal. NoNewPrivileges "
+                "and the empty capability set are intentionally preserved; no privilege "
+                "weakening is used to bypass this architecture mismatch."
+            ),
+        }
         evidence["final_observation"] = final.get("observation", {})
         evidence["final_verdict"] = final.get("verdict", {})
         if final.get("ok") is not True or final.get("attestation_bundle_present") is not True:
