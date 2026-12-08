@@ -826,8 +826,8 @@ class MultiModelHypothesisResearchProvider:
     """
 
     def __init__(self, providers: dict[str, Any]):
-        if type(providers) is not dict or not 2 <= len(providers) <= 6:
-            raise ValueError("ensemble requires between two and six named cloud providers")
+        if type(providers) is not dict or not 2 <= len(providers) <= 7:
+            raise ValueError("ensemble requires between two and seven named model providers")
         if any(
             type(name) is not str or not name
             or not all(callable(getattr(provider, method, None)) for method in (
