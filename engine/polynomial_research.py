@@ -90,6 +90,219 @@ def _same_input(left: tuple[Example, ...], candidate: dict[str, Any]) -> bool:
     return any(example.input == candidate["input"] for example in left)
 
 
+MAX_POLYNOMIAL_REQUEST_BYTES = 32 * 1024
+MAX_POLYNOMIAL_REQUEST_EXAMPLES = 128
+
+
+@dataclass(frozen=True, slots=True)
+class PolynomialConjectureRequest:
+    """Strict, typed request for a bounded polynomial conjecture investigation."""
+
+    name: str
+    training_examples: tuple[Example, ...]
+    validation_examples: tuple[Example, ...]
+    specification: Expr
+    config: SynthesisConfig
+    max_iterations: int
+    max_counterexample_evaluations: int
+
+    def to_payload(self) -> dict[str, Any]:
+        def expression_dict(expression: Expr) -> dict[str, Any]:
+            if expression.op == "field":
+                return {"op": "field", "value": list(expression.value)}
+            if expression.op == "const":
+                return {"op": "const", "value": expression.value}
+            return {
+                "op": expression.op,
+                "args": [expression_dict(child) for child in expression.args],
+            }
+
+        return {
+            "schema": "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1",
+            "name": self.name,
+            "training_examples": [
+                {"input": item.input, "output": item.output}
+                for item in self.training_examples
+            ],
+            "validation_examples": [
+                {"input": item.input, "output": item.output}
+                for item in self.validation_examples
+            ],
+            "specification": expression_dict(self.specification),
+            "config": {
+                "max_cost": self.config.max_cost,
+                "max_candidates": self.config.max_candidates,
+                "max_per_training_signature": self.config.max_per_training_signature,
+            },
+            "max_iterations": self.max_iterations,
+            "max_counterexample_evaluations": self.max_counterexample_evaluations,
+        }
+
+
+def _parse_polynomial_expression(
+    value: Any,
+    *,
+    depth: int = 0,
+    nodes: list[int] | None = None,
+) -> Expr:
+    if nodes is None:
+        nodes = [0]
+    nodes[0] += 1
+    if depth > 64 or nodes[0] > 256:
+        raise ValueError("polynomial specification exceeds its depth or node budget")
+    if type(value) is not dict or type(value.get("op")) is not str:
+        raise ValueError("polynomial specification nodes must be typed objects")
+    operation = value["op"]
+    if operation == "field":
+        if set(value) != {"op", "value"}:
+            raise ValueError("field expression requires exactly op and value")
+        path = value["value"]
+        if (
+            type(path) is not list or not path or len(path) > 32
+            or any(type(part) is not str or not part or len(part) > 128 for part in path)
+        ):
+            raise ValueError("field value must be a bounded non-empty string path")
+        return Expr("field", value=tuple(path))
+    if operation == "const":
+        if set(value) != {"op", "value"} or type(value["value"]) is not int:
+            raise ValueError("polynomial constants must be exact integers")
+        return Expr("const", value=value["value"])
+    arity = {"neg": 1, "add": 2, "sub": 2, "mul": 2}.get(operation)
+    if arity is None or set(value) != {"op", "args"}:
+        raise ValueError("only field, integer const, neg, add, sub and mul are accepted")
+    args = value["args"]
+    if type(args) is not list or len(args) != arity:
+        raise ValueError(operation + " expression has the wrong arity")
+    return Expr(
+        operation,
+        tuple(
+            _parse_polynomial_expression(
+                child, depth=depth + 1, nodes=nodes,
+            )
+            for child in args
+        ),
+    )
+
+
+def _expression_field_paths(expression: Expr) -> set[tuple[str, ...]]:
+    if expression.op == "field":
+        return {expression.value}
+    result: set[tuple[str, ...]] = set()
+    for child in expression.args:
+        result.update(_expression_field_paths(child))
+    return result
+
+
+def _exact_integer_record(value: Any, *, depth: int = 0) -> bool:
+    if depth > 32:
+        return False
+    if type(value) is int:
+        return True
+    if type(value) is dict and all(
+        type(key) is str and key and _exact_integer_record(item, depth=depth + 1)
+        for key, item in value.items()
+    ):
+        return True
+    return False
+
+
+def _field_value(record: dict[str, Any], path: tuple[str, ...]) -> Any:
+    current: Any = record
+    for part in path:
+        if type(current) is not dict or part not in current:
+            raise ValueError("specification field is missing from an example: " + ".".join(path))
+        current = current[part]
+    if type(current) is not int:
+        raise ValueError("specification fields must reference exact integer example values")
+    return current
+
+
+def parse_polynomial_conjecture_request(value: Any) -> PolynomialConjectureRequest:
+    """Validate an API/CLI polynomial request before allocating synthesis state."""
+    required = {
+        "schema", "name", "training_examples", "validation_examples", "specification",
+    }
+    allowed = required | {
+        "config", "max_iterations", "max_counterexample_evaluations",
+    }
+    if type(value) is not dict or not required <= set(value) or set(value) - allowed:
+        raise ValueError("polynomial conjecture request has missing or unsupported fields")
+    try:
+        raw_size = len(canonicalize_to_bytes(value))
+    except (TypeError, ValueError, RecursionError) as exc:
+        raise ValueError("polynomial conjecture request is not canonical JSON") from exc
+    if raw_size > MAX_POLYNOMIAL_REQUEST_BYTES:
+        raise ValueError("polynomial conjecture request exceeds 32 KiB")
+    if value["schema"] != "FORESELL-POLYNOMIAL-CONJECTURE-REQUEST-1":
+        raise ValueError("unsupported polynomial conjecture request schema")
+    name = value["name"]
+    if type(name) is not str or not name.strip() or len(name) > 400:
+        raise ValueError("polynomial conjecture name must be non-empty and at most 400 characters")
+
+    def parse_examples(key: str) -> tuple[Example, ...]:
+        items = value[key]
+        if (
+            type(items) is not list or not items
+            or len(items) > MAX_POLYNOMIAL_REQUEST_EXAMPLES
+        ):
+            raise ValueError(
+                key + " must contain between 1 and "
+                + str(MAX_POLYNOMIAL_REQUEST_EXAMPLES) + " examples"
+            )
+        parsed: list[Example] = []
+        for index, item in enumerate(items):
+            if (
+                type(item) is not dict or set(item) != {"input", "output"}
+                or type(item["input"]) is not dict
+                or not item["input"]
+                or type(item["output"]) is not int
+                or not _exact_integer_record(item["input"])
+            ):
+                raise ValueError(key + "[" + str(index) + "] must contain integer input fields and output")
+            parsed.append(Example(item["input"], item["output"]))
+        return tuple(parsed)
+
+    training = parse_examples("training_examples")
+    validation = parse_examples("validation_examples")
+    specification = _parse_polynomial_expression(value["specification"])
+    field_paths = _expression_field_paths(specification)
+    if not field_paths:
+        raise ValueError("polynomial specification must reference at least one input field")
+    for path in field_paths:
+        for example in training + validation:
+            _field_value(example.input, path)
+
+    config_value = value.get("config", {})
+    if type(config_value) is not dict or set(config_value) - {
+        "max_cost", "max_candidates", "max_per_training_signature",
+    }:
+        raise ValueError("polynomial synthesis config has unsupported fields")
+    config = SynthesisConfig(
+        max_cost=config_value.get("max_cost", 6),
+        max_candidates=config_value.get("max_candidates", 30_000),
+        max_per_training_signature=config_value.get("max_per_training_signature", 8),
+    )
+    max_iterations = value.get("max_iterations", 4)
+    if type(max_iterations) is not int or not 1 <= max_iterations <= MAX_CEGIS_ITERATIONS:
+        raise ValueError("polynomial max_iterations must be in [1, 8]")
+    max_evaluations = value.get("max_counterexample_evaluations", 25_000)
+    if (
+        type(max_evaluations) is not int
+        or not 1 <= max_evaluations <= MAX_COUNTEREXAMPLE_EVALUATIONS
+    ):
+        raise ValueError("max_counterexample_evaluations is outside the allowed bound")
+    return PolynomialConjectureRequest(
+        name=name,
+        training_examples=training,
+        validation_examples=validation,
+        specification=specification,
+        config=config,
+        max_iterations=max_iterations,
+        max_counterexample_evaluations=max_evaluations,
+    )
+
+
+
 class PolynomialConjectureEngine:
     """Run bounded counterexample-guided synthesis and formal polynomial checking."""
 
