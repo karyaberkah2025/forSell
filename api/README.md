@@ -1,6 +1,6 @@
 # forSell Rust API v1
 
-The public API is Rust. It does not invoke QEMU, systemctl, sudo, or shell commands directly. It sends bounded JSON requests over a Unix-domain socket to the dedicated BedRock control daemon. Provider-backed research is run by a separate, bounded Python Research Core process.
+The public API is Rust. It does not invoke QEMU, systemctl, sudo, or shell commands directly. It sends bounded JSON requests over a Unix-domain socket to the dedicated BedRock control daemon. Provider-backed research is executed by a bounded Python Research Core process under a durable Rust-managed job queue.
 
 ## Endpoints
 
@@ -8,9 +8,11 @@ The public API is Rust. It does not invoke QEMU, systemctl, sudo, or shell comma
 |---|---|---|
 | GET | /healthz | Liveness/version |
 | POST | /v1/runs | Start a configured guest |
-| GET | /v1/runs/{run_id} | Read lifecycle state |
-| DELETE | /v1/runs/{run_id} | Stop and finalize a run |
-| POST | /v1/research | Run a synchronous provider-backed research job |
+| GET | /v1/runs/{run_id} | Read guest lifecycle state |
+| DELETE | /v1/runs/{run_id} | Stop and finalize a guest run |
+| POST | /v1/research | Submit a provider-backed research job |
+| GET | /v1/research/{job_id} | Read durable job state and completed result |
+| DELETE | /v1/research/{job_id} | Cancel a queued or running research job |
 
 All endpoints except /healthz require `Authorization: Bearer <token>`. The server binds only to `127.0.0.1:8080`; non-loopback binds are rejected. Put a trusted TLS/authentication proxy in front if remote access is later required.
 
@@ -29,7 +31,7 @@ Content-Type: application/json
 
 The response returns a generated `run_id`. The only enabled guest capability in v1 is `ping`; unknown capabilities fail closed. The kernel/initramfs are fixed operator-provisioned files, never API inputs.
 
-## Provider-backed research API
+## Asynchronous research API
 
 ### Submit a research job
 
@@ -60,13 +62,45 @@ Request fields:
 
 The complete HTTP request body is limited to 64 KiB. API keys and provider credentials are never accepted in the request body. Configure the provider through the root-owned `/etc/forsell/research.env` file, which is loaded by the API systemd unit. The research CLI supports OpenAI, Anthropic, DeepSeek, Gemini, Qwen, Grok, and local Ollama providers through their provider-specific environment settings.
 
-The API executes the job synchronously and returns a `FORESELL-HYPOTHESIS-RESEARCH-RESULT-1` JSON report. The report includes hypothesis IDs, iteration and observation counts, computational assessments, critiques, termination reason, artifact ID, and Graph Memory integrity results. The result is persisted in the configured research workspace.
+Submission returns HTTP 202 with a generated `job_id`; it does not hold the HTTP connection open for the research run:
 
-Execution limits are enforced by the API:
+```json
+{
+  "job_id": "job-<32 lowercase hex characters>",
+  "status": "queued",
+  "status_url": "/v1/research/<job_id>",
+  "result_available": false
+}
+```
 
-- At most two concurrent research jobs; additional submissions receive HTTP 429.
-- A 900 seconds execution deadline; expired jobs receive HTTP 504.
-- Research output is limited to 8 MiB.
+Poll the status endpoint:
+
+```http
+GET /v1/research/<job_id> HTTP/1.1
+Host: 127.0.0.1:8080
+Authorization: Bearer <operator-token>
+```
+
+The job record reports `queued`, `running`, `completed`, `failed`, or `cancelled`. On completion, `result` contains the `FORESELL-HYPOTHESIS-RESEARCH-RESULT-1` report, including hypothesis IDs, iteration and observation counts, computational assessments, critiques, termination reason, artifact ID, and Graph Memory integrity results. On failure, `error` contains a stable error code and message.
+
+Cancel a queued or running job:
+
+```http
+DELETE /v1/research/<job_id> HTTP/1.1
+Host: 127.0.0.1:8080
+Authorization: Bearer <operator-token>
+```
+
+Queued jobs transition directly to `cancelled`. Running jobs set a cancellation flag; the API terminates the active Research Core child process and persists the terminal state. A cancellation request for a completed, failed, or already-cancelled job returns HTTP 409.
+
+### Queue durability and execution limits
+
+- Job records are atomically written and fsynced under `/var/lib/forsell/jobs`, a private `bedrock-api`-owned directory with mode 0700; individual records use mode 0600.
+- The queue accepts at most 256 queued/running jobs and retains at most 10,000 records.
+- At most two research jobs execute concurrently in one API process.
+- Completed, failed, and cancelled records older than 30 days are pruned when the store opens or a new job is submitted.
+- Queued jobs survive an API restart and resume after startup. Jobs persisted as running when the service restarts are marked failed with `INTERRUPTED_BY_RESTART`; they are not silently replayed because their external side effects may already have occurred.
+- Each execution has a 900 seconds deadline and output is limited to 8 MiB.
 - Literature acquisition is enabled by default and uses Europe PMC and arXiv; set `acquire_literature: false` to disable it.
 
 Common failure responses:
@@ -75,12 +109,15 @@ Common failure responses:
 |---|---|---|
 | 400 | `INVALID_REQUEST` | Invalid fields or request bounds |
 | 401 | `UNAUTHORIZED` | Missing or invalid bearer token |
-| 429 | `RESEARCH_BUSY` | Both research execution slots are occupied |
+| 404 | `RESEARCH_JOB_NOT_FOUND` | Unknown job ID |
+| 409 | `RESEARCH_JOB_TERMINAL` | Job cannot be cancelled because it is terminal |
+| 429 | `RESEARCH_QUEUE_FULL` | Queue has reached its 256 pending-job limit |
+| 507 | `RESEARCH_HISTORY_FULL` | Job history has reached its 10,000-record limit |
 | 502 | `RESEARCH_FAILED` / `INVALID_RESEARCH_RESULT` | Provider/execution failure or invalid result |
 | 503 | `RESEARCH_UNAVAILABLE` | Research runtime could not be started |
 | 504 | `RESEARCH_TIMEOUT` | Research exceeded its 900 seconds deadline |
 
-The endpoint is synchronous: there is no durable asynchronous job queue, status polling, or cancellation endpoint for research jobs. Guest lifecycle runs continue to use the separate `/v1/runs` endpoints.
+The queue is local to one API instance and is not a distributed scheduler. Run one API instance per job-store directory; do not share the directory between hosts or processes. Research result artifacts and Graph Memory are persisted separately in `/var/lib/forsell/research`.
 
 ## Trust boundary
 
@@ -90,7 +127,7 @@ The endpoint is synchronous: there is no durable asynchronous job queue, status 
 4. BedRock Monitor issues the run certificate, admits the run, starts `SystemdQemuVM`, and owns destroy/recovery.
 5. `SystemdQemuVM` calls only the fixed `/usr/local/sbin/bedrock-launch` argv interface, authorized by the narrow `bedrock-ctl` sudoers group.
 6. Guest requests are mediated by a default-deny capability broker. The v1 guest handler is intentionally limited to `ping`.
-7. Research requests are passed to `engine.hypothesis_cli` as bounded JSON on stdin. The child process uses the configured provider and persists artifacts/Graph Memory in the private research workspace; it does not accept arbitrary source code from the HTTP request.
+7. Research submissions are durably recorded before HTTP 202 is returned. The in-process worker passes bounded JSON to `engine.hypothesis_cli` on stdin. The child uses the configured provider and persists artifacts/Graph Memory in the private research workspace; it does not accept arbitrary source code from the HTTP request.
 
 The API account is not a member of `bedrock-ctl` and cannot invoke the privileged launcher. The BedRock daemon is a dedicated non-root identity and has only the sudoers permissions required for the fixed launcher.
 
@@ -103,7 +140,7 @@ cargo build --release --manifest-path api/Cargo.toml
 sudo install -o root -g root -m 0755 api/target/release/forsell-api /usr/local/bin/forsell-api
 ```
 
-Install BedRock accounts, launcher and systemd units:
+Install BedRock accounts, launcher, protected research stores, and systemd units:
 
 ```bash
 sudo sh integrations/forsell/deploy/install.sh
@@ -141,7 +178,7 @@ sudo chown root:bedrock-api /etc/forsell/api.token
 sudo chmod 0640 /etc/forsell/api.token
 ```
 
-The installer creates the protected research workspace at `/var/lib/forsell/research` and an empty `/etc/forsell/research.env` if they do not already exist. Configure provider credentials in that environment file; the installer does not overwrite existing credentials.
+The installer creates the private research workspace at `/var/lib/forsell/research`, the durable job store at `/var/lib/forsell/jobs`, and an empty `/etc/forsell/research.env` if they do not already exist. Configure provider credentials in that environment file; the installer does not overwrite existing credentials.
 
 Then enable the two services:
 
@@ -150,12 +187,13 @@ sudo systemctl enable --now bedrock-control.service
 sudo systemctl enable --now forsell-api.service
 ```
 
-The control daemon fails closed if the master key, policy digest, state directory, VM image, peer account, or socket permissions are invalid. The Rust API fails startup if the token file is absent, symlinked, not root-owned, or too permissive.
+The control daemon fails closed if the master key, policy digest, state directory, VM image, peer account, or socket permissions are invalid. The Rust API fails startup if the token file is absent, symlinked, not root-owned, or too permissive, or if the research job directory is not private.
 
 ## Current limitations
 
 - The guest execution API still permits only `ping`; arbitrary guest payload execution and agent capabilities are not exposed.
-- Research execution is synchronous and bounded; it has no durable async queue, status polling, or cancellation API.
+- The research queue is single-instance and local-filesystem-backed; it does not provide distributed scheduling or multi-host failover.
+- A running research job is marked interrupted on API restart rather than replayed; queued jobs resume.
 - Computational assessments are not empirical validation. A model/provider can propose hypotheses and critique results, but its generated reasoning is not itself scientific evidence.
 - BedRock's current HMAC certificate and local HMAC anchor are not a public-key remote-attestation system or an independent TPM/remote anti-rollback authority.
 - The daemon and API service still require target-host acceptance with operator-provisioned images, keys, and tokens. CI coverage is not a claim that the user's production host has been deployed or accepted.
