@@ -339,7 +339,11 @@ fn run_research(
         if cancelled.load(Ordering::Acquire) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(ApiError::new(StatusCode::CONFLICT, "RESEARCH_CANCELLED", "research job was cancelled"));
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "RESEARCH_CANCELLED",
+                "research job was cancelled",
+            ));
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
@@ -415,14 +419,24 @@ async fn create_research(
     if let Some(created_at) = request.created_at {
         payload["created_at"] = Value::String(created_at);
     }
-    if serde_json::to_vec(&payload).map_err(|_| ApiError::bad_request())?.len() > MAX_RESEARCH_REQUEST {
+    if serde_json::to_vec(&payload)
+        .map_err(|_| ApiError::bad_request())?
+        .len()
+        > MAX_RESEARCH_REQUEST
+    {
         return Err(ApiError::bad_request());
     }
     let mut random = [0u8; 16];
     fs::File::open("/dev/urandom")
         .and_then(|mut file| file.read_exact(&mut random))
         .map_err(|_| ApiError::unavailable())?;
-    let job_id = format!("job-{}", random.iter().map(|byte| format!("{byte:02x}")).collect::<String>());
+    let job_id = format!(
+        "job-{}",
+        random
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
     let timestamp = job_now();
     let record = JobRecord {
         schema: "FORESELL-RESEARCH-JOB-1".into(),
@@ -436,18 +450,36 @@ async fn create_research(
         result: None,
         error: None,
     };
-    state.research_jobs.enqueue(record).map_err(|code| match code {
-        "QUEUE_FULL" => ApiError::new(StatusCode::TOO_MANY_REQUESTS, "RESEARCH_QUEUE_FULL", "research queue is full"),
-        "STORAGE_FULL" => ApiError::new(StatusCode::INSUFFICIENT_STORAGE, "RESEARCH_HISTORY_FULL", "research job history reached its storage limit"),
-        "COLLISION" => ApiError::new(StatusCode::CONFLICT, "RESEARCH_JOB_CONFLICT", "research job identifier collision"),
-        _ => ApiError::unavailable(),
-    })?;
-    Ok((StatusCode::ACCEPTED, Json(json!({
-        "job_id": job_id,
-        "status": "queued",
-        "status_url": format!("/v1/research/{job_id}"),
-        "result_available": false
-    }))))
+    state
+        .research_jobs
+        .enqueue(record)
+        .map_err(|code| match code {
+            "QUEUE_FULL" => ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                "RESEARCH_QUEUE_FULL",
+                "research queue is full",
+            ),
+            "STORAGE_FULL" => ApiError::new(
+                StatusCode::INSUFFICIENT_STORAGE,
+                "RESEARCH_HISTORY_FULL",
+                "research job history reached its storage limit",
+            ),
+            "COLLISION" => ApiError::new(
+                StatusCode::CONFLICT,
+                "RESEARCH_JOB_CONFLICT",
+                "research job identifier collision",
+            ),
+            _ => ApiError::unavailable(),
+        })?;
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({
+            "job_id": job_id,
+            "status": "queued",
+            "status_url": format!("/v1/research/{job_id}"),
+            "result_available": false
+        })),
+    ))
 }
 
 async fn get_research_job(
@@ -462,9 +494,15 @@ async fn get_research_job(
         return Err(ApiError::bad_request());
     }
     let record = state.research_jobs.get(&job_id).ok_or_else(|| {
-        ApiError::new(StatusCode::NOT_FOUND, "RESEARCH_JOB_NOT_FOUND", "research job does not exist")
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "RESEARCH_JOB_NOT_FOUND",
+            "research job does not exist",
+        )
     })?;
-    Ok(Json(serde_json::to_value(record).map_err(|_| ApiError::unavailable())?))
+    Ok(Json(
+        serde_json::to_value(record).map_err(|_| ApiError::unavailable())?,
+    ))
 }
 
 async fn cancel_research_job(
@@ -478,19 +516,34 @@ async fn cancel_research_job(
     if !valid_job_id(&job_id) {
         return Err(ApiError::bad_request());
     }
-    let record = state.research_jobs.cancel(&job_id).map_err(|code| match code {
-        "NOT_FOUND" => ApiError::new(StatusCode::NOT_FOUND, "RESEARCH_JOB_NOT_FOUND", "research job does not exist"),
-        "TERMINAL" => ApiError::new(StatusCode::CONFLICT, "RESEARCH_JOB_TERMINAL", "research job is already terminal"),
-        _ => ApiError::unavailable(),
-    })?;
-    Ok(Json(serde_json::to_value(record).map_err(|_| ApiError::unavailable())?))
+    let record = state
+        .research_jobs
+        .cancel(&job_id)
+        .map_err(|code| match code {
+            "NOT_FOUND" => ApiError::new(
+                StatusCode::NOT_FOUND,
+                "RESEARCH_JOB_NOT_FOUND",
+                "research job does not exist",
+            ),
+            "TERMINAL" => ApiError::new(
+                StatusCode::CONFLICT,
+                "RESEARCH_JOB_TERMINAL",
+                "research job is already terminal",
+            ),
+            _ => ApiError::unavailable(),
+        })?;
+    Ok(Json(
+        serde_json::to_value(record).map_err(|_| ApiError::unavailable())?,
+    ))
 }
 
 async fn research_worker(store: Arc<JobStore>) {
     let mut tasks = JoinSet::new();
     loop {
         while tasks.len() < 2 {
-            let Some((record, cancelled)) = store.claim_next() else { break };
+            let Some((record, cancelled)) = store.claim_next() else {
+                break;
+            };
             let worker_store = store.clone();
             tasks.spawn(async move {
                 let job_id = record.job_id.clone();
@@ -501,11 +554,20 @@ async fn research_worker(store: Arc<JobStore>) {
                     .unwrap_or_else(|_| "/var/lib/forsell/research".to_string());
                 let result = match input {
                     Ok(input) => spawn_blocking(move || {
-                        run_research(input, runtime_root, workspace, record.acquire_literature, cancelled)
-                    }).await.unwrap_or_else(|_| Err(ApiError::unavailable())),
+                        run_research(
+                            input,
+                            runtime_root,
+                            workspace,
+                            record.acquire_literature,
+                            cancelled,
+                        )
+                    })
+                    .await
+                    .unwrap_or_else(|_| Err(ApiError::unavailable())),
                     Err(_) => Err(ApiError::bad_request()),
                 };
-                let persisted_result = result.map_err(|error| (error.code.to_string(), error.message.to_string()));
+                let persisted_result =
+                    result.map_err(|error| (error.code.to_string(), error.message.to_string()));
                 worker_store.finish(&job_id, persisted_result);
             });
         }
@@ -590,7 +652,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/v1/runs", post(create_run))
         .route("/v1/runs/{run_id}", get(get_run).delete(stop_run))
         .route("/v1/research", post(create_research))
-        .route("/v1/research/{job_id}", get(get_research_job).delete(cancel_research_job))
+        .route(
+            "/v1/research/{job_id}",
+            get(get_research_job).delete(cancel_research_job),
+        )
         .layer(DefaultBodyLimit::max(MAX_RESEARCH_REQUEST))
         .with_state(state);
     let listener = tokio::net::TcpListener::bind(bind).await?;
