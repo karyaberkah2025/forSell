@@ -173,7 +173,7 @@ jobs:
           assert response["error"]["code"] == "RESEARCH_FAILED", response
           print("RESEARCH_API_AUTH_AND_FAIL_CLOSED=PASS")
           PY
-      - name: Execute a complete provider-backed research job through the public API
+      - name: Execute a complete provider-backed asynchronous research job through the public API
         run: |
           set -e
           python3 ci/mock_ollama.py >/tmp/forsell-mock-ollama.log 2>&1 &
@@ -200,46 +200,55 @@ jobs:
           sudo systemctl restart forsell-api.service
           curl --retry 20 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8080/healthz
           token=$(sudo cat /etc/forsell/api.token)
-          research_code=$(curl --max-time 300 -sS -o /tmp/forsell-research-result.json -w '%{http_code}' \
+          submit_code=$(curl --max-time 30 -sS -o /tmp/forsell-research-submission.json -w '%{http_code}' \
             -H "Authorization: Bearer $token" \
             -H 'Content-Type: application/json' \
             -d '{"question":"Compute the arithmetic mean of 1, 2 and 3, and test the competing claim that it equals 3.","scope":"Only the finite vector [1,2,3]; run one deterministic descriptive-statistics experiment.","max_iterations":1,"acquire_literature":false}' \
             -X POST http://127.0.0.1:8080/v1/research)
-          if [ "$research_code" != "200" ]; then
-            echo "Research API returned HTTP $research_code"
-            cat /tmp/forsell-research-result.json || true
+          if [ "$submit_code" != "202" ]; then
+            echo "Research API returned HTTP $submit_code"
+            cat /tmp/forsell-research-submission.json || true
             sudo journalctl -u forsell-api.service -n 120 --no-pager || true
             cat /tmp/forsell-mock-ollama.log || true
-            sudo /usr/bin/python3 - <<'PY'
-          import json
-          import sqlite3
-          database = "/var/lib/forsell/research/graph-memory.sqlite3"
-          try:
-              connection = sqlite3.connect(database)
-              rows = connection.execute(
-                  "SELECT content_json FROM graph_node_versions "
-                  "WHERE node_type = 'research_hypothesis_observation'"
-              ).fetchall()
-              for (raw,) in rows:
-                  if isinstance(raw, bytes):
-                      raw = raw.decode("utf-8")
-                  observation = json.loads(raw)
-                  print("RESEARCH_OBSERVATION_DIAGNOSTIC=" + json.dumps({
-                      "status": observation.get("status"),
-                      "error": observation.get("error"),
-                      "worker_isolation": observation.get("worker_isolation"),
-                      "method": observation.get("method"),
-                  }, sort_keys=True))
-              connection.close()
-          except Exception as error:
-              print("RESEARCH_GRAPH_DIAGNOSTIC_ERROR=" + type(error).__name__ + ":" + str(error))
-          PY
             exit 1
           fi
-          python3 - <<'PY'
+          job_id=$(python3 -c 'import json; print(json.load(open("/tmp/forsell-research-submission.json"))["job_id"])')
+          case "$job_id" in job-*) ;; *) echo "invalid research job id: $job_id"; exit 1;; esac
+          python3 - "$token" "$job_id" <<'PY'
           import json
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          token, job_id = sys.argv[1:]
+          url = "http://127.0.0.1:8080/v1/research/" + job_id
+          for attempt in range(300):
+              request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+              try:
+                  with urllib.request.urlopen(request, timeout=10) as response:
+                      job = json.load(response)
+              except urllib.error.URLError as error:
+                  raise SystemExit(f"research job status request failed: {error}")
+              if job["status"] == "completed":
+                  with open("/tmp/forsell-research-result.json", "w", encoding="utf-8") as stream:
+                      json.dump(job, stream)
+                  break
+              if job["status"] in {"failed", "cancelled"}:
+                  raise SystemExit("research job ended without result: " + json.dumps(job.get("error")))
+              time.sleep(1)
+          else:
+              raise SystemExit("research job did not complete within 300 seconds")
+          PY
+          python3 - "$job_id" <<'PY'
+          import json
+          import os
+          import sys
+          job_id = sys.argv[1]
           with open("/tmp/forsell-research-result.json", encoding="utf-8") as stream:
-              report = json.load(stream)
+              job = json.load(stream)
+          assert job["job_id"] == job_id, job
+          assert job["status"] == "completed", job
+          report = job["result"]
           assert report["schema"] == "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1", report
           assert report["iteration_count"] == 1, report
           assert report["observation_count"] == 1, report
@@ -248,7 +257,10 @@ jobs:
           assert report["graph_event_chain_valid"] is True, report
           assert report["graph_projection_valid"] is True, report
           assert report["workspace_graph_nodes"] >= 1, report
-          print("RESEARCH_API_PROVIDER_EXECUTION_GRAPH_PERSISTENCE=PASS")
+          record = f"/var/lib/forsell/jobs/{job_id}.json"
+          assert os.path.isfile(record), record
+          assert os.stat(record).st_mode & 0o077 == 0, oct(os.stat(record).st_mode)
+          print("ASYNC_RESEARCH_API_QUEUE_STATUS_RESULT_AND_DURABLE_PERSISTENCE=PASS")
           PY
           sudo test -s /var/lib/forsell/research/graph-memory.sqlite3
           test -n "$(sudo find /var/lib/forsell/research -type f -name '*.json' -print -quit)"
