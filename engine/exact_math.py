@@ -617,7 +617,7 @@ class Lean4MathlibBackend:
             "profile": "lean-process-group-bounded-output-v1",
             "kernel_enforced": False,
             "process_group_kill": True,
-            "max_capture_bytes_per_stream": 1_048_576,
+            "max_capture_bytes_per_stream": 8_388_608,
             "filesystem_isolation": False,
             "network_isolation": False,
             "cgroup_limits_enforced": False,
