@@ -408,6 +408,7 @@ class PolynomialConjectureEngine:
                 break
 
             final_program_text = render(candidate)
+            iteration["candidate_expression"] = final_program_text
             field_names: dict[tuple[str, ...], str] = {}
             try:
                 program_ast = to_polynomial_ast(candidate, field_names)
@@ -518,6 +519,68 @@ class PolynomialConjectureEngine:
             "phenomenon, that source data are true, or that a physical/clinical experiment occurred. "
             "Finite training and validation examples alone never establish universal equivalence."
         )
+        retracted_candidates: list[dict[str, Any]] = []
+        new_counterexamples: list[dict[str, Any]] = []
+        candidate_changes: list[dict[str, Any]] = []
+        previous_candidate: str | None = None
+        for item in iterations:
+            candidate_expression = item.get("candidate_expression")
+            if type(candidate_expression) is str:
+                if previous_candidate is not None and candidate_expression != previous_candidate:
+                    candidate_changes.append({
+                        "from": previous_candidate,
+                        "to": candidate_expression,
+                        "iteration": item["iteration"],
+                        "reason": "a preceding exact counterexample changed the synthesis data",
+                    })
+                previous_candidate = candidate_expression
+            witness = item.get("counterexample")
+            if type(witness) is dict:
+                counterexample_id = hashlib.sha256(
+                    canonicalize_to_bytes(witness)
+                ).hexdigest()
+                new_counterexamples.append({
+                    "kind": "exact_counterexample",
+                    "counterexample_id": counterexample_id,
+                    "iteration": item["iteration"],
+                    "input": witness["input"],
+                    "expected": witness["expected"],
+                    "actual": witness["actual"],
+                })
+                retracted_candidates.append({
+                    "iteration": item["iteration"],
+                    "candidate_expression": candidate_expression,
+                    "status": "RETRACTED_BY_EXACT_COUNTEREXAMPLE",
+                    "counterexample_id": counterexample_id,
+                })
+        new_results = list(new_counterexamples)
+        if theorem_statement is not None and final_proof is not None:
+            new_results.append({
+                "kind": "formal_theorem",
+                "statement": theorem_statement,
+                "proof_method": proof_method,
+                "formal_proof_artifact_id": final_proof["artifact_id"],
+            })
+        research_delta = {
+            "NEW": new_results,
+            "CHANGED": candidate_changes,
+            "UNCHANGED": [
+                {
+                    "item": "user_supplied_symbolic_specification",
+                    "expression": final_specification_text,
+                },
+                {
+                    "item": "held_out_validation_set",
+                    "example_count": len(validation_examples),
+                    "used_to_generate_candidates": False,
+                },
+            ],
+            "NOT_PROVEN": [
+                what_was_not_proved,
+                "No statement outside the supported polynomial grammar over Q is established.",
+            ],
+            "RETRACTED": retracted_candidates,
+        }
         payload: dict[str, Any] = {
             "schema": "FORESELL-POLYNOMIAL-CEGIS-RESEARCH-1",
             "name": name,
@@ -531,6 +594,7 @@ class PolynomialConjectureEngine:
             "specification_expression": final_specification_text,
             "what_was_proved": what_was_proved,
             "what_was_not_proved": what_was_not_proved,
+            "research_delta": research_delta,
             "termination_reason": termination_reason,
             "iterations": iterations,
             "total_training_examples": len(working_training),
@@ -576,6 +640,9 @@ class PolynomialConjectureEngine:
                 "execution_receipt_sha256": payload["execution_receipt_sha256"],
                 "counterexamples_added": payload["counterexamples_added"],
                 "iteration_count": len(iterations),
+                "delta_new_count": len(research_delta["NEW"]),
+                "delta_changed_count": len(research_delta["CHANGED"]),
+                "delta_retracted_count": len(research_delta["RETRACTED"]),
             })
             if related_hypothesis_run_node_id is not None:
                 memory.append_edge(
