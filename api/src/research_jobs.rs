@@ -366,8 +366,7 @@ mod tests {
         let id = "job-4123456789abcdef0123456789abcdef";
         let mut expired = record(id);
         expired.status = "completed".into();
-        expired.updated_at_epoch_seconds =
-            now().saturating_sub(TERMINAL_RETENTION_SECONDS + 1);
+        expired.updated_at_epoch_seconds = now().saturating_sub(TERMINAL_RETENTION_SECONDS + 1);
         store.enqueue(expired).unwrap();
         drop(store);
 
