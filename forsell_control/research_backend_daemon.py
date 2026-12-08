@@ -166,7 +166,8 @@ def _run_cli(
         not stat.S_ISDIR(workspace_stat.st_mode)
         or stat.S_ISLNK(workspace_stat.st_mode)
         or workspace_stat.st_uid != os.getuid()
-        or (workspace_stat.st_mode & 0o077)
+        or workspace_stat.st_gid != os.getgid()
+        or stat.S_IMODE(workspace_stat.st_mode) != 0o700
     ):
         raise ResearchBackendError(
             "BACKEND_NOT_CONFIGURED",
@@ -243,6 +244,7 @@ class _Handler(socketserver.BaseRequestHandler):
     def handle(self) -> None:
         connection: socket.socket = self.request
         try:
+            connection.settimeout(5.0)
             credentials = connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
             _peer_pid, peer_uid, _peer_gid = struct.unpack("3i", credentials)
             expected_uid = pwd.getpwnam("bedrock-api").pw_uid
@@ -251,6 +253,7 @@ class _Handler(socketserver.BaseRequestHandler):
                 return
             raw = _read_request_line(connection)
             job_id, input_bytes, acquire_literature = _validate_request(raw)
+            connection.settimeout(None)
         except ResearchBackendError as exc:
             _send_error(connection, exc.code, str(exc))
             return
@@ -299,6 +302,7 @@ def main() -> int:
         not stat.S_ISDIR(parent.st_mode)
         or stat.S_ISLNK(parent.st_mode)
         or parent.st_uid != os.getuid()
+        or parent.st_gid != os.getgid()
         or stat.S_IMODE(parent.st_mode) != 0o711
     ):
         raise RuntimeError("research backend runtime directory must be owned by backend and mode 0711")
