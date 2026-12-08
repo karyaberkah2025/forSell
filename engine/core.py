@@ -283,6 +283,21 @@ class ResearchIntelligenceCore:
     def workspace_path(self) -> str:
         return self._workspace_path
 
+    def attach_obsidian_vault(self, root):
+        """Attach an Obsidian Markdown vault to this workspace's existing Graph Memory."""
+        from pathlib import Path
+        from engine.obsidian_vault import ObsidianVault
+
+        requested_root = Path(root).expanduser().resolve()
+        if self._obsidian_vault is not None:
+            attached_root = Path(self._obsidian_vault.root).expanduser().resolve()
+            if attached_root == requested_root:
+                return self._obsidian_vault
+            raise ValueError("Research Core already has a different Obsidian vault attached")
+        vault = ObsidianVault(requested_root, self._graph_memory)
+        self._obsidian_vault = vault
+        return vault
+
     def __enter__(self) -> "ResearchIntelligenceCore":
         return self
 
