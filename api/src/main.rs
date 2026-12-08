@@ -1,3 +1,6 @@
+mod research_jobs;
+use research_jobs::{JobRecord, JobStore, now as job_now, valid_id as valid_job_id};
+
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, State},
@@ -20,13 +23,13 @@ use std::{
     process::{Command, Stdio},
     sync::{
         Arc,
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
-use tokio::task::spawn_blocking;
+use tokio::{sync::Notify, task::{JoinSet, spawn_blocking}};
 
 const MAX_CONTROL_REPLY: usize = 8192;
 const MAX_TOKEN_BYTES: usize = 4096;
@@ -39,7 +42,7 @@ static RESEARCH_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 struct AppState {
     token: Arc<Vec<u8>>,
     control_socket: PathBuf,
-    research_slots: Arc<tokio::sync::Semaphore>,
+    research_jobs: Arc<JobStore>,
 }
 
 #[derive(Deserialize)]
@@ -271,6 +274,7 @@ fn run_research(
     runtime_root: String,
     workspace: String,
     acquire_literature: bool,
+    cancelled: Arc<AtomicBool>,
 ) -> Result<Value, ApiError> {
     let sequence = RESEARCH_TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let epoch_nanos = SystemTime::now()
@@ -332,6 +336,11 @@ fn run_research(
 
     let started = Instant::now();
     let status = loop {
+        if cancelled.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(ApiError::new(StatusCode::CONFLICT, "RESEARCH_CANCELLED", "research job was cancelled"));
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => {
