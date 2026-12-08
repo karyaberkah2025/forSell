@@ -273,6 +273,74 @@ fn read_bounded_output<R: Read>(reader: R, limit: usize) -> std::io::Result<Vec<
     Ok(output)
 }
 
+fn supervise_child_output(
+    child: &mut std::process::Child,
+    output_reader: thread::JoinHandle<std::io::Result<Vec<u8>>>,
+    output_exceeded: Arc<AtomicBool>,
+    cancelled: &AtomicBool,
+    timeout: Duration,
+    output_limit: usize,
+) -> Result<(std::process::ExitStatus, Vec<u8>), ApiError> {
+    let started = Instant::now();
+    let status = loop {
+        if cancelled.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = output_reader.join();
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "RESEARCH_CANCELLED",
+                "research job was cancelled",
+            ));
+        }
+        if output_exceeded.load(Ordering::Acquire) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = output_reader.join();
+            return Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "INVALID_RESEARCH_RESULT",
+                "research runtime exceeded the output limit",
+            ));
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if started.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = output_reader.join();
+                    return Err(ApiError::new(
+                        StatusCode::GATEWAY_TIMEOUT,
+                        "RESEARCH_TIMEOUT",
+                        "research execution exceeded its time limit",
+                    ));
+                }
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = output_reader.join();
+                return Err(ApiError::unavailable());
+            }
+        }
+    };
+
+    let output = output_reader
+        .join()
+        .map_err(|_| ApiError::unavailable())?
+        .map_err(|_| ApiError::unavailable())?;
+    if output.len() > output_limit {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "INVALID_RESEARCH_RESULT",
+            "research runtime exceeded the output limit",
+        ));
+    }
+    Ok((status, output))
+}
+
 fn run_research(
     input: Vec<u8>,
     runtime_root: String,
@@ -329,56 +397,14 @@ fn run_research(
     }
     drop(child.stdin.take());
 
-    let started = Instant::now();
-    let status = loop {
-        if cancelled.load(Ordering::Acquire) {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = output_reader.join();
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "RESEARCH_CANCELLED",
-                "research job was cancelled",
-            ));
-        }
-        if output_exceeded.load(Ordering::Acquire) {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = output_reader.join();
-            return Err(ApiError::new(
-                StatusCode::BAD_GATEWAY,
-                "INVALID_RESEARCH_RESULT",
-                "research runtime exceeded the output limit",
-            ));
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                if started.elapsed() >= RESEARCH_TIMEOUT {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    let _ = output_reader.join();
-                    return Err(ApiError::new(
-                        StatusCode::GATEWAY_TIMEOUT,
-                        "RESEARCH_TIMEOUT",
-                        "research execution exceeded its time limit",
-                    ));
-                }
-                thread::sleep(Duration::from_millis(100));
-            }
-            Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = output_reader.join();
-                return Err(ApiError::unavailable());
-            }
-        }
-    };
-
-    let output = output_reader
-        .join()
-        .map_err(|_| ApiError::unavailable())?
-        .map_err(|_| ApiError::unavailable())?;
+    let (status, output) = supervise_child_output(
+        &mut child,
+        output_reader,
+        output_exceeded,
+        &cancelled,
+        RESEARCH_TIMEOUT,
+        MAX_RESEARCH_REPLY,
+    )?;
     if !status.success() {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
@@ -386,7 +412,7 @@ fn run_research(
             "research provider or execution failed",
         ));
     }
-    if output.is_empty() || output.len() > MAX_RESEARCH_REPLY {
+    if output.is_empty() {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "INVALID_RESEARCH_RESULT",
@@ -727,6 +753,37 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn oversized_child_output_terminates_the_child_process() {
+        let mut child = Command::new("/usr/bin/python3")
+            .args(["-c", "import sys; sys.stdout.write('x' * 1048576)"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let output_exceeded = Arc::new(AtomicBool::new(false));
+        let reader_exceeded = output_exceeded.clone();
+        let reader = thread::spawn(move || {
+            let output = read_bounded_output(stdout, 16);
+            if !matches!(&output, Ok(bytes) if bytes.len() <= 16) {
+                reader_exceeded.store(true, Ordering::Release);
+            }
+            output
+        });
+
+        let error = supervise_child_output(
+            &mut child,
+            reader,
+            output_exceeded,
+            &AtomicBool::new(false),
+            Duration::from_secs(5),
+            16,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "INVALID_RESEARCH_RESULT");
+        assert!(child.try_wait().unwrap().is_some());
+    }
 
     #[test]
     fn research_worker_guard_fails_job_when_task_exits_unexpectedly() {
