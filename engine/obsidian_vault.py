@@ -1006,6 +1006,17 @@ class ObsidianVault:
         iterations = execution["iterations"]
         if type(iterations) is not list or len(iterations) > 8:
             raise VaultError("polynomial research iterations are invalid")
+        related_hypothesis_node = execution.get("related_hypothesis_run_node_id")
+        related_hypothesis_artifact = execution.get("related_hypothesis_artifact_id")
+        if (related_hypothesis_node is None) != (related_hypothesis_artifact is None):
+            raise VaultError("related hypothesis run node and artifact must be supplied together")
+        if related_hypothesis_node is not None and (
+            type(related_hypothesis_node) is not str
+            or not related_hypothesis_node.startswith("research-run:")
+            or type(related_hypothesis_artifact) is not str
+            or re.fullmatch(r"[0-9a-f]{64}", related_hypothesis_artifact) is None
+        ):
+            raise VaultError("related hypothesis provenance is invalid")
         proof_id = execution["formal_proof_artifact_id"]
         if proof_id is not None and (
             type(proof_id) is not str or re.fullmatch(r"[0-9a-f]{64}", proof_id) is None
@@ -1084,6 +1095,18 @@ class ObsidianVault:
                 ])
             lines.append("")
         lines.extend([
+            "## Research chain",
+            "",
+            (
+                "- Preceding hypothesis run: " + str(related_hypothesis_node)
+                if related_hypothesis_node is not None
+                else "- No preceding hypothesis run was linked"
+            ),
+            (
+                "- Hypothesis research artifact: " + str(related_hypothesis_artifact)
+                if related_hypothesis_artifact is not None else ""
+            ),
+            "",
             "## Proof provenance",
             "",
             f"- Proof method: {method}",
