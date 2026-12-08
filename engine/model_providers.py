@@ -1019,7 +1019,7 @@ def hypothesis_provider_from_environment(
     timeout_seconds: int = 60,
     opener=None,
 ) -> StructuredModelHypothesisProvider:
-    """Construct a BYOK cloud provider or local Ollama provider from environment."""
+    """Construct one cloud BYOK provider or the configured multi-model ensemble."""
     selected = (provider or os.environ.get("FORESELL_REASONING_PROVIDER") or "").casefold()
     if selected == "ensemble":
         if model is not None:
