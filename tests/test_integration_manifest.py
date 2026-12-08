@@ -136,6 +136,29 @@ def test_manifest_describes_the_durable_asynchronous_research_api():
     assert "distributed scheduling" in integration["api_limitation"]
 
 
+def test_manifest_domain_methods_are_present_in_the_execution_registry():
+    manifest = json.loads((ROOT / "manifest.json").read_text(encoding="utf-8"))
+    declared = manifest["integration"]["research_api"]["registered_domain_methods"]
+
+    from engine.experiment_runner import _default_method_registry
+
+    executable = _default_method_registry()
+    non_executable_adapters = {
+        "Quran Foundation ayah/tafsir/hadith adapters",
+        "Sunnah.com exact-reference hadith adapter",
+        "attributed scholarly bibliography and opinion records",
+    }
+    declared_methods = {
+        method
+        for methods in declared.values()
+        for method in methods
+        if method not in non_executable_adapters
+    }
+    missing = sorted(method for method in declared_methods if method not in executable)
+    assert not missing, "manifest declares methods absent from runtime registry: " + repr(missing)
+    assert all(callable(executable[method]) for method in declared_methods)
+
+
 def test_api_documentation_exposes_durable_job_lifecycle():
     readme = (ROOT / "api" / "README.md").read_text(encoding="utf-8")
 
