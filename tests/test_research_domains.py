@@ -83,9 +83,9 @@ class ResearchDomainProfileTests(unittest.TestCase):
     def test_domain_profiles_expose_the_expanded_real_method_families(self):
         cases = {
             "mathematics": (
-                "exact rational arithmetic", "Lean theorem proof", "polynomial calculus",
+                "mathematics", "exact rational arithmetic, Lean theorem proof and polynomial calculus",
             ),
-            "biology": ("biology", "gene sequence translation"),
+            "biology": ("biology and gene sequence analysis", "sequence translation"),
             "physics": ("physics", "ODE simulation"),
             "chemistry": ("chemistry", "reaction balancing"),
             "medicine": ("medicine", "diagnostic accuracy"),
