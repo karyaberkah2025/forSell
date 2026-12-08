@@ -732,10 +732,8 @@ mod tests {
     fn research_worker_guard_fails_job_when_task_exits_unexpectedly() {
         use std::os::unix::fs::PermissionsExt;
 
-        let path = std::env::temp_dir().join(format!(
-            "forsell-worker-guard-{}",
-            std::process::id()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("forsell-worker-guard-{}", std::process::id()));
         let _ = fs::remove_dir_all(&path);
         fs::create_dir(&path).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
