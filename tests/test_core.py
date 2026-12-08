@@ -219,8 +219,10 @@ class ResearchCoreTests(unittest.TestCase):
                 locator="line 1", rationale="No such source.",
             ),)),),
         )
-        with self.assertRaises(ResearchExecutionError):
+        before = tuple(self.store.storage_dir.glob("art_*.json"))
+        with self.assertRaisesRegex(ValueError, "references no supplied source"):
             self.core.run(self.request, StaticProvider(draft))
+        self.assertEqual(tuple(self.store.storage_dir.glob("art_*.json")), before)
 
     def test_provider_failure_is_attributed_to_acquisition_stage(self):
         class BrokenProvider:
@@ -234,6 +236,51 @@ class ResearchCoreTests(unittest.TestCase):
         draft = ResearchDraft(title="Empty", summary="Empty", sources=(), claims=())
         with self.assertRaises(ValueError):
             self.core.run(self.request, StaticProvider(draft))
+
+    def test_oversize_request_is_rejected_before_provider_execution(self):
+        provider = StaticProvider(sample_draft())
+        request = ResearchRequest(
+            question="q" * 16_385, scope="bounded", author="test",
+            created_at="2026-12-05T00:00:00Z",
+        )
+        with self.assertRaisesRegex(ValueError, "request.question exceeds"):
+            self.core.run(request, provider)
+        self.assertEqual(provider.calls, 0)
+
+    def test_oversize_source_is_rejected_before_any_artifact_write(self):
+        draft = ResearchDraft(
+            title="Oversize", summary="Source exceeds the per-source bound.",
+            sources=(SourceMaterial(
+                uri="urn:test:oversize", media_type="text/plain",
+                captured_at="2026-12-05T00:00:00Z",
+                content="x" * (2 * 1024 * 1024 + 1),
+            ),),
+            claims=(ClaimDraft(statement="Claim.", evidence=(EvidenceDraft(
+                source_index=0, relation=EvidenceRelation.SUPPORTS,
+                locator="line 1", rationale="The source supports the claim.",
+            ),)),),
+        )
+        before = tuple(self.store.storage_dir.glob("art_*.json"))
+        with self.assertRaisesRegex(ValueError, "exceeds"):
+            self.core.run(self.request, StaticProvider(draft))
+        self.assertEqual(tuple(self.store.storage_dir.glob("art_*.json")), before)
+
+    def test_non_scalar_unicode_is_rejected_before_artifact_write(self):
+        draft = ResearchDraft(
+            title="Invalid Unicode", summary="Invalid source bytes.",
+            sources=(SourceMaterial(
+                uri="urn:test:unicode", media_type="text/plain",
+                captured_at="2026-12-05T00:00:00Z", content="bad" + chr(0xD800),
+            ),),
+            claims=(ClaimDraft(statement="Claim.", evidence=(EvidenceDraft(
+                source_index=0, relation=EvidenceRelation.SUPPORTS,
+                locator="line 1", rationale="A rationale.",
+            ),)),),
+        )
+        before = tuple(self.store.storage_dir.glob("art_*.json"))
+        with self.assertRaisesRegex(ValueError, "invalid Unicode"):
+            self.core.run(self.request, StaticProvider(draft))
+        self.assertEqual(tuple(self.store.storage_dir.glob("art_*.json")), before)
 
 
 if __name__ == "__main__":
