@@ -17,6 +17,8 @@ Environment=FORSELL_RESEARCH_BACKEND_SOCKET=/run/forsell-research/control.sock
 EnvironmentFile=/etc/forsell/research.env
 ExecStartPre=/usr/bin/test -r /etc/frontier-tcb/backend.json
 ExecStartPre=/usr/bin/test -S /run/frontier-tcb/control.sock
+ExecStartPre=/usr/bin/test -d /var/lib/forsell/research
+ExecStartPre=/usr/bin/test -w /var/lib/forsell/research
 ExecStart=/usr/bin/python3 -m forsell_control.research_backend_daemon
 Restart=on-failure
 RestartSec=2s
@@ -26,6 +28,7 @@ TasksMax=64
 MemoryMax=2G
 CPUQuota=200%
 LimitNOFILE=256
+LimitFSIZE=8M
 NoNewPrivileges=yes
 CapabilityBoundingSet=
 AmbientCapabilities=
