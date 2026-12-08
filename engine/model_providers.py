@@ -834,8 +834,8 @@ class MultiModelHypothesisResearchProvider:
     """
 
     def __init__(self, providers: dict[str, Any]):
-        if type(providers) is not dict or not 2 <= len(providers) <= 5:
-            raise ValueError("ensemble requires between two and five named providers")
+        if type(providers) is not dict or not 2 <= len(providers) <= 6:
+            raise ValueError("ensemble requires between two and six named cloud providers")
         if any(
             type(name) is not str or not name
             or not all(callable(getattr(provider, method, None)) for method in (
@@ -1069,11 +1069,14 @@ def hypothesis_provider_from_environment(
     if selected == "ensemble":
         if model is not None:
             raise ModelProviderError("set provider-specific model environment variables for ensemble mode")
-        raw_members = os.environ.get("FORESELL_ENSEMBLE_PROVIDERS", "openai,gemini")
+        raw_members = os.environ.get(
+            "FORESELL_ENSEMBLE_PROVIDERS",
+            "openai,anthropic,gemini,deepseek,qwen,grok",
+        )
         members = [item.strip().casefold() for item in raw_members.split(",") if item.strip()]
-        if len(members) != len(set(members)) or not 2 <= len(members) <= 5:
-            raise ModelProviderError("FORESELL_ENSEMBLE_PROVIDERS must name 2 to 5 unique providers")
-        if any(item not in {"openai", "anthropic", "gemini", "deepseek", "qwen", "grok", "ollama"} for item in members):
+        if len(members) != len(set(members)) or not 2 <= len(members) <= 6:
+            raise ModelProviderError("FORESELL_ENSEMBLE_PROVIDERS must name 2 to 6 unique cloud providers")
+        if any(item not in {"openai", "anthropic", "gemini", "deepseek", "qwen", "grok"} for item in members):
             raise ModelProviderError("ensemble contains an unsupported provider")
         providers = {
             name: hypothesis_provider_from_environment(
