@@ -14,9 +14,8 @@ use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
     net::SocketAddr,
-    os::unix::{fs::MetadataExt, net::UnixStream},
+    os::unix::{fs::MetadataExt, net::{Shutdown, UnixStream}},
     path::PathBuf,
-    process::{Command, Stdio},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -24,6 +23,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+#[cfg(test)]
+use std::process::{Command, Stdio};
 use subtle::ConstantTimeEq;
 use tokio::task::{JoinSet, spawn_blocking};
 
@@ -281,6 +282,7 @@ fn read_bounded_output<R: Read>(reader: R, limit: usize) -> std::io::Result<Vec<
     Ok(output)
 }
 
+#[cfg(test)]
 fn supervise_child_output(
     child: &mut std::process::Child,
     output_reader: thread::JoinHandle<std::io::Result<Vec<u8>>>,
@@ -351,89 +353,102 @@ fn supervise_child_output(
 
 fn run_research(
     input: Vec<u8>,
-    runtime_root: String,
-    workspace: String,
+    job_id: String,
+    backend_socket: PathBuf,
     acquire_literature: bool,
     cancelled: Arc<AtomicBool>,
 ) -> Result<Value, ApiError> {
-    let mut command = Command::new("/usr/bin/python3");
-    command
-        .arg("-m")
-        .arg("engine.hypothesis_cli")
-        .arg("-")
-        .arg("--artifact-dir")
-        .arg(workspace)
-        .current_dir(&runtime_root)
-        .env("PYTHONPATH", &runtime_root);
-    if !acquire_literature {
-        command.arg("--no-literature");
+    let input_value: Value = serde_json::from_slice(&input).map_err(|_| ApiError::bad_request())?;
+    if !input_value.is_object() {
+        return Err(ApiError::bad_request());
     }
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .map_err(|_| {
-            ApiError::new(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "RESEARCH_UNAVAILABLE",
-                "research runtime could not be started",
-            )
-        })?;
-
-    let child_stdout = child.stdout.take().ok_or_else(ApiError::unavailable)?;
-    let output_exceeded = Arc::new(AtomicBool::new(false));
-    let reader_exceeded = output_exceeded.clone();
-    let output_reader = thread::spawn(move || {
-        let output = read_bounded_output(child_stdout, MAX_RESEARCH_REPLY);
-        if !matches!(&output, Ok(bytes) if bytes.len() <= MAX_RESEARCH_REPLY) {
-            reader_exceeded.store(true, Ordering::Release);
-        }
-        output
+    let request = json!({
+        "schema": "FORESELL-RESEARCH-BACKEND-REQUEST-1",
+        "job_id": job_id,
+        "input": input_value,
+        "acquire_literature": acquire_literature,
     });
-
-    let write_result = child
-        .stdin
-        .as_mut()
-        .ok_or_else(ApiError::unavailable)?
-        .write_all(&input);
-    if write_result.is_err() {
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = output_reader.join();
-        return Err(ApiError::unavailable());
+    let mut request_bytes = serde_json::to_vec(&request).map_err(|_| ApiError::bad_request())?;
+    request_bytes.push(b'\\n');
+    if request_bytes.len() > MAX_RESEARCH_REQUEST {
+        return Err(ApiError::bad_request());
     }
-    drop(child.stdin.take());
 
-    let (status, output) = supervise_child_output(
-        &mut child,
-        output_reader,
-        output_exceeded,
-        &cancelled,
-        RESEARCH_TIMEOUT,
-        MAX_RESEARCH_REPLY,
-    )?;
-    if !status.success() {
-        return Err(ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "RESEARCH_FAILED",
-            "research provider or execution failed",
-        ));
+    let mut stream = UnixStream::connect(backend_socket).map_err(|_| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "RESEARCH_UNAVAILABLE",
+            "dedicated research backend is unavailable",
+        )
+    })?;
+    stream
+        .write_all(&request_bytes)
+        .map_err(|_| ApiError::unavailable())?;
+    let reader_stream = stream.try_clone().map_err(|_| ApiError::unavailable())?;
+    let output_reader = thread::spawn(move || read_bounded_output(reader_stream, MAX_RESEARCH_REPLY));
+    let started = Instant::now();
+    while !output_reader.is_finished() {
+        if cancelled.load(Ordering::Acquire) {
+            let _ = stream.shutdown(Shutdown::Both);
+            let _ = output_reader.join();
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "RESEARCH_CANCELLED",
+                "research job was cancelled",
+            ));
+        }
+        if started.elapsed() >= RESEARCH_TIMEOUT {
+            let _ = stream.shutdown(Shutdown::Both);
+            let _ = output_reader.join();
+            return Err(ApiError::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "RESEARCH_TIMEOUT",
+                "research execution exceeded its time limit",
+            ));
+        }
+        thread::sleep(Duration::from_millis(50));
     }
-    if output.is_empty() {
+    let output = output_reader
+        .join()
+        .map_err(|_| ApiError::unavailable())?
+        .map_err(|_| ApiError::unavailable())?;
+    if output.is_empty() || output.len() > MAX_RESEARCH_REPLY {
         return Err(ApiError::new(
             StatusCode::BAD_GATEWAY,
             "INVALID_RESEARCH_RESULT",
-            "research runtime returned an invalid result",
+            "research backend returned an empty or oversized result",
         ));
     }
-    serde_json::from_slice(&output).map_err(|_| {
+    let result: Value = serde_json::from_slice(&output).map_err(|_| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
             "INVALID_RESEARCH_RESULT",
-            "research runtime returned an invalid result",
+            "research backend returned invalid JSON",
         )
-    })
+    })?;
+    if result.get("schema").and_then(Value::as_str)
+        == Some("FORESELL-RESEARCH-BACKEND-ERROR-1")
+    {
+        let code = result.get("code").and_then(Value::as_str).unwrap_or("RESEARCH_FAILED");
+        let message = result.get("message").and_then(Value::as_str)
+            .unwrap_or("research backend rejected the job");
+        let status = if code == "RESEARCH_TIMEOUT" {
+            StatusCode::GATEWAY_TIMEOUT
+        } else if code == "BACKEND_BUSY" || code == "BACKEND_NOT_CONFIGURED" {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::BAD_GATEWAY
+        };
+        return Err(ApiError::new(status, code, message));
+    }
+    if !result.is_object() {
+        return Err(ApiError::new(
+            StatusCode::BAD_GATEWAY,
+            "INVALID_RESEARCH_RESULT",
+            "research backend result must be a JSON object",
+        ));
+    }
+    Ok(result)
 }
 
 async fn create_research(
@@ -646,16 +661,16 @@ async fn research_worker(store: Arc<JobStore>) {
                 let mut completion =
                     ResearchWorkerCompletion::new(worker_store.clone(), job_id.clone());
                 let input = serde_json::to_vec(&record.request);
-                let runtime_root = env::var("FORSELL_RUNTIME_ROOT")
-                    .unwrap_or_else(|_| "/opt/forsell/current".to_string());
-                let workspace = env::var("FORSELL_RESEARCH_WORKSPACE")
-                    .unwrap_or_else(|_| "/var/lib/forsell/research".to_string());
+                let backend_socket = PathBuf::from(
+                    env::var("FORSELL_RESEARCH_BACKEND_SOCKET")
+                        .unwrap_or_else(|_| "/run/forsell-research/control.sock".to_string()),
+                );
                 let result = match input {
                     Ok(input) => spawn_blocking(move || {
                         run_research(
                             input,
-                            runtime_root,
-                            workspace,
+                            job_id.clone(),
+                            backend_socket,
                             record.acquire_literature,
                             cancelled,
                         )
