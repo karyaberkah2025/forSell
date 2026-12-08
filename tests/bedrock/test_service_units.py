@@ -38,3 +38,22 @@ def test_monitor_has_narrow_run_as_group_rule_for_launcher_cleanup():
     assert "/usr/local/sbin/bedrock-launch prep *" in policy
     assert "/usr/local/sbin/bedrock-launch start *" in policy
     assert "/usr/local/sbin/bedrock-launch destroy *" in policy
+
+
+
+def test_control_daemon_uses_atomic_release_and_requires_real_guest_images():
+    unit = (ROOT / "integrations" / "forsell" / "deploy" / "bedrock-control.service").read_text()
+    assert "WorkingDirectory=/opt/forsell/current" in unit
+    assert "Environment=PYTHONPATH=/opt/forsell/current" in unit
+    assert "ExecStartPre=/usr/bin/test -r /var/lib/bedrock/img/vmlinuz" in unit
+    assert "ExecStartPre=/usr/bin/test -r /var/lib/bedrock/img/initramfs.gz" in unit
+
+
+def test_host_installer_builds_locked_api_and_switches_validated_release_atomically():
+    installer = (ROOT / "integrations" / "forsell" / "deploy" / "install.sh").read_text()
+    assert "python3 scripts/verify_source_pins.py" in installer
+    assert "cargo build --locked --release --manifest-path" in installer
+    assert 'PYTHONPATH="$stage" python3 -m compileall -q' in installer
+    assert 'PYTHONPATH="$stage" python3 -c' in installer
+    assert 'mv -Tf "$next_link" "$APP_ROOT/current"' in installer
+    assert "bedrock-monitor-sudoers" in installer
