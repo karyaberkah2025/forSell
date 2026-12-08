@@ -576,7 +576,7 @@ try:
         "worker_pid": None,
         "worker_uid": remote.worker_uid,
         "worker_gid": remote.worker_gid,
-        "worker_execution": "NOT_EXERCISED",
+        "worker_execution": "NOT_VALIDATED",
         "run_id": run_id,
         "payload_digest": remote.identity.payload_digest,
         "payload_identity_match": True,
@@ -634,7 +634,7 @@ try:
         "observation": observation,
         "attestation_bundle": final.get("attestation_bundle"),
         "attestation_bundle_present": "attestation_bundle" in final,
-        "worker_execution": "NOT_EXERCISED",
+        "worker_execution": "NOT_VALIDATED",
         "restart_health": ping,
         "restart_prelaunch_verified": post_restart_prelaunch.get("verified") is True,
     }}
@@ -1422,10 +1422,10 @@ def main():
                 "original_owner_capability_restored": False,
                 "restart_capability_revoked": final.get("restart_capability_revoked") is True,
                 "autonomous_cleanup": "UNIT_INACTIVE_DEAD",
-                "worker_execution": "NOT_EXERCISED",
+                "worker_execution": "NOT_VALIDATED",
             }
             evidence["restart_recovery_contract"] = "REVOKE_AND_REAP_QUARANTINED"
-            evidence["status"] = "PASS"
+            evidence["status"] = "PASS_TCB_DAEMON_LIFECYCLE_ONLY"
             return
         evidence["rt66_daemon_restart_adoption"] = {
             "restart_health": final.get("restart_health"),
@@ -1462,7 +1462,7 @@ def main():
             raise RuntimeError("TCB did not authenticate persisted enrollment evidence")
         if final.get("restart_prelaunch_verified") is not True:
             raise RuntimeError("original backend capability was not restored after daemon restart")
-        evidence["status"] = "PASS"
+        evidence["status"] = "PASS_TCB_DAEMON_LIFECYCLE_ONLY"
     finally:
         active_exception = sys.exc_info()[0] is not None
         cleanup_errors: list[str] = []
