@@ -71,6 +71,18 @@ impl JobStore {
         let mut records = HashMap::new();
         for entry in fs::read_dir(&root).map_err(|_| "job directory unreadable")? {
             let path = entry.map_err(|_| "job directory unreadable")?.path();
+            let filename = path.file_name().and_then(|value| value.to_str()).unwrap_or("");
+            if filename.starts_with(".") && path.extension().and_then(|value| value.to_str()) == Some("tmp") {
+                let temporary_metadata = fs::symlink_metadata(&path)
+                    .map_err(|_| "temporary job record metadata unavailable")?;
+                if !temporary_metadata.file_type().is_file()
+                    || temporary_metadata.mode() & 0o077 != 0
+                {
+                    return Err("orphan temporary job record has unsafe type or permissions".into());
+                }
+                fs::remove_file(&path).map_err(|_| "orphan temporary job record cleanup failed")?;
+                continue;
+            }
             if path.extension().and_then(|v| v.to_str()) != Some("json") {
                 continue;
             }
@@ -379,6 +391,28 @@ mod tests {
         let restored = reopened.get(id).unwrap();
         assert_eq!(restored.status, "failed");
         assert_eq!(restored.error.unwrap().code, "INTERRUPTED_BY_RESTART");
+        fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn orphaned_atomic_write_temporary_files_are_cleaned_on_open() {
+        let path = std::env::temp_dir().join(format!(
+            "forsell-job-store-orphan-{}-{}",
+            std::process::id(),
+            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::create_dir(&path).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+        let orphan = path.join(".job-orphan.123.1.tmp");
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&orphan)
+            .unwrap();
+        let store = JobStore::open(path.clone()).unwrap();
+        assert!(!orphan.exists());
+        drop(store);
         fs::remove_dir_all(path).unwrap();
     }
 
