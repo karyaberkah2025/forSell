@@ -28,7 +28,7 @@ def load_request_bytes(raw_bytes: bytes) -> tuple[HypothesisResearchRequest, int
     if len(raw_bytes) > _MAX_REQUEST_BYTES:
         raise ValueError("hypothesis research request exceeds 64 KiB")
     payload = parse_json_strict(raw_bytes)
-    allowed = {"schema", "question", "scope", "author", "created_at", "max_iterations"}
+    allowed = {"schema", "question", "scope", "author", "created_at", "max_iterations", "polynomial_conjecture"}
     if (type(payload) is not dict
             or payload.get("schema") != "FORESELL-HYPOTHESIS-REQUEST-1"
             or set(payload) - allowed):
@@ -43,6 +43,7 @@ def load_request_bytes(raw_bytes: bytes) -> tuple[HypothesisResearchRequest, int
         scope=payload["scope"],
         author=payload.get("author", "forSell Research Core"),
         created_at=payload.get("created_at", ""),
+        polynomial_conjecture=payload.get("polynomial_conjecture"),
     )
     return request, maximum
 
@@ -88,6 +89,21 @@ def main(argv: list[str] | None = None) -> int:
                     acquire_literature=not args.no_literature,
                 )
                 report: dict[str, Any] = result.to_dict()
+                polynomial_request = request.polynomial_conjecture
+                if polynomial_request is not None:
+                    report["mathematical_research"] = core.research_polynomial_conjecture(
+                        polynomial_request.name,
+                        polynomial_request.training_examples,
+                        polynomial_request.validation_examples,
+                        polynomial_request.specification,
+                        config=polynomial_request.config,
+                        max_iterations=polynomial_request.max_iterations,
+                        max_counterexample_evaluations=(
+                            polynomial_request.max_counterexample_evaluations
+                        ),
+                        related_hypothesis_run_node_id="research-run:" + result.run_id,
+                        related_hypothesis_artifact_id=result.artifact_id,
+                    )
                 report["workspace_graph_nodes"] = len(core.graph_memory.list_nodes(limit=100_000))
                 report["graph_event_chain_valid"] = core.graph_memory.verify_event_chain() == ()
                 report["graph_projection_valid"] = core.graph_memory.verify_projection() == ()
