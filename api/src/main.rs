@@ -308,7 +308,7 @@ fn run_research(
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::from(stdout))
-        .stderr(Stdio::null())
+        .stderr(Stdio::inherit())
         .spawn()
         .map_err(|_| {
             ApiError::new(
