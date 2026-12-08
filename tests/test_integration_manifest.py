@@ -34,7 +34,7 @@ def test_manifest_describes_the_durable_asynchronous_research_api():
         "literature_acquisition_default": True,
         "literature_sources": ["Europe PMC", "arXiv"],
     }
-    assert "single-instance" in integration["api_limitation"]
+    assert "one API instance" in integration["api_limitation"]
     assert "distributed scheduling" in integration["api_limitation"]
 
 
@@ -42,8 +42,9 @@ def test_api_documentation_exposes_durable_job_lifecycle():
     readme = (ROOT / "api" / "README.md").read_text(encoding="utf-8")
 
     assert "POST /v1/research" in readme
-    assert "GET /v1/research/{job_id}" in readme
-    assert "DELETE /v1/research/{job_id}" in readme
+    assert "/v1/research/{job_id}" in readme
+    assert "| GET | /v1/research/{job_id} |" in readme
+    assert "| DELETE | /v1/research/{job_id} |" in readme
     assert "HTTP 202" in readme
     assert "256 queued/running jobs" in readme
     assert "30 days" in readme
