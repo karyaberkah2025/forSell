@@ -235,7 +235,7 @@ class QuranFoundationSearch:
                     },
                 ))
         return LiteratureSearchResult(
-            provider="Quran Foundation",
+            provider="Quran Foundation Hadith",
             query="Hadith linked to Qur'an " + ayah_key,
             total_hits=len(records),
             records=tuple(records),
@@ -287,7 +287,7 @@ class QuranFoundationSearch:
             },
         )
         return LiteratureSearchResult(
-            provider="Quran Foundation",
+            provider="Quran Foundation Tafsir",
             query=name + " on " + ayah_key,
             total_hits=1,
             records=(record,),
