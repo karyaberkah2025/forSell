@@ -130,6 +130,30 @@ class ExperimentRunnerTests(unittest.TestCase):
         self.assertAlmostEqual(execution.result["r_squared"], 1.0)
         self.assertAlmostEqual(execution.result["residual_sum_squares"], 0.0)
 
+    def test_ols_regression_centers_predictions_before_calculating_residuals(self):
+        perfect = self.request(
+            "statistics.linear_regression_ols.v1",
+            {"x": [1, 2, 3, 4], "y": [3, 5, 7, 9]},
+        )
+        self.assertEqual(perfect.status, "succeeded", perfect.error)
+        self.assertAlmostEqual(perfect.result["slope"], 2.0)
+        self.assertAlmostEqual(perfect.result["intercept"], 1.0)
+        self.assertAlmostEqual(perfect.result["residual_sum_squares"], 0.0)
+        self.assertAlmostEqual(perfect.result["r_squared"], 1.0)
+
+        residual_fit = self.request(
+            "statistics.linear_regression_ols.v1",
+            {"x": [1, 2, 3, 4], "y": [2, 5, 6, 9]},
+        )
+        self.assertEqual(residual_fit.status, "succeeded", residual_fit.error)
+        self.assertAlmostEqual(residual_fit.result["slope"], 2.2)
+        self.assertAlmostEqual(residual_fit.result["intercept"], 0.0)
+        self.assertAlmostEqual(residual_fit.result["residual_sum_squares"], 0.8)
+        self.assertAlmostEqual(residual_fit.result["r_squared"], 0.968)
+        self.assertAlmostEqual(
+            residual_fit.result["pearson_correlation"] ** 2, 0.968
+        )
+
     def test_seeded_permutation_test_is_reproducible(self):
         payload = {"group_a": [7, 8, 9, 10], "group_b": [1, 2, 3, 4]}
         first = self.request(
