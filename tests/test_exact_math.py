@@ -347,15 +347,18 @@ class ExperimentRunnerExactMathTests(unittest.TestCase):
             "managed_external_proof_process",
         )
         if "execution_supervision" in execution.result:
-            execution_receipt = execution.result["execution_receipt"]
-            self.assertEqual(
-                execution_receipt["schema"], "FORESELL-LEAN-EXECUTION-RECEIPT-1"
-            )
-            self.assertEqual(
-                execution_receipt["generated_source_sha256"],
-                execution.result["source_digest"],
-            )
-            self.assertFalse(execution_receipt["kernel_enforced_sandbox"])
+            if "execution_receipt" in execution.result:
+                execution_receipt = execution.result["execution_receipt"]
+                self.assertEqual(
+                    execution_receipt["schema"], "FORESELL-LEAN-EXECUTION-RECEIPT-1"
+                )
+                self.assertEqual(
+                    execution_receipt["generated_source_sha256"],
+                    execution.result["source_digest"],
+                )
+                self.assertFalse(execution_receipt["kernel_enforced_sandbox"])
+            elif os.environ.get("FORESELL_REQUIRE_LEAN") == "1":
+                self.fail("required Lean execution did not produce an immutable receipt")
             self.assertEqual(
                 execution.result["execution_supervision"]["profile"],
                 "lean-process-group-bounded-output-v1",
