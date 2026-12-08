@@ -1,7 +1,6 @@
 """Authenticated Unix-socket bridge from the BedRock API to the TCB-bound Research Core."""
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 import pwd
