@@ -389,6 +389,10 @@ class PolynomialConjectureEngine:
         related_hypothesis_run_node_id: str | None = None,
         related_hypothesis_artifact_id: str | None = None,
     ) -> PolynomialResearchResult:
+        require_tcb_raw = os.environ.get("FORESELL_REQUIRE_TCB_MATH", "0")
+        if require_tcb_raw not in {"0", "1"}:
+            raise ValueError("FORESELL_REQUIRE_TCB_MATH must be exactly 0 or 1")
+        require_tcb_math = require_tcb_raw == "1"
         if type(name) is not str or not name.strip() or len(name) > 400:
             raise ValueError("name must be a non-empty string of at most 400 characters")
         if type(training_examples) is not tuple or not training_examples:
@@ -485,6 +489,30 @@ class PolynomialConjectureEngine:
                 break
 
             final_certificate = certificate
+            tcb_execution = None
+            if require_tcb_math:
+                try:
+                    tcb_certificate, tcb_execution = _run_tcb_polynomial_verifier(
+                        self._core, program_ast, specification_ast,
+                    )
+                except Exception as exc:
+                    tcb_execution = {
+                        "status": "UNAVAILABLE",
+                        "execution_location": "aSelf_TCB_Lane_P",
+                        "error_type": type(exc).__name__,
+                        "reason": str(exc)[:1_000],
+                    }
+                iteration["tcb_execution"] = tcb_execution
+                if (
+                    tcb_execution.get("status") == "VERIFIED"
+                    and tcb_certificate != certificate
+                ):
+                    final_status = "TCB_VERIFIER_DISAGREEMENT"
+                    termination_reason = (
+                        "aSelf Lane P exact normalization differs from the host certificate; "
+                        "the theorem is withheld"
+                    )
+                    break
             proof = self._core.prove_program_equivalence(
                 f"{name} / formal check {index + 1}",
                 candidate,
@@ -499,21 +527,43 @@ class PolynomialConjectureEngine:
             if verify_polynomial_identity_certificate(
                 program_ast, specification_ast, certificate,
             ):
-                if proof["proved"] is True:
+                if require_tcb_math and (
+                    type(tcb_execution) is not dict
+                    or tcb_execution.get("status") != "VERIFIED"
+                ):
+                    final_status = "TCB_UNAVAILABLE"
+                    termination_reason = (
+                        "the host exact normalizer and Lean are not accepted as theorem evidence "
+                        "because the required aSelf Lane P TCB execution was unavailable"
+                    )
+                elif proof["proved"] is True:
                     final_status = "THEOREM_PROVED"
-                    proof_method = "lean4_mathlib_kernel"
-                    termination_reason = "Lean kernel accepted the generated polynomial identity"
+                    proof_method = (
+                        "aself_lane_p_exact_polynomial_normalization+lean_host_corroboration"
+                        if require_tcb_math else "lean4_mathlib_kernel"
+                    )
+                    termination_reason = (
+                        "aSelf Lane P independently normalized the polynomial identity; "
+                        "Lean also corroborated it on the host"
+                        if require_tcb_math
+                        else "Lean kernel accepted the generated polynomial identity"
+                    )
                 elif proof["status"] in {
                     "backend_unavailable", "backend_error", "timed_out", "unsupported_toolchain",
                 }:
-                    # The independent exact normalizer is itself a proof procedure
-                    # for this restricted polynomial grammar. Preserve the Lean
-                    # failure as provenance; never relabel it as a Lean proof.
+                    # The exact normalizer is accepted only when its required execution
+                    # location (Lane P TCB in production mode) supplied a verified receipt.
                     final_status = "THEOREM_PROVED"
-                    proof_method = "independent_exact_polynomial_normalization"
+                    proof_method = (
+                        "aself_lane_p_exact_polynomial_normalization"
+                        if require_tcb_math else "independent_exact_polynomial_normalization"
+                    )
                     termination_reason = (
-                        "independent exact polynomial normalization proved the identity; "
-                        "Lean corroboration was unavailable"
+                        "aSelf Lane P exact normalization proved the identity; "
+                        "host Lean corroboration was unavailable"
+                        if require_tcb_math
+                        else "independent exact polynomial normalization proved the identity; "
+                             "Lean corroboration was unavailable"
                     )
                 else:
                     final_status = "VERIFIER_DISAGREEMENT"
@@ -582,6 +632,11 @@ class PolynomialConjectureEngine:
             "phenomenon, that source data are true, or that a physical/clinical experiment occurred. "
             "Finite training and validation examples alone never establish universal equivalence."
         )
+        if require_tcb_math and final_status == "TCB_UNAVAILABLE":
+            what_was_not_proved += (
+                " The required aSelf Lane P TCB execution did not complete with a verified "
+                "attestation; therefore no theorem is accepted in this run."
+            )
         retracted_candidates: list[dict[str, Any]] = []
         new_counterexamples: list[dict[str, Any]] = []
         candidate_changes: list[dict[str, Any]] = []
@@ -651,6 +706,14 @@ class PolynomialConjectureEngine:
             "related_hypothesis_artifact_id": related_hypothesis_artifact_id,
             "status": final_status,
             "proof_method": proof_method,
+            "execution_requirement": (
+                "aSelf_TCB_Lane_P_required" if require_tcb_math
+                else "host_exact_normalization_allowed"
+            ),
+            "tcb_executions": [
+                item["tcb_execution"] for item in iterations
+                if type(item.get("tcb_execution")) is dict
+            ],
             "theorem_statement": theorem_statement,
             "conjecture_statement": conjecture_statement,
             "candidate_expression": final_program_text,
@@ -697,10 +760,13 @@ class PolynomialConjectureEngine:
                 "artifact_id": artifact_id,
                 "status": final_status,
                 "proof_method": proof_method,
+                "execution_requirement": payload["execution_requirement"],
+                "tcb_executions": payload["tcb_executions"],
                 "theorem_statement": theorem_statement,
                 "termination_reason": termination_reason,
                 "formal_proof_artifact_id": payload["formal_proof_artifact_id"],
                 "execution_receipt_sha256": payload["execution_receipt_sha256"],
+                "tcb_execution_count": len(payload["tcb_executions"]),
                 "counterexamples_added": payload["counterexamples_added"],
                 "iteration_count": len(iterations),
                 "delta_new_count": len(research_delta["NEW"]),
@@ -718,6 +784,20 @@ class PolynomialConjectureEngine:
                     {"hypothesis_artifact_id": related_hypothesis_artifact_id},
                 )
             for item in iterations:
+                tcb_record = item.get("tcb_execution")
+                if type(tcb_record) is dict and tcb_record.get("status") == "VERIFIED":
+                    tcb_node_id = "polynomial-tcb-execution:" + tcb_record["run_id"]
+                    memory.append_node(
+                        tcb_node_id, "aSelf_tcb_execution",
+                        {**tcb_record, "polynomial_research_artifact_id": artifact_id},
+                    )
+                    memory.append_edge(
+                        "polynomial-research-tcb:" + hashlib.sha256(
+                            (artifact_id + "\\0" + tcb_record["run_id"]).encode("utf-8")
+                        ).hexdigest(),
+                        graph_node_id, tcb_node_id, "EXECUTED_IN_ASELF_TCB",
+                        {"attestation_artifact_id": tcb_record["tcb_attestation_artifact_id"]},
+                    )
                 synthesis_id = item["synthesis_artifact_id"]
                 memory.append_edge(
                     "polynomial-research-synthesis:" + hashlib.sha256(
