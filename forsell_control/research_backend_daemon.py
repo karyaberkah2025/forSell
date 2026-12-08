@@ -5,10 +5,12 @@ import json
 import os
 from pathlib import Path
 import pwd
+import re
 import select
 import signal
 import socket
 import socketserver
+import stat
 import struct
 import subprocess
 import tempfile
@@ -25,7 +27,7 @@ _MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 _MAX_STDERR_BYTES = 64 * 1024
 _MAX_RUNTIME_SECONDS = 300
 _MAX_ACTIVE_JOBS = 2
-_JOB_ID_RE = __import__("re").compile(r"job-[0-9a-f]{32}", __import__("re").ASCII)
+_JOB_ID_RE = re.compile(r"job-[0-9a-f]{32}", re.ASCII)
 _ACTIVE_JOBS = threading.BoundedSemaphore(_MAX_ACTIVE_JOBS)
 
 
@@ -151,8 +153,13 @@ def _run_cli(
     if not runtime_root.is_dir() or not workspace.is_absolute():
         raise ResearchBackendError("BACKEND_NOT_CONFIGURED", "research runtime/workspace paths are invalid")
     workspace.mkdir(parents=True, exist_ok=True, mode=0o700)
-    workspace_stat = workspace.stat()
-    if workspace_stat.st_uid != os.getuid() or (workspace_stat.st_mode & 0o077):
+    workspace_stat = workspace.lstat()
+    if (
+        not stat.S_ISDIR(workspace_stat.st_mode)
+        or stat.S_ISLNK(workspace_stat.st_mode)
+        or workspace_stat.st_uid != os.getuid()
+        or (workspace_stat.st_mode & 0o077)
+    ):
         raise ResearchBackendError(
             "BACKEND_NOT_CONFIGURED",
             "research workspace must be owned by frontier-backend and private (0700)",
@@ -318,5 +325,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    import stat
     raise SystemExit(main())
