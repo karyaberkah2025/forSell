@@ -214,8 +214,10 @@ def _lane_p_main(payload: Any) -> dict[str, Any]:
 
 if __name__ == "__main__":
     try:
+        if "FRONTIER_INPUT" not in globals():
+            raise ExactPolynomialError("trusted Lane P bootstrap did not bind the sealed input")
         print(json.dumps(
-            _lane_p_main(FRONTIER_INPUT),
+            _lane_p_main(globals()["FRONTIER_INPUT"]),
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
         ))
     except Exception as exc:
