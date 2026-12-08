@@ -22,10 +22,9 @@ from engine.hypothesis_engine import HypothesisResearchRequest
 _MAX_REQUEST_BYTES = 64 * 1024
 
 
-def load_request(path: Path) -> tuple[HypothesisResearchRequest, int]:
-    if not isinstance(path, Path):
-        raise TypeError("request path must be a Path")
-    raw_bytes = path.read_bytes()
+def load_request_bytes(raw_bytes: bytes) -> tuple[HypothesisResearchRequest, int]:
+    if type(raw_bytes) is not bytes:
+        raise TypeError("hypothesis request payload must be bytes")
     if len(raw_bytes) > _MAX_REQUEST_BYTES:
         raise ValueError("hypothesis research request exceeds 64 KiB")
     payload = parse_json_strict(raw_bytes)
@@ -46,6 +45,16 @@ def load_request(path: Path) -> tuple[HypothesisResearchRequest, int]:
         created_at=payload.get("created_at", ""),
     )
     return request, maximum
+
+
+def load_request(path: Path) -> tuple[HypothesisResearchRequest, int]:
+    if not isinstance(path, Path):
+        raise TypeError("request path must be a Path")
+    if str(path) == "-":
+        raw_bytes = sys.stdin.buffer.read(_MAX_REQUEST_BYTES + 1)
+    else:
+        raw_bytes = path.read_bytes()
+    return load_request_bytes(raw_bytes)
 
 
 def main(argv: list[str] | None = None) -> int:
