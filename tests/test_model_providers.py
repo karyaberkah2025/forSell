@@ -320,6 +320,18 @@ class MultiModelResearchProviderTests(unittest.TestCase):
             def propose_hypotheses(self, request, knowledge_context):
                 raise RuntimeError("provider unavailable")
 
+            def design_experiments(self, *args):
+                return ()
+
+            def evaluate_results(self, *args):
+                return ()
+
+            def adversarial_critique(self, *args):
+                return ()
+
+            def revise_hypotheses(self, *args):
+                return ()
+
         class Healthy(Member):
             def propose_hypotheses(self, request, knowledge_context):
                 return ()
