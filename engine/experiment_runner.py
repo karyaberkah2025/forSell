@@ -14,6 +14,7 @@ from decimal import Decimal, InvalidOperation
 from fractions import Fraction
 import hashlib
 import math
+import os
 import platform
 import random
 import re
@@ -39,6 +40,11 @@ MAX_MATRIX_MULTIPLICATIONS = 2_000_000
 MAX_EXPERIMENT_PROTOCOL_BYTES = 16_384
 MAX_EXPERIMENT_COMPUTATION_UNITS = 2_000_000
 MAX_PBE_SYNTHESIS_EXAMPLE_EVALUATIONS = 5_000_000
+_TCB_REQUIRED_PROOF_METHODS = frozenset({
+    "math.proof.polynomial_identity.v1",
+    "math.proof.verify_certificate.v1",
+    "math.proof.lean4_mathlib.v1",
+})
 
 
 class ExperimentRequestError(ValueError):
@@ -901,7 +907,12 @@ class ExperimentRunner:
         self._methods: dict[str, ExperimentMethod] = dict(self._builtin_methods)
 
     def methods(self) -> tuple[str, ...]:
-        return tuple(sorted(self._methods))
+        methods = set(self._methods)
+        if os.environ.get("FORESELL_REQUIRE_TCB_MATH") == "1":
+            # Host-side proof adapters must not be offered as executable research
+            # methods when production theorem acceptance requires aSelf Lane P.
+            methods.difference_update(_TCB_REQUIRED_PROOF_METHODS)
+        return tuple(sorted(methods))
 
     def register_method(self, name: str, method: ExperimentMethod) -> None:
         """Register trusted application code; never expose this as a user-spec import hook."""
@@ -937,6 +948,14 @@ class ExperimentRunner:
         execution_isolation: dict[str, Any] = {"profile": "not_started", "isolated": False}
         status = "succeeded"
         try:
+            if (
+                os.environ.get("FORESELL_REQUIRE_TCB_MATH") == "1"
+                and request.method in _TCB_REQUIRED_PROOF_METHODS
+            ):
+                raise ExperimentRequestError(
+                    "host-side proof methods are disabled when FORESELL_REQUIRE_TCB_MATH=1; "
+                    "use the aSelf Lane P-backed polynomial research workflow"
+                )
             method = self._methods.get(request.method)
             if method is None:
                 raise ExperimentRequestError("method is not registered; arbitrary imports and source execution are disabled")
