@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("request", type=Path, help="FORESELL-HYPOTHESIS-REQUEST-1 JSON file")
     parser.add_argument("--artifact-dir", required=True, type=Path,
                         help="persistent content-addressed Research Core workspace")
-    parser.add_argument("--provider", choices=("openai", "anthropic", "deepseek", "gemini", "qwen", "grok", "ollama"),
+    parser.add_argument("--provider", choices=("openai", "anthropic", "deepseek", "gemini", "qwen", "grok", "ollama", "ensemble"),
                         help="reasoning provider or local Ollama; defaults to FORESELL_REASONING_PROVIDER")
     parser.add_argument("--model", help="provider model ID; defaults to provider environment")
     parser.add_argument("--max-iterations", type=int,
@@ -73,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-literature", action="store_true",
                         help="disable automatic Europe PMC and arXiv acquisition")
     args = parser.parse_args(argv)
+    if args.provider == "ensemble" and args.model is not None:
+        parser.error("--model cannot be used with ensemble; configure each provider model in its environment variable")
 
     try:
         request, file_iterations = load_request(args.request)
