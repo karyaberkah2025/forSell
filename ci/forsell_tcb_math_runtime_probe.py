@@ -517,13 +517,13 @@ import sandbox.execution_backend as _execution_backend
 _original_clone3_launcher = _execution_backend.launch_with_native_clone3
 
 def _clone3_diagnostics(kwargs):
-    diagnostics = {
+    diagnostics = {{
         "uid": os.getuid(),
         "euid": os.geteuid(),
         "gid": os.getgid(),
         "egid": os.getegid(),
         "groups": os.getgroups(),
-    }
+    }}
     try:
         fd = kwargs["cgroup_fd"]
         target = os.readlink("/proc/self/fd/" + str(fd))
@@ -532,29 +532,29 @@ def _clone3_diagnostics(kwargs):
         root_stat = os.stat(target, follow_symlinks=False)
         procs_path = Path(target) / "cgroup.procs"
         procs_stat = procs_path.stat(follow_symlinks=False)
-        diagnostics["cgroup_directory"] = {
+        diagnostics["cgroup_directory"] = {{
             "uid": root_stat.st_uid,
             "gid": root_stat.st_gid,
             "mode": oct(stat.S_IMODE(root_stat.st_mode)),
-        }
-        diagnostics["cgroup_procs"] = {
+        }}
+        diagnostics["cgroup_procs"] = {{
             "uid": procs_stat.st_uid,
             "gid": procs_stat.st_gid,
             "mode": oct(stat.S_IMODE(procs_stat.st_mode)),
             "writable_by_backend": os.access(
                 procs_path, os.W_OK, effective_ids=True,
             ),
-        }
+        }}
     except Exception as exc:
         diagnostics["cgroup_inspection_error"] = type(exc).__name__ + ": " + str(exc)
     try:
-        diagnostics["process_hardening"] = {
+        diagnostics["process_hardening"] = {{
             line.split(":", 1)[0]: line.split(":", 1)[1].strip()
             for line in Path("/proc/self/status").read_text(encoding="ascii").splitlines()
             if line.startswith((
                 "CapInh:", "CapPrm:", "CapEff:", "CapBnd:", "CapAmb:", "NoNewPrivs:",
             ))
-        }
+        }}
     except OSError as exc:
         diagnostics["process_status_error"] = type(exc).__name__ + ": " + str(exc)
     return diagnostics
