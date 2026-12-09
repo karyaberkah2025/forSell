@@ -181,7 +181,17 @@ jobs:
           set -euo pipefail
           evidence_file="/tmp/forsell-tcb-math-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.json"
           python_bin="$(command -v python)"
-          sudo env FRONTIER_TCB_RUNTIME_EVIDENCE="$evidence_file" "$python_bin" ci/forsell_tcb_math_runtime_probe.py
+          sudo env \
+            FRONTIER_TCB_RUNTIME_EVIDENCE="$evidence_file" \
+            FRONTIER_BWRAP_PATH="$FRONTIER_BWRAP_PATH" \
+            FRONTIER_BWRAP_SHA256="$FRONTIER_BWRAP_SHA256" \
+            FRONTIER_BWRAP_ST_DEV="$FRONTIER_BWRAP_ST_DEV" \
+            FRONTIER_BWRAP_ST_INO="$FRONTIER_BWRAP_ST_INO" \
+            FRONTIER_BWRAP_PACKAGE="$FRONTIER_BWRAP_PACKAGE" \
+            FRONTIER_BWRAP_PACKAGE_VERSION="$FRONTIER_BWRAP_PACKAGE_VERSION" \
+            FRONTIER_BWRAP_PACKAGE_ARCH="$FRONTIER_BWRAP_PACKAGE_ARCH" \
+            FRONTIER_BWRAP_ANCHOR_METHOD="$FRONTIER_BWRAP_ANCHOR_METHOD" \
+            "$python_bin" ci/forsell_tcb_math_runtime_probe.py
           sudo chmod 0644 "$evidence_file"
           python3 - "$evidence_file" <<'PY'
           import json
