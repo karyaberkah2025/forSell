@@ -447,7 +447,7 @@ fn run_research(
         } else {
             StatusCode::BAD_GATEWAY
         };
-        return Err(ApiError::new(status, code, message));
+        return Err(ApiError::new(status, code.to_owned(), message.to_owned()));
     }
     if !result.is_object() {
         return Err(ApiError::new(
