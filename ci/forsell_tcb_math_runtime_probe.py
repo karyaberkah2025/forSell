@@ -38,6 +38,10 @@ RUNUSER = shutil.which("runuser") or next(
     (candidate for candidate in ("/usr/sbin/runuser", "/sbin/runuser") if Path(candidate).is_file()),
     None,
 )
+SETPRIV = shutil.which("setpriv") or next(
+    (candidate for candidate in ("/usr/bin/setpriv", "/bin/setpriv") if Path(candidate).is_file()),
+    None,
+)
 EVIDENCE = Path(os.environ.get(
     "FRONTIER_TCB_RUNTIME_EVIDENCE",
     "evidence/github_actions_tcb_runtime_deployment.json",
@@ -1037,8 +1041,8 @@ def main():
     sys.path.insert(0, str(REPO))
     if os.geteuid() != 0:
         raise RuntimeError("must run as root")
-    if RUNUSER is None:
-        raise RuntimeError("util-linux runuser is required for distinct-UID runtime probes")
+    if RUNUSER is None or SETPRIV is None:
+        raise RuntimeError("util-linux runuser and setpriv are required for distinct-UID runtime probes")
     if not Path("/run/systemd/system").is_dir():
         raise RuntimeError("BLOCKED: systemd is not PID 1 on this runner")
     if not Path("/sys/fs/cgroup/cgroup.controllers").is_file():
@@ -1518,7 +1522,15 @@ def main():
                 )
             backend_env[name] = value
         backend_proc = subprocess.Popen(
-            [RUNUSER, "-u", "frontier-backend", "--", str(python), str(backend_script)],
+            [
+                SETPRIV,
+                "--reuid", str(backend.pw_uid),
+                "--regid", str(backend.pw_gid),
+                "--clear-groups",
+                "--no-new-privs",
+                "--",
+                str(python), str(backend_script),
+            ],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, encoding="utf-8", errors="replace", env=backend_env,
         )
