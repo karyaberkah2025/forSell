@@ -485,7 +485,7 @@ def wait_socket(socket_path: Path, service: str, timeout=30):
 def backend_probe_source(repo_path: Path, runtime: Path, ready: Path,
                          go: Path, final_path: Path, run_id: str) -> str:
     return f'''from __future__ import annotations
-import atexit, ctypes, json, os, select, sys, time, hashlib
+import atexit, ctypes, fcntl, json, os, select, stat, sys, time, hashlib
 from pathlib import Path
 # Match the production systemd unit's NoNewPrivileges=yes contract. The
 # setuid-root launcher must therefore execute with the backend UID/GID intact.
@@ -510,6 +510,68 @@ lane_executor = LanePExecutor.from_host(artifact_store)
 backend = lane_executor.backend
 client = backend.tcb_client
 assert client is not None
+
+# Capture the actual cgroup descriptor and process credentials at the exact
+# clone3 boundary; no aSelf source is patched and no access checks are relaxed.
+import sandbox.execution_backend as _execution_backend
+_original_clone3_launcher = _execution_backend.launch_with_native_clone3
+
+def _clone3_diagnostics(kwargs):
+    diagnostics = {
+        "uid": os.getuid(),
+        "euid": os.geteuid(),
+        "gid": os.getgid(),
+        "egid": os.getegid(),
+        "groups": os.getgroups(),
+    }
+    try:
+        fd = kwargs["cgroup_fd"]
+        target = os.readlink("/proc/self/fd/" + str(fd))
+        diagnostics["cgroup_fd"] = target
+        diagnostics["cgroup_fd_flags"] = fcntl.fcntl(fd, fcntl.F_GETFL)
+        root_stat = os.stat(target, follow_symlinks=False)
+        procs_path = Path(target) / "cgroup.procs"
+        procs_stat = procs_path.stat(follow_symlinks=False)
+        diagnostics["cgroup_directory"] = {
+            "uid": root_stat.st_uid,
+            "gid": root_stat.st_gid,
+            "mode": oct(stat.S_IMODE(root_stat.st_mode)),
+        }
+        diagnostics["cgroup_procs"] = {
+            "uid": procs_stat.st_uid,
+            "gid": procs_stat.st_gid,
+            "mode": oct(stat.S_IMODE(procs_stat.st_mode)),
+            "writable_by_backend": os.access(
+                procs_path, os.W_OK, effective_ids=True,
+            ),
+        }
+    except Exception as exc:
+        diagnostics["cgroup_inspection_error"] = type(exc).__name__ + ": " + str(exc)
+    try:
+        diagnostics["process_hardening"] = {
+            line.split(":", 1)[0]: line.split(":", 1)[1].strip()
+            for line in Path("/proc/self/status").read_text(encoding="ascii").splitlines()
+            if line.startswith((
+                "CapInh:", "CapPrm:", "CapEff:", "CapBnd:", "CapAmb:", "NoNewPrivs:",
+            ))
+        }
+    except OSError as exc:
+        diagnostics["process_status_error"] = type(exc).__name__ + ": " + str(exc)
+    return diagnostics
+
+def _instrumented_clone3_launcher(**kwargs):
+    diagnostics = _clone3_diagnostics(kwargs)
+    try:
+        return _original_clone3_launcher(**kwargs)
+    except Exception as exc:
+        diagnostics["error"] = type(exc).__name__ + ": " + str(exc)
+        print(
+            "FORESELL_CLONE3_DIAGNOSTICS=" + json.dumps(diagnostics, sort_keys=True),
+            file=sys.stderr, flush=True,
+        )
+        raise
+
+_execution_backend.launch_with_native_clone3 = _instrumented_clone3_launcher
 
 # Exercise the exact production Lane P path: sealed artifact input, external
 # TCB enrollment, clone3 into the enrolled cgroup, Bubblewrap user namespace,
