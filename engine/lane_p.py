@@ -66,6 +66,13 @@ class LanePExecutor:
             require_external_tcb=True,
             **backend_options,
         )
+        # aSelf pins resource controls at the systemd Unit cgroup root while
+        # clone3 places the worker in its "init" leaf. Keep process-membership
+        # checks on the leaf but read memory/pids/CPU limits from the Unit root.
+        from engine.forsell_worker_evidence import ForSellLinuxOSEvidenceCollector
+        backend.evidence_collector = ForSellLinuxOSEvidenceCollector(
+            backend.evidence_collector,
+        )
         return cls(artifact_store, backend)
 
     @staticmethod
