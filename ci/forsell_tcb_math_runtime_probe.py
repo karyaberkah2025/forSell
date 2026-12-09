@@ -481,8 +481,15 @@ def wait_socket(socket_path: Path, service: str, timeout=30):
 def backend_probe_source(repo_path: Path, runtime: Path, ready: Path,
                          go: Path, final_path: Path, run_id: str) -> str:
     return f'''from __future__ import annotations
-import atexit, json, os, select, sys, time, hashlib
+import atexit, ctypes, json, os, select, sys, time, hashlib
 from pathlib import Path
+# Match the production systemd unit's NoNewPrivileges=yes contract. The
+# setuid-root launcher must therefore execute with the backend UID/GID intact.
+_libc = ctypes.CDLL(None, use_errno=True)
+if _libc.prctl(38, 1, 0, 0, 0) != 0:
+    raise OSError(ctypes.get_errno(), "PR_SET_NO_NEW_PRIVS failed")
+if os.getgroups():
+    raise RuntimeError("TCB backend probe must start without supplementary groups")
 sys.path.insert(0, {str(repo_path)!r})
 from engine.artifact_store import (
     ContentAddressedArtifactStore, canonicalize_to_bytes, parse_json_strict,
