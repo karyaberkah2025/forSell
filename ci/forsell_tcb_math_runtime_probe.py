@@ -565,6 +565,80 @@ _execution_backend.SandboxExecutionBackend._collect_worker_os_evidence = (
     _instrumented_collect_worker_evidence
 )
 
+_original_release_payload = (
+    _execution_backend.SandboxExecutionBackend._release_payload_after_admission
+)
+
+def _instrumented_release_payload(
+    self, process, worker_pidfd, collected_evidence, payload_frame, *, worker_gate_ready,
+):
+    print(
+        "FORESELL_PAYLOAD_RELEASE_ENTERED="
+        + json.dumps({
+            "worker_gate_ready": worker_gate_ready,
+            "evidence_keys": sorted(collected_evidence),
+            "payload_bytes": len(payload_frame) if type(payload_frame) is bytes else None,
+        }, sort_keys=True),
+        file=sys.stderr, flush=True,
+    )
+    try:
+        released = _original_release_payload(
+            self, process, worker_pidfd, collected_evidence, payload_frame,
+            worker_gate_ready=worker_gate_ready,
+        )
+        print(
+            "FORESELL_PAYLOAD_RELEASE_PASS=" + str(released),
+            file=sys.stderr, flush=True,
+        )
+        return released
+    except Exception as exc:
+        print(
+            "FORESELL_PAYLOAD_RELEASE_FAILED="
+            + json.dumps({
+                "error_type": type(exc).__name__,
+                "error": str(exc),
+                "traceback": _traceback.format_exc()[-4_000:],
+            }, sort_keys=True),
+            file=sys.stderr, flush=True,
+        )
+        raise
+
+_execution_backend.SandboxExecutionBackend._release_payload_after_admission = (
+    _instrumented_release_payload
+)
+
+_original_artifact_put = artifact_store.put
+
+def _instrumented_artifact_put(artifact_kind, raw_json):
+    if artifact_kind == "sandbox-os-evidence":
+        print(
+            "FORESELL_OS_EVIDENCE_ARTIFACT_PUT_ENTERED="
+            + repr(type(raw_json).__name__),
+            file=sys.stderr, flush=True,
+        )
+    try:
+        artifact_id = _original_artifact_put(artifact_kind, raw_json)
+        if artifact_kind == "sandbox-os-evidence":
+            print(
+                "FORESELL_OS_EVIDENCE_ARTIFACT_PUT_PASS=" + str(artifact_id),
+                file=sys.stderr, flush=True,
+            )
+        return artifact_id
+    except Exception as exc:
+        if artifact_kind == "sandbox-os-evidence":
+            print(
+                "FORESELL_OS_EVIDENCE_ARTIFACT_PUT_FAILED="
+                + json.dumps({
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                    "traceback": _traceback.format_exc()[-4_000:],
+                }, sort_keys=True),
+                file=sys.stderr, flush=True,
+            )
+        raise
+
+artifact_store.put = _instrumented_artifact_put
+
 def _clone3_diagnostics(kwargs):
     diagnostics = {{
         "uid": os.getuid(),
