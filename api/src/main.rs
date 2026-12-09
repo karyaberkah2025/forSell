@@ -76,16 +76,20 @@ fn default_acquire_literature() -> bool {
 
 struct ApiError {
     status: StatusCode,
-    code: &'static str,
-    message: &'static str,
+    code: String,
+    message: String,
 }
 
 impl ApiError {
-    fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
+    fn new(
+        status: StatusCode,
+        code: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
             status,
-            code,
-            message,
+            code: code.into(),
+            message: message.into(),
         }
     }
 
