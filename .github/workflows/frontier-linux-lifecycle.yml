@@ -220,6 +220,22 @@ jobs:
           print("ASELF_TCB_LANE_P_POLYNOMIAL_WORKER=PASS")
           print("ASELF_TCB_LANE_P_FULL_CEGIS_GRAPH_OBSIDIAN=PASS")
           PY
+      - name: Collect TCB failure diagnostics
+        if: failure()
+        run: |
+          set +e
+          echo "=== journal frontier-* (boot ini, 500 baris terakhir)"
+          sudo journalctl -b --no-pager -o short-precise \
+            -u 'frontier-tcb-runtime-*' -u 'frontier-wal-anchor-runtime-*' -u 'frontier-run@*' | tail -n 500
+          echo "=== journal seluruh sistem yang menyebut frontier, apparmor, seccomp"
+          sudo journalctl -b --no-pager -o short-precise | grep -i -E 'frontier|apparmor|seccomp|cgroup_delegate' | tail -n 300
+          echo "=== kernel: penolakan apparmor/audit"
+          sudo dmesg | grep -i -E 'apparmor|denied|audit|frontier' | tail -n 100
+          echo "=== unit template dan unit yang masih ada"
+          sudo systemctl cat 'frontier-run@.service'
+          sudo systemctl list-units --all --no-pager 'frontier-*'
+          echo "=== sisa file probe"
+          sudo ls -la /var/tmp/frontier-tcb-runtime-* /run/frontier-tcb 2>&1 | head -n 60
       - name: Stop delegated cgroup v2 test service
         if: always()
         run: |
