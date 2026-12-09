@@ -21,6 +21,7 @@ import os
 import pwd
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -239,6 +240,123 @@ class OwnedPath:
                     os.close(fd)
                 finally:
                     setattr(self, name, -1)
+
+
+def _probe_uid_process_snapshot(pid: int, expected_uid: int) -> dict | None:
+    """Return a race-resistant snapshot only for a process owned by this probe UID."""
+    proc = Path("/proc") / str(pid)
+    try:
+        status_text = (proc / "status").read_text(encoding="ascii", errors="strict")
+        status = {}
+        for line in status_text.splitlines():
+            if ":" in line:
+                key, value = line.split(":", 1)
+                status[key] = value.strip()
+        uid_fields = status.get("Uid", "").split()
+        if len(uid_fields) != 4 or not uid_fields[0].isascii() or not uid_fields[0].isdecimal():
+            return None
+        if int(uid_fields[0], 10) != expected_uid:
+            return None
+        stat_text = (proc / "stat").read_text(encoding="ascii", errors="strict")
+        stat_tail = stat_text.rsplit(")", 1)[1].split()
+        if len(stat_tail) <= 19:
+            return None
+        start_time = stat_tail[19]
+        cgroup_text = (proc / "cgroup").read_text(encoding="ascii", errors="replace")
+        cgroup = next(
+            (line.split("::", 1)[1] for line in cgroup_text.splitlines() if line.startswith("0::")),
+            "",
+        )
+        cmdline_raw = (proc / "cmdline").read_bytes()
+        cmdline = cmdline_raw.replace(b"\\x00", b" ").decode("utf-8", "replace").strip()
+        return {
+            "pid": pid,
+            "uid": expected_uid,
+            "start_time": start_time,
+            "state": status.get("State", ""),
+            "cgroup": cgroup,
+            "cmdline": cmdline[:1000],
+        }
+    except (FileNotFoundError, ProcessLookupError, PermissionError, OSError, IndexError, ValueError):
+        return None
+
+
+def _probe_uid_processes(expected_uid: int) -> list[dict]:
+    matches = []
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError as exc:
+        raise RuntimeError("cannot enumerate /proc during owned-account cleanup") from exc
+    for entry in entries:
+        if not entry.name.isascii() or not entry.name.isdecimal():
+            continue
+        snapshot = _probe_uid_process_snapshot(int(entry.name, 10), expected_uid)
+        if snapshot is not None:
+            matches.append(snapshot)
+    return sorted(matches, key=lambda item: item["pid"])
+
+
+def _signal_probe_uid_process(snapshot: dict, expected_uid: int, signum: int) -> None:
+    pid = snapshot["pid"]
+    current = _probe_uid_process_snapshot(pid, expected_uid)
+    if current is None or current["start_time"] != snapshot["start_time"]:
+        return
+    try:
+        os.kill(pid, signum)
+    except ProcessLookupError:
+        pass
+
+
+def _terminate_owned_uid_processes(name: str, expected_uid: int) -> dict:
+    """Stop only processes whose real UID belongs to an account created by this probe."""
+    initial = _probe_uid_processes(expected_uid)
+    units = sorted({
+        match.group(1)
+        for item in initial
+        for match in [
+            re.search(r"/system\\.slice/(frontier-run@run-[0-9a-f]{24}\\.service)(?:/|$)", item["cgroup"])
+        ]
+        if match is not None
+    })
+    stopped_units = []
+    for unit in units:
+        result = run(["systemctl", "stop", unit], check=False, timeout=15)
+        state = run(["systemctl", "is-active", unit], check=False, timeout=8)
+        if state.stdout.strip() in {"active", "activating", "deactivating", "reloading"}:
+            raise RuntimeError(
+                f"owned process {name} UID {expected_uid} remains in active run unit {unit}: "
+                f"stop_rc={result.returncode} state={state.stdout.strip()!r}"
+            )
+        stopped_units.append(unit)
+
+    remaining = _probe_uid_processes(expected_uid)
+    for item in remaining:
+        _signal_probe_uid_process(item, expected_uid, signal.SIGTERM)
+    deadline = time.monotonic() + 4.0
+    while time.monotonic() < deadline:
+        remaining = _probe_uid_processes(expected_uid)
+        if not remaining:
+            return {
+                "account": name, "uid": expected_uid, "initial_processes": initial,
+                "stopped_units": stopped_units, "remaining_processes": [],
+            }
+        time.sleep(0.05)
+
+    for item in remaining:
+        _signal_probe_uid_process(item, expected_uid, signal.SIGKILL)
+    deadline = time.monotonic() + 4.0
+    while time.monotonic() < deadline:
+        remaining = _probe_uid_processes(expected_uid)
+        if not remaining:
+            return {
+                "account": name, "uid": expected_uid, "initial_processes": initial,
+                "stopped_units": stopped_units, "remaining_processes": [],
+            }
+        time.sleep(0.05)
+    raise RuntimeError(
+        f"processes owned by probe account {name} UID {expected_uid} remain after "
+        f"SIGTERM/SIGKILL: {remaining!r}"
+    )
 
 
 def _open_directory_nofollow(path: Path) -> int:
@@ -2190,6 +2308,15 @@ def main():
                     )
             except Exception as exc:
                 cleanup_errors.append(f"unit {unit} cleanup failed: {type(exc).__name__}: {exc}")
+        for account_name, account_uid, _owner_marker in reversed(created_accounts):
+            try:
+                cleanup_result = _terminate_owned_uid_processes(account_name, account_uid)
+                evidence.setdefault("owned_account_process_cleanup", []).append(cleanup_result)
+            except Exception as exc:
+                cleanup_errors.append(
+                    f"account process cleanup failed for {account_name} UID {account_uid}: "
+                    f"{type(exc).__name__}: {exc}"
+                )
         try:
             reload_result = run(["systemctl", "daemon-reload"], check=False, timeout=15)
             if reload_result.returncode != 0:
