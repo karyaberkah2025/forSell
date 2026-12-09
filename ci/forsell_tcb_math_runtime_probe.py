@@ -506,10 +506,7 @@ from sandbox.systemd_tcb_client import TcbClientError
 runtime = Path({str(runtime)!r})
 artifact_store = ContentAddressedArtifactStore(runtime / "artifacts")
 atexit.register(artifact_store.close)
-lane_executor = LanePExecutor.from_host(
-    artifact_store,
-    workspace_root=runtime / "workspaces",
-)
+lane_executor = LanePExecutor.from_host(artifact_store)
 backend = lane_executor.backend
 client = backend.tcb_client
 assert client is not None
@@ -1528,6 +1525,9 @@ def main():
                 "--regid", str(backend.pw_gid),
                 "--clear-groups",
                 "--no-new-privs",
+                "--bounding-set=-all",
+                "--inh-caps=-all",
+                "--ambient-caps=-all",
                 "--",
                 str(python), str(backend_script),
             ],
