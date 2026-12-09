@@ -776,11 +776,11 @@ def _forsell_admission_trace(frame, event, arg):
             exc_type, exc_value, _trace = arg
             print(
                 "FORESELL_ADMISSION_EXCEPTION="
-                + json.dumps({
+                + json.dumps({{
                     "line": frame.f_lineno,
                     "type": exc_type.__name__,
                     "error": str(exc_value),
-                    "locals": {
+                    "locals": {{
                         name: type(value).__name__
                         for name, value in frame.f_locals.items()
                         if name in {
@@ -788,8 +788,8 @@ def _forsell_admission_trace(frame, event, arg):
                             "worker_seccomp_rules", "policy_manifest", "policy_digest",
                             "collected_evidence", "worker_pidfd", "worker_identity",
                         }
-                    },
-                }, sort_keys=True),
+                    }},
+                }}, sort_keys=True),
                 file=sys.stderr, flush=True,
             )
     return _forsell_admission_trace
