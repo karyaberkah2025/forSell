@@ -10,6 +10,8 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+#[cfg(test)]
+use std::process::{Command, Stdio};
 use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
@@ -23,8 +25,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-#[cfg(test)]
-use std::process::{Command, Stdio};
 use subtle::ConstantTimeEq;
 use tokio::task::{JoinSet, spawn_blocking};
 
@@ -385,7 +385,8 @@ fn run_research(
         .write_all(&request_bytes)
         .map_err(|_| ApiError::unavailable())?;
     let reader_stream = stream.try_clone().map_err(|_| ApiError::unavailable())?;
-    let output_reader = thread::spawn(move || read_bounded_output(reader_stream, MAX_RESEARCH_REPLY));
+    let output_reader =
+        thread::spawn(move || read_bounded_output(reader_stream, MAX_RESEARCH_REPLY));
     let started = Instant::now();
     while !output_reader.is_finished() {
         if cancelled.load(Ordering::Acquire) {
@@ -426,11 +427,14 @@ fn run_research(
             "research backend returned invalid JSON",
         )
     })?;
-    if result.get("schema").and_then(Value::as_str)
-        == Some("FORESELL-RESEARCH-BACKEND-ERROR-1")
-    {
-        let code = result.get("code").and_then(Value::as_str).unwrap_or("RESEARCH_FAILED");
-        let message = result.get("message").and_then(Value::as_str)
+    if result.get("schema").and_then(Value::as_str) == Some("FORESELL-RESEARCH-BACKEND-ERROR-1") {
+        let code = result
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or("RESEARCH_FAILED");
+        let message = result
+            .get("message")
+            .and_then(Value::as_str)
             .unwrap_or("research backend rejected the job");
         let status = if code == "RESEARCH_TIMEOUT" {
             StatusCode::GATEWAY_TIMEOUT
@@ -783,8 +787,10 @@ mod tests {
 
     #[test]
     fn research_jobs_use_the_dedicated_backend_socket_protocol() {
-        let socket_path = std::env::temp_dir()
-            .join(format!("forsell-research-backend-{}.sock", std::process::id()));
+        let socket_path = std::env::temp_dir().join(format!(
+            "forsell-research-backend-{}.sock",
+            std::process::id()
+        ));
         let _ = fs::remove_file(&socket_path);
         let listener = UnixListener::bind(&socket_path).unwrap();
         let server = thread::spawn(move || {
@@ -794,14 +800,8 @@ mod tests {
                 .read_line(&mut line)
                 .unwrap();
             let request: Value = serde_json::from_str(&line).unwrap();
-            assert_eq!(
-                request["schema"],
-                "FORESELL-RESEARCH-BACKEND-REQUEST-1"
-            );
-            assert_eq!(
-                request["job_id"],
-                "job-0123456789abcdef0123456789abcdef"
-            );
+            assert_eq!(request["schema"], "FORESELL-RESEARCH-BACKEND-REQUEST-1");
+            assert_eq!(request["job_id"], "job-0123456789abcdef0123456789abcdef");
             assert_eq!(request["input"]["question"], "a bounded test question");
             assert_eq!(request["acquire_literature"], false);
             stream
