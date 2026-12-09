@@ -91,6 +91,7 @@ def test_lane_p_factory_injects_the_forsell_adapter(monkeypatch):
         def __init__(self, artifact_store, **kwargs):
             observed["artifact_store"] = artifact_store
             observed["kwargs"] = kwargs
+            self.evidence_collector = object()
 
     class FakeClient:
         pass
@@ -108,3 +109,6 @@ def test_lane_p_factory_injects_the_forsell_adapter(monkeypatch):
     assert observed["artifact_store"] is store
     assert observed["kwargs"]["require_external_tcb"] is True
     assert observed["kwargs"]["tcb_client"] is client
+    from engine.forsell_worker_evidence import ForSellLinuxOSEvidenceCollector
+    assert isinstance(executor.backend.evidence_collector, ForSellLinuxOSEvidenceCollector)
+    assert executor.backend.evidence_collector.delegate is not None
