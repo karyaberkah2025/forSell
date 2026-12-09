@@ -335,7 +335,7 @@ class ResearchIntelligenceCore:
         model: str | None = None, max_iterations: int = 3,
         acquire_literature: bool = True,
     ):
-        """Run with a configured cloud BYOK provider or the six-provider ensemble."""
+        """Run with cloud BYOK, local Ollama, or the configured model ensemble."""
         from engine.model_providers import hypothesis_provider_from_environment
         provider = hypothesis_provider_from_environment(
             provider=provider_name, model=model,
