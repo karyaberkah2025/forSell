@@ -65,3 +65,36 @@ def test_os_evidence_rejects_non_tcb_cgroup_layout(tmp_path):
 
     with pytest.raises(RuntimeError, match="frontier-run Unit root with an init leaf"):
         collector.collect(123, leaf, object(), "run-" + "d" * 24)
+
+
+def test_resource_usage_reads_unit_root_not_init_leaf(tmp_path):
+    unit_root, leaf = _make_run_tree(tmp_path)
+    (unit_root / "memory.peak").write_text("123456\\n", encoding="ascii")
+    (unit_root / "cpu.stat").write_text("usage_usec 7654321\\n", encoding="ascii")
+
+    class _CaptureManager:
+        def __init__(self):
+            self.paths = []
+
+        @staticmethod
+        def resource_usage(path):
+            return {
+                "memory_bytes": int((path / "memory.peak").read_text().strip()),
+                "cpu_time_ms": int(
+                    (path / "cpu.stat").read_text().split()[1]
+                ) // 1000,
+            }
+
+        def remove(self, path):
+            self.paths.append(path)
+
+    from engine.forsell_worker_evidence import ForSellCgroupV2Manager
+
+    delegate = _CaptureManager()
+    manager = ForSellCgroupV2Manager(delegate)
+    assert manager.resource_usage(leaf) == {
+        "memory_bytes": 123456,
+        "cpu_time_ms": 7654,
+    }
+    assert not (leaf / "memory.peak").exists()
+    assert (unit_root / "memory.peak").is_file()
