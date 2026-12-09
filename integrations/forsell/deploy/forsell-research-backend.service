@@ -7,7 +7,6 @@ Requires=frontier-tcb.service
 Type=simple
 User=frontier-backend
 Group=frontier-backend
-SupplementaryGroups=bedrock-api frontier-tcb
 WorkingDirectory=/opt/forsell/current
 Environment=FORESELL_REASONING_PROVIDER=ensemble
 EnvironmentFile=/etc/forsell/research.env
@@ -50,7 +49,8 @@ MemoryDenyWriteExecute=yes
 SystemCallArchitectures=native
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RuntimeDirectory=forsell-research
-RuntimeDirectoryMode=0711
+RuntimeDirectoryGroup=bedrock-api
+RuntimeDirectoryMode=2710
 RuntimeDirectoryPreserve=yes
 ReadOnlyPaths=/etc/frontier-tcb/backend.json /etc/frontier-tcb/bubblewrap.env /etc/forsell/research.env
 ReadWritePaths=/var/lib/forsell-research /run/forsell-research
