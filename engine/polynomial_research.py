@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from itertools import islice, product
 import hashlib
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,7 @@ def _run_tcb_polynomial_verifier(core: Any, left: dict[str, Any], right: dict[st
         or result.cgroup_removed is not True
         or result.cleanup_error is not None
         or type(result.tcb_attestation_artifact_id) is not str
+        or re.fullmatch(r"[0-9a-f]{64}", result.tcb_attestation_artifact_id) is None
     ):
         raise RuntimeError(
             "aSelf Lane P did not return a complete verified TCB execution "
