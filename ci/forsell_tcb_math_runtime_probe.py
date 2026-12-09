@@ -489,18 +489,17 @@ from engine.artifact_store import (
 )
 from engine.exact_math import verify_polynomial_identity_certificate
 from engine.lane_p import LanePExecutor
-from sandbox.execution_backend import SandboxExecutionBackend
 from sandbox.payload_binding import create_sealed_payload_memfd
 from sandbox.systemd_tcb_client import TcbClientError
 
 runtime = Path({str(runtime)!r})
 artifact_store = ContentAddressedArtifactStore(runtime / "artifacts")
 atexit.register(artifact_store.close)
-backend = SandboxExecutionBackend(
+lane_executor = LanePExecutor.from_host(
     artifact_store,
     workspace_root=runtime / "workspaces",
-    require_external_tcb=True,
 )
+backend = lane_executor.backend
 client = backend.tcb_client
 assert client is not None
 
@@ -587,7 +586,7 @@ math_right = {{
         {{"op": "add", "args": [math_x, math_two]}},
     ],
 }}
-math_job = LanePExecutor(artifact_store, backend).execute(
+math_job = lane_executor.execute(
     math_worker_source,
     canonicalize_to_bytes({{"left": math_left, "right": math_right}}),
 )
