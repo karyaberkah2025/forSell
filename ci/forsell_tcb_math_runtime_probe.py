@@ -515,8 +515,40 @@ assert client is not None
 # clone3 boundary; no aSelf source is patched and no access checks are relaxed.
 import sandbox.execution_backend as _execution_backend
 import sandbox.clone3_enrollment as _clone3_module
+import traceback as _traceback
 _original_clone3_launcher = _execution_backend.launch_with_native_clone3
 _original_popen = _clone3_module.subprocess.Popen
+_original_collect_worker_evidence = (
+    _execution_backend.SandboxExecutionBackend._collect_worker_os_evidence
+)
+
+def _instrumented_collect_worker_evidence(
+    self, worker_pidfd, worker_identity, cgroup_leaf, evidence_run_id,
+):
+    try:
+        return _original_collect_worker_evidence(
+            self, worker_pidfd, worker_identity, cgroup_leaf, evidence_run_id,
+        )
+    except Exception as exc:
+        failure = {{
+            "run_id": evidence_run_id,
+            "worker_identity": worker_identity,
+            "worker_pidfd": worker_pidfd,
+            "cgroup_leaf": str(cgroup_leaf),
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+            "traceback": _traceback.format_exc()[-4_000:],
+        }}
+        print(
+            "FORESELL_WORKER_EVIDENCE_COLLECTION_FAILED="
+            + json.dumps(failure, sort_keys=True),
+            file=sys.stderr, flush=True,
+        )
+        raise
+
+_execution_backend.SandboxExecutionBackend._collect_worker_os_evidence = (
+    _instrumented_collect_worker_evidence
+)
 
 def _clone3_diagnostics(kwargs):
     diagnostics = {{
@@ -637,6 +669,18 @@ worker_diagnostics = {{
     "stdout": worker_stdout_text[-2_000:],
     "stderr": worker_stderr_text[-4_000:],
 }}
+for _artifact_kind, _artifact_id in (
+    ("supervisor-report", worker_result.report_artifact_id),
+    ("verification-result", worker_result.verification_artifact_id),
+):
+    try:
+        worker_diagnostics[_artifact_kind] = artifact_store.get(
+            _artifact_kind, _artifact_id,
+        )
+    except Exception as _artifact_error:
+        worker_diagnostics[_artifact_kind + "_read_error"] = (
+            type(_artifact_error).__name__ + ": " + str(_artifact_error)
+        )
 if not worker_lines:
     raise RuntimeError(
         "production Lane P worker produced no stdout; execution evidence: "
