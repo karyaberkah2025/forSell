@@ -574,11 +574,11 @@ def _instrumented_release_payload(
 ):
     print(
         "FORESELL_PAYLOAD_RELEASE_ENTERED="
-        + json.dumps({
+        + json.dumps({{
             "worker_gate_ready": worker_gate_ready,
             "evidence_keys": sorted(collected_evidence),
             "payload_bytes": len(payload_frame) if type(payload_frame) is bytes else None,
-        }, sort_keys=True),
+        }}, sort_keys=True),
         file=sys.stderr, flush=True,
     )
     try:
@@ -594,11 +594,11 @@ def _instrumented_release_payload(
     except Exception as exc:
         print(
             "FORESELL_PAYLOAD_RELEASE_FAILED="
-            + json.dumps({
+            + json.dumps({{
                 "error_type": type(exc).__name__,
                 "error": str(exc),
                 "traceback": _traceback.format_exc()[-4_000:],
-            }, sort_keys=True),
+            }}, sort_keys=True),
             file=sys.stderr, flush=True,
         )
         raise
@@ -628,11 +628,11 @@ def _instrumented_artifact_put(artifact_kind, raw_json):
         if artifact_kind == "sandbox-os-evidence":
             print(
                 "FORESELL_OS_EVIDENCE_ARTIFACT_PUT_FAILED="
-                + json.dumps({
+                + json.dumps({{
                     "error_type": type(exc).__name__,
                     "error": str(exc),
                     "traceback": _traceback.format_exc()[-4_000:],
-                }, sort_keys=True),
+                }}, sort_keys=True),
                 file=sys.stderr, flush=True,
             )
         raise
