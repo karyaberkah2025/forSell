@@ -253,8 +253,13 @@ class StopRecoveryCoordinator:
         try:
             self.cgroup_terminator()
         except Exception as exc:
+            # Preserve the low-level failure class and errno/message in the
+            # TCB diagnostic. The operation remains fail-closed; without this
+            # context a permission, stale-FD, and systemd-boundary failure are
+            # operationally indistinguishable.
+            detail = f"{type(exc).__name__}: {str(exc)[:384]}"
             raise StopRecoveryBlocked(
-                "pinned delegated cgroup termination request failed"
+                "pinned delegated cgroup termination request failed: " + detail
             ) from exc
 
     def _stored_stop_and_properties(

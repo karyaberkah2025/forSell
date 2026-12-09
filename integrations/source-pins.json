@@ -28,8 +28,8 @@
     },
     "aSelf": {
       "repository": "karyaberkah2025/aSelf",
-      "commit": "ab99212d5a4780bd3938eda6043a47dab61b68c6",
-      "tree": "07f8a82efe97d422f0436d1fff8fa04e9f7cf05b",
+      "commit": "adbb59eb29437111359ac0a6c5395c02f5ccf8a2",
+      "tree": "dc80d8a7cd93f2c596f074b4eb9ecf13674b360b",
       "files": {
         "vendor/aself/engine/artifact_store.py": "813db39718d66814ef7d93276a1e3464f00bcb3f",
         "verification/independent_report_verifier.py": "bc32dceb90fdf94331aae840b6d5f9219c911441",
@@ -63,7 +63,7 @@
         "sandbox/tcb_ed25519.py": "63616407ae5e63e632b102260bc174045c6133d3",
         "sandbox/tcb_receipt_model.py": "b9f91807aae25ffae64b92b0a6c7c6e21d5bc0cf",
         "sandbox/tcb_state_wal.py": "27445cd786faf7cf237c7994e819880f6dbdd270",
-        "sandbox/tcb_stop_recovery.py": "706c711a23f7deb440b1d56108c263d0ceacd7bb",
+        "sandbox/tcb_stop_recovery.py": "72a2113f5598488feafeafc97cf9509f21a5c962",
         "sandbox/worker_bootstrap.py": "96f2aab3158f9fba32cf9ce3905f30d07c7afb26",
         "sandbox/worker_process_identity.py": "a6a98cd71cd8cb9af0fb08635595183939dda93f",
         "policy/frontier-ci-userns.apparmor": "fc5e1d91e2aa1b1b7806a12604cf0344eb76b661",

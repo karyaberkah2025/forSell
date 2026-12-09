@@ -37,8 +37,8 @@
   "sources": {
     "aSelf": {
       "repository": "karyaberkah2025/aSelf",
-      "pinned_commit": "ab99212d5a4780bd3938eda6043a47dab61b68c6",
-      "pinned_tree": "07f8a82efe97d422f0436d1fff8fa04e9f7cf05b",
+      "pinned_commit": "adbb59eb29437111359ac0a6c5395c02f5ccf8a2",
+      "pinned_tree": "dc80d8a7cd93f2c596f074b4eb9ecf13674b360b",
       "imported_runtime": "sandbox/, systemd/, policy/, polkit/, verification/tcb_ed25519_verifier.py, complete ci/ probe suite and research/ worker-admission primitive probe",
       "imported_tests": "selected Lane P TCB, run-envelope, worker identity, cgroup, seccomp, WAL, attestation and recovery tests, native clone3 compiler/build regression",
       "lane_l": {
