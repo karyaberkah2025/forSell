@@ -14,6 +14,7 @@ The forSell-owned `HypothesisResearchEngine` is the research orchestrator. It is
 | Google Gemini | OpenAI-compatible Chat Completions | `FORESELL_GEMINI_API_KEY`, `FORESELL_GEMINI_MODEL`; optional `FORESELL_GEMINI_BASE_URL` |
 | Alibaba Qwen | OpenAI-compatible Chat Completions | `FORESELL_QWEN_API_KEY`, `FORESELL_QWEN_MODEL`, `FORESELL_QWEN_BASE_URL` |
 | xAI Grok | OpenAI-compatible Chat Completions | `FORESELL_GROK_API_KEY`, `FORESELL_GROK_MODEL`; optional `FORESELL_GROK_BASE_URL` |
+| Local Ollama | OpenAI-compatible Chat Completions | `FORESELL_OLLAMA_MODEL`; optional `FORESELL_OLLAMA_BASE_URL` and `FORESELL_OLLAMA_API_KEY` |
 
 Defaults currently used by the adapter:
 
@@ -21,6 +22,7 @@ Defaults currently used by the adapter:
 - Gemini OpenAI-compatible endpoint: `https://generativelanguage.googleapis.com/v1beta/openai`
 - Grok: `https://api.x.ai/v1`
 - Qwen deliberately has no default endpoint. Supply the real region- and Workspace-specific Model Studio compatibility URL.
+- Ollama defaults to `http://127.0.0.1:11434/v1`; `FORESELL_OLLAMA_MODEL` is required. Its API key is optional; plain HTTP is accepted only for loopback hosts.
 
 The compatibility adapter requests JSON-object output, requires the system instruction to explicitly request JSON, and locally validates the returned object against the task schema. It rejects truncated/non-stop responses and malformed or incorrectly typed JSON. JSON mode is not treated as a guarantee that every field is present or valid. The native GPT and Claude adapters also pass through local schema validation.
 
@@ -35,7 +37,7 @@ export FORESELL_ENSEMBLE_PROVIDERS=openai,gemini
 python -m engine.hypothesis_cli question.json --artifact-dir ./research-workspace --provider ensemble
 ```
 
-The default ensemble includes all six configured cloud providers: OpenAI/GPT, Anthropic/Claude, Gemini, DeepSeek, Qwen and Grok. `FORESELL_ENSEMBLE_PROVIDERS` can select a smaller panel of two to six providers. The ensemble is fail-closed: if one configured model fails, the stage fails rather than silently shrinking the panel. It merges independently proposed hypotheses, deduplicates identical executable plans, marks conflicting assessments inconclusive, and retains provider labels in rationale/critique records. Model agreement is not scientific evidence or a substitute for independent replication.
+The default ensemble includes all six configured cloud providers: OpenAI/GPT, Anthropic/Claude, Gemini, DeepSeek, Qwen and Grok. `FORESELL_ENSEMBLE_PROVIDERS` can select a panel of two to seven providers; include `ollama` explicitly to add it as the optional seventh member. The default does not require a local Ollama daemon. The ensemble is fail-closed: if one configured model fails, the stage fails rather than silently shrinking the panel. It merges independently proposed hypotheses, deduplicates identical executable plans, marks conflicting assessments inconclusive, and retains provider labels in rationale/critique records. Model agreement is not scientific evidence or a substitute for independent replication.
 
 ## 2. What the research agent does today
 
@@ -50,7 +52,7 @@ For a single provider or configured ensemble, a research run follows this sequen
 7. **Evaluation and adversarial critique.** The model assesses observed outputs, identifies weaknesses and alternative explanations, then may revise or stop the hypothesis set.
 8. **Terminal status and persistence.** The run is recorded as completed or failed, with evidence-level labels and links to its source and computation artifacts.
 
-Single-provider mode remains available. Set `FORESELL_REASONING_PROVIDER=ensemble` to run the six-provider panel by default, or set `FORESELL_ENSEMBLE_PROVIDERS=openai,anthropic,gemini` to select GPT, Claude and Gemini through the same five-stage protocol. Every configured member must succeed; proposals and plans are deterministically merged, assessment disagreement becomes `inconclusive`, and critique entries retain provider attribution. The ensemble does not treat agreement as independent evidence, does not vote a theorem into existence, and does not replace registered computations or formal verification. Provider credentials and model identifiers remain separate environment secrets.
+Single-provider mode remains available, including local `ollama`. Set `FORESELL_REASONING_PROVIDER=ensemble` to run the six-cloud-provider panel by default, or set `FORESELL_ENSEMBLE_PROVIDERS=openai,anthropic,gemini,deepseek,qwen,grok,ollama` to opt into all six cloud adapters plus local Ollama through the same staged protocol. Every configured member must succeed; proposals and plans are deterministically merged, assessment disagreement becomes `inconclusive`, and critique entries retain provider attribution. The ensemble does not treat agreement as independent evidence, does not vote a theorem into existence, and does not replace registered computations or formal verification. Provider credentials and model identifiers remain separate environment secrets.
 
 The model proposes and critiques. The registered computation executes. Neither model confidence nor a successful program execution alone establishes empirical truth. The multi-model ensemble is implemented. It preserves provider attribution, deterministic merges and fail-closed behavior; provider agreement remains metadata and is never treated as scientific evidence.
 
@@ -100,7 +102,7 @@ The hypothesis CLI and the BedRock research API attach an Obsidian-compatible Ma
 
 ## 6. Execution security boundary
 
-Research API jobs currently execute in a bounded Python Research Core child process on the BedRock host, not in the BedRock QEMU guest. Registered computational methods use `engine.isolated_worker` Linux subprocesses with resource limits, Landlock write confinement, `no_new_privs` and seccomp. This is an OS-isolated host worker, not an aSelf TCB attestation and not a VM boundary. Lean/Mathlib currently runs as a host-managed child process with timeout and output supervision; the execution receipt records `kernel_enforced_sandbox=false`. `engine.lane_p.LanePExecutor` requires an external TCB but has no consumer in the Research API/ExperimentRunner yet, and Lane P remains `NOT_YET_ACCEPTED_ON_TARGET_KERNEL`. BedRock guest capabilities remain `ping` only; neither research nor Lean is executed there. CI contract tests validate source and interfaces; they do not replace target-kernel runtime acceptance.
+Research API jobs execute the Python Research Core as a bounded child process on the BedRock host, not inside the BedRock QEMU guest. Registered scientific methods use `engine.isolated_worker` Linux subprocesses with resource limits, Landlock write confinement, `no_new_privs` and seccomp; this is host OS isolation, not an aSelf attestation or VM boundary. The polynomial CEGIS path directly calls `engine.lane_p.LanePExecutor` when `FORESELL_REQUIRE_TCB_MATH=1`; it submits the exact-normalization worker to the external aSelf TCB and fails closed if attestation, isolation, termination or cgroup cleanup is missing. This does not route every scientific method through Lane P. Lean/Mathlib remains a separately managed host child process with timeout/output supervision and `kernel_enforced_sandbox=false`; Lean is not inside the guest or aSelf TCB. The guest broker remains `ping` only. A forSell-specific disposable-host acceptance probe now invokes the worker through Lane P; its first CI attempt stopped in generated-script formatting before worker execution, the formatting fix is committed, and a post-fix runtime PASS is still pending.
 
 ## 7. Evidence and provenance rules
 
@@ -119,6 +121,6 @@ GraphMemory preserves relationships and history; content-addressed artifacts pre
 
 ## 8. Verification status
 
-Provider-adapter unit tests use mocked HTTP responses. They verify request format, credentials header, local schema validation, truncation rejection, provider-specific environment selection and endpoint policy. This is not a live credential/API smoke test. Real inference requires valid API access, the correct model identifier and actual Qwen region/Workspace endpoint. No local inference runtime is supported; the six cloud BYOK adapters require valid credentials and model identifiers.
+Provider-adapter unit tests use deterministic local HTTP fixtures and captured request openers. They verify request format, credentials headers, local schema validation, truncation rejection, provider-specific environment selection and endpoint policy, including the Ollama-compatible path. This is not a live credential/API smoke test: the repository does not prove that all six cloud accounts or a running local Ollama model have been exercised with live credentials. Real inference requires valid API access, the correct model identifier and actual Qwen region/Workspace endpoint.
 
 No model provider, Qur'an API, Sunnah.com API or empirical instrument should be reported as live-verified until an integration smoke test with real credentials/data has passed.
