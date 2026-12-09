@@ -806,7 +806,7 @@ mod tests {
             assert_eq!(request["acquire_literature"], false);
             stream
                 .write_all(
-                    b"{\\"schema\\":\\"FORESELL-HYPOTHESIS-RESEARCH-RESULT-1\\",\\"status\\":\\"completed\\"}\\n",
+                    b"{\"schema\":\"FORESELL-HYPOTHESIS-RESEARCH-RESULT-1\",\"status\":\"completed\"}\n",
                 )
                 .unwrap();
         });
