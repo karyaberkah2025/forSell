@@ -40,7 +40,9 @@ def test_research_backend_uses_dedicated_tcb_identity_and_secret_boundary():
     assert "User=frontier-backend" in unit
     assert "Group=frontier-backend" in unit
     assert "Requires=frontier-tcb.service" in unit
-    assert "SupplementaryGroups=bedrock-api frontier-tcb" in unit
+    assert "SupplementaryGroups=" not in unit
+    assert "RuntimeDirectoryGroup=bedrock-api" in unit
+    assert "RuntimeDirectoryMode=2710" in unit
     assert "FORESELL_REQUIRE_TCB_MATH=1" in unit
     assert "EnvironmentFile=/etc/forsell/research.env" in unit
     assert "MemoryMax=2G" in unit
