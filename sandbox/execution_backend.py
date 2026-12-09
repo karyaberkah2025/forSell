@@ -241,38 +241,6 @@ class CapabilityCheck:
     detail: str
 
 
-def _authenticated_tcb_binding_matches(
-    tcb_client: SystemdTcbClient,
-    *,
-    backend_uid: int,
-    backend_gid: int,
-) -> bool:
-    """Verify TCB health and its separately authenticated execution-policy binding.
-
-    The TCB health response intentionally omits its UID and policy details.
-    SystemdTcbClient authenticates the peer UID with SO_PEERCRED on every
-    request, including policy_binding(); the out-of-band key fingerprint is
-    independently checked by ping().
-    """
-    health = tcb_client.ping()
-    policy = tcb_client.policy_binding()
-    if type(health) is not dict or type(policy) is not dict:
-        return False
-    execution = policy.get("tcb_execution")
-    if type(execution) is not dict:
-        return False
-    expected_fingerprint = tcb_client.expected_public_key_fingerprint
-    return (
-        health.get("tcb_authority_present") is True
-        and health.get("startup_recovery_complete") is True
-        and health.get("public_key_fingerprint") == expected_fingerprint
-        and execution.get("backend_uid") == backend_uid
-        and execution.get("backend_gid") == backend_gid
-        and execution.get("worker_uid") == 65534
-        and execution.get("worker_gid") == 65534
-    )
-
-
 @dataclass(frozen=True)
 class PreflightReport:
     status: str
@@ -2009,10 +1977,18 @@ class SandboxExecutionBackend:
                 checks.append(self.cgroup.inspect())
         else:
             try:
-                if _authenticated_tcb_binding_matches(
-                    tcb_client,
-                    backend_uid=os.getuid(),
-                    backend_gid=os.getgid(),
+                tcb_status = tcb_client.ping()
+                binding = tcb_status.get("policy_binding", {})
+                execution_binding = binding.get("tcb_execution", {})
+                if (
+                    tcb_status.get("tcb_uid") == tcb_client.expected_tcb_uid
+                    and tcb_status.get("tcb_authority_present") is True
+                    and tcb_status.get("public_key_fingerprint")
+                    == tcb_client.expected_public_key_fingerprint
+                    and execution_binding.get("backend_uid") == os.getuid()
+                    and execution_binding.get("backend_gid") == os.getgid()
+                    and execution_binding.get("worker_uid") == 65534
+                    and execution_binding.get("worker_gid") == 65534
                 ):
                     checks.append(
                         CapabilityCheck(
