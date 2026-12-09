@@ -13,6 +13,7 @@ from sandbox.systemd_tcb_controller import (
     _normalize_invocation_id,
 )
 from sandbox.execution_backend import SandboxLimits
+from sandbox.run_envelope import CgroupDirectoryPin
 
 
 
@@ -45,6 +46,90 @@ def test_systemd_invocation_id_normalizes_dbus_byte_array(value):
 )
 def test_systemd_invocation_id_rejects_malformed_dbus_values(value):
     assert _normalize_invocation_id(value) is None
+
+
+def test_tcb_terminates_only_the_enrollment_pinned_domain_cgroup(tmp_path):
+    parent = tmp_path / "system.slice"
+    root = parent / ("frontier-run@run-" + "a" * 24 + ".service")
+    root.mkdir(parents=True)
+    (root / "cgroup.type").write_text("domain\n", encoding="ascii")
+    (root / "cgroup.kill").write_text("", encoding="ascii")
+
+    root_pin = CgroupDirectoryPin.open(root)
+    parent_pin = CgroupDirectoryPin.open(parent)
+    root_st = os.fstat(root_pin.fd)
+    parent_st = os.fstat(parent_pin.fd)
+    handle = SimpleNamespace(
+        root_pin=root_pin,
+        parent_pin=parent_pin,
+        root_path=root,
+        identity=SimpleNamespace(
+            cgroup_dev=root_st.st_dev,
+            cgroup_ino=root_st.st_ino,
+            parent_dev=parent_st.st_dev,
+            parent_ino=parent_st.st_ino,
+        ),
+        cgroup_kill_requested=False,
+    )
+    controller = object.__new__(SystemdTcbController)
+    try:
+        controller._terminate_delegated_cgroup(handle)
+        assert (root / "cgroup.kill").read_text(encoding="ascii") == "1\n"
+        assert handle.cgroup_kill_requested is True
+
+        # Retry in the same TCB process is idempotent.
+        controller._terminate_delegated_cgroup(handle)
+        assert (root / "cgroup.kill").read_text(encoding="ascii") == "1\n"
+    finally:
+        root_pin.close()
+        parent_pin.close()
+
+
+def test_tcb_refuses_cgroup_kill_when_enrolled_inode_changes(tmp_path):
+    parent = tmp_path / "system.slice"
+    root = parent / ("frontier-run@run-" + "b" * 24 + ".service")
+    root.mkdir(parents=True)
+    (root / "cgroup.type").write_text("domain\n", encoding="ascii")
+    (root / "cgroup.kill").write_text("", encoding="ascii")
+
+    root_pin = CgroupDirectoryPin.open(root)
+    parent_pin = CgroupDirectoryPin.open(parent)
+    root_st = os.fstat(root_pin.fd)
+    parent_st = os.fstat(parent_pin.fd)
+    handle = SimpleNamespace(
+        root_pin=root_pin,
+        parent_pin=parent_pin,
+        root_path=root,
+        identity=SimpleNamespace(
+            cgroup_dev=root_st.st_dev,
+            cgroup_ino=root_st.st_ino + 1,
+            parent_dev=parent_st.st_dev,
+            parent_ino=parent_st.st_ino,
+        ),
+        cgroup_kill_requested=False,
+    )
+    controller = object.__new__(SystemdTcbController)
+    try:
+        with pytest.raises(TcbBlocked, match="identity changed"):
+            controller._terminate_delegated_cgroup(handle)
+        assert (root / "cgroup.kill").read_text(encoding="ascii") == ""
+    finally:
+        root_pin.close()
+        parent_pin.close()
+
+
+def test_tcb_service_keeps_cgroup_write_dac_scoped_and_unprivileged():
+    unit = (
+        Path(__file__).resolve().parents[1] / "systemd/frontier-tcb.service"
+    ).read_text(encoding="utf-8")
+    assert "User=frontier-tcb" in unit
+    assert "Group=frontier-tcb" in unit
+    assert "SupplementaryGroups=frontier-backend" in unit
+    assert "ProtectControlGroups=no" in unit
+    assert "ProtectControlGroups=yes" not in unit
+    assert "NoNewPrivileges=yes" in unit
+    assert "CapabilityBoundingSet=" in unit
+    assert "AmbientCapabilities=" in unit
 
 
 def test_closed_cgroup_proof_fd_is_unknown_not_dead(tmp_path):

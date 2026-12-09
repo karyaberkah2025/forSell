@@ -93,7 +93,10 @@ def make_identity():
     )
 
 
-def setup(tmp_path, *, pin=None, cgroup=None, path_state="same", loaded=True):
+def setup(
+    tmp_path, *, pin=None, cgroup=None, path_state="same", loaded=True,
+    cgroup_terminator=None, cgroup_reader=None,
+):
     identity = make_identity()
     anchor = MemoryAnchor()
     journal = StopRecoveryJournal(
@@ -149,8 +152,9 @@ def setup(tmp_path, *, pin=None, cgroup=None, path_state="same", loaded=True):
         identity=identity,
         journal=journal,
         unit_pin_factory=lambda *_args, **_kwargs: pin,
-        cgroup_reader=lambda: snapshot,
+        cgroup_reader=cgroup_reader or (lambda: snapshot),
         path_reader=lambda: path_state,
+        cgroup_terminator=cgroup_terminator,
         unit_is_loaded=lambda _unit: not loaded,
         pre_stop_provenance={
             "run_start_intent": start_body,
@@ -269,6 +273,70 @@ def test_populated_cgroup_after_stop_remains_blocked(tmp_path):
     assert "CLEANUP_VERIFIED" not in events
 
 
+def test_delegated_subtree_is_killed_after_stop_and_before_empty_proof(tmp_path):
+    events = []
+    snapshot = {
+        "state": "populated", "populated": 1, "procs_empty": False,
+        "pids_current": 1, "oom_kill_count": 0,
+        "root_dev": 11, "root_ino": 22, "parent_dev": 33, "parent_ino": 44,
+    }
+    pin = FakeUnitPin()
+    original_stop = pin.stop_and_wait
+
+    def stop_and_wait(*, timeout=None):
+        events.append("stop")
+        return original_stop(timeout=timeout)
+
+    pin.stop_and_wait = stop_and_wait
+
+    def terminate():
+        events.append("cgroup.kill")
+        snapshot.update({
+            "state": "empty", "populated": 0, "procs_empty": True,
+            "pids_current": 0,
+        })
+
+    def read_snapshot():
+        events.append("snapshot")
+        return dict(snapshot)
+
+    _identity, _journal, _pin, coordinator = setup(
+        tmp_path,
+        pin=pin,
+        cgroup=snapshot,
+        cgroup_reader=read_snapshot,
+        cgroup_terminator=terminate,
+    )
+    result = coordinator.execute()
+
+    assert result.mode == "DIRECT"
+    assert events.index("stop") < events.index("cgroup.kill") < events.index("snapshot")
+
+
+def test_delegated_termination_failure_blocks_and_preserves_stop_pin(tmp_path):
+    events = []
+    snapshot = {
+        "state": "populated", "populated": 1, "procs_empty": False,
+        "pids_current": 1, "oom_kill_count": 0,
+        "root_dev": 11, "root_ino": 22, "parent_dev": 33, "parent_ino": 44,
+    }
+
+    def deny_termination():
+        events.append("cgroup.kill")
+        raise PermissionError("delegated cgroup is read-only")
+
+    _identity, journal, pin, coordinator = setup(
+        tmp_path, cgroup=snapshot, cgroup_terminator=deny_termination,
+    )
+    with pytest.raises(StopRecoveryBlocked, match="delegated cgroup termination"):
+        coordinator.execute()
+
+    assert events == ["cgroup.kill"]
+    assert pin.closed is False
+    assert journal.verify()[1][-1].event == "POST_STOP_PROPERTIES"
+    pin.close()
+
+
 def test_wrong_sender_never_creates_stop_job_done(tmp_path):
     _identity, journal, _pin, coordinator = setup(
         tmp_path, pin=FakeUnitPin(sender=":1.99")
@@ -284,12 +352,16 @@ def test_wrong_sender_never_creates_stop_job_done(tmp_path):
 
 
 def test_non_done_systemd_result_never_creates_cleanup(tmp_path):
+    termination_calls = []
     _identity, journal, _pin, coordinator = setup(
-        tmp_path, pin=FakeUnitPin(stop_result="timeout")
+        tmp_path,
+        pin=FakeUnitPin(stop_result="timeout"),
+        cgroup_terminator=lambda: termination_calls.append("called"),
     )
     with pytest.raises(StopRecoveryBlocked, match="not positively observed"):
         coordinator.execute()
     assert _pin.closed is False
+    assert termination_calls == []
     _pin.close()
     events = [entry.event for entry in journal.verify()[1]]
     assert "STOP_JOB_DONE" not in events

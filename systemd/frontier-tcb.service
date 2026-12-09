@@ -25,7 +25,10 @@ PrivateDevices=yes
 PrivateNetwork=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
-ProtectControlGroups=yes
+# TCB is unprivileged and has no capabilities. This removes the read-only
+# cgroup mount so its frontier-backend supplementary group can write only to
+# the exact delegated cgroups authorized by DAC and pinned enrollment FDs.
+ProtectControlGroups=no
 RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_UNIX
 LockPersonality=yes

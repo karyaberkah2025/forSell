@@ -126,6 +126,7 @@ class TcbRunHandle:
     post_active_state: str = ""
     post_sub_state: str = ""
     post_control_group: str = ""
+    cgroup_kill_requested: bool = False
 
 
 class SystemdTcbController:
@@ -919,6 +920,59 @@ class SystemdTcbController:
             chunks.append(chunk)
             offset += len(chunk)
         return b"".join(chunks)
+
+    def _terminate_delegated_cgroup(self, handle: TcbRunHandle) -> None:
+        """Kill only the enrolled delegated subtree through its pinned cgroup root.
+
+        Delegate=yes transfers descendant lifecycle management away from
+        systemd. The TCB has no capabilities; its frontier-backend supplementary
+        group grants DAC access to this delegated cgroup. The write is performed
+        relative to the signed-enrollment directory FD, never a reconstructed
+        pathname, and only after StopUnit plus the anchored post-stop snapshot.
+        """
+        if handle.cgroup_kill_requested:
+            return
+
+        root_st = os.fstat(handle.root_pin.fd)
+        parent_st = os.fstat(handle.parent_pin.fd)
+        if (
+            (root_st.st_dev, root_st.st_ino) != (
+                handle.identity.cgroup_dev, handle.identity.cgroup_ino
+            )
+            or (parent_st.st_dev, parent_st.st_ino) != (
+                handle.identity.parent_dev, handle.identity.parent_ino
+            )
+            or not handle.parent_pin.matches_current_path()
+        ):
+            raise TcbBlocked("pinned cgroup/parent identity changed before delegated termination")
+
+        path_state = self._cgroup_path_state(handle)
+        if path_state == "absent":
+            # systemd may already have garbage-collected the exact enrolled root.
+            # The following recovery path still requires the anchored cleanup WAL.
+            return
+        if path_state != "same" or not handle.root_pin.matches_current_path():
+            raise TcbBlocked("delegated cgroup path is not the enrolled pinned directory")
+
+        type_fd = handle.root_pin.open_child("cgroup.type", os.O_RDONLY)
+        try:
+            cgroup_type = os.read(type_fd, 64).decode("ascii", "strict").strip()
+        finally:
+            os.close(type_fd)
+        if cgroup_type != "domain":
+            raise TcbBlocked("refusing delegated subtree termination for non-domain cgroup")
+
+        kill_fd = handle.root_pin.open_child("cgroup.kill", os.O_WRONLY)
+        try:
+            kill_st = os.fstat(kill_fd)
+            if not stat.S_ISREG(kill_st.st_mode):
+                raise TcbBlocked("cgroup.kill control is not a regular cgroup file")
+            written = os.write(kill_fd, b"1\n")
+            if written != 2:
+                raise TcbBlocked("short write to enrollment-pinned cgroup.kill")
+        finally:
+            os.close(kill_fd)
+        handle.cgroup_kill_requested = True
 
     def _read_cgroup_proof_snapshot(self, handle: TcbRunHandle) -> dict[str, object]:
         root_st = os.fstat(handle.root_pin.fd)
@@ -2228,6 +2282,7 @@ class SystemdTcbController:
             unit_pin_factory=unit_pin_factory,
             cgroup_reader=lambda: self._read_cgroup_proof_snapshot(handle),
             path_reader=lambda: self._cgroup_path_state(handle),
+            cgroup_terminator=lambda: self._terminate_delegated_cgroup(handle),
             unit_is_loaded=SystemdUnitPin.is_loaded,
             pre_stop_provenance={
                 "run_start_intent": run_start_body,

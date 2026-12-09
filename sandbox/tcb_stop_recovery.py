@@ -94,6 +94,7 @@ class StopRecoveryCoordinator:
         unit_is_loaded: Callable[[str], bool],
         pre_stop_provenance: Mapping[str, object],
         timeout_seconds: float,
+        cgroup_terminator: Callable[[], None] | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
@@ -107,7 +108,10 @@ class StopRecoveryCoordinator:
         self.cgroup_reader = cgroup_reader
         self.path_reader = path_reader
         self.unit_is_loaded = unit_is_loaded
+        if cgroup_terminator is not None and not callable(cgroup_terminator):
+            raise ValueError("cgroup_terminator must be callable when provided")
         self.provenance = dict(pre_stop_provenance)
+        self.cgroup_terminator = cgroup_terminator
         self.timeout_seconds = float(timeout_seconds)
         self.sleep = sleep
         self.clock = clock
@@ -242,6 +246,17 @@ class StopRecoveryCoordinator:
             type(properties.get("Result")) is str and bool(properties.get("Result")),
         ))
 
+    def _terminate_delegated_subtree(self) -> None:
+        """Ask the enrolled TCB to kill only this pinned delegated cgroup subtree."""
+        if self.cgroup_terminator is None:
+            return
+        try:
+            self.cgroup_terminator()
+        except Exception as exc:
+            raise StopRecoveryBlocked(
+                "pinned delegated cgroup termination request failed"
+            ) from exc
+
     def _stored_stop_and_properties(
         self, entries: tuple[object, ...], n_restarts: int
     ) -> tuple[dict[str, str], dict[str, object]]:
@@ -353,6 +368,33 @@ class StopRecoveryCoordinator:
                         snapshot.get("pids_current") == 0,
                         path_state in {"same", "absent"},
                     ))
+                    # A unit can already be unloaded while its delegated
+                    # subtree remains. Only the enrolled TCB may terminate it.
+                    if (
+                        not direct_empty
+                        and path_state == "same"
+                        and self.cgroup_terminator is not None
+                    ):
+                        self._terminate_delegated_subtree()
+                        snapshot = dict(self.cgroup_reader())
+                        path_state = self.path_reader()
+                        identity_ok = all((
+                            snapshot.get("root_dev") == self.identity.cgroup_dev,
+                            snapshot.get("root_ino") == self.identity.cgroup_ino,
+                            snapshot.get("parent_dev") == self.identity.parent_dev,
+                            snapshot.get("parent_ino") == self.identity.parent_ino,
+                        ))
+                        if not identity_ok or path_state in {"other", "unknown"}:
+                            raise StopRecoveryBlocked(
+                                "pinned cgroup or delegated-parent identity changed after termination"
+                            )
+                        direct_empty = all((
+                            snapshot.get("state") == "empty",
+                            snapshot.get("populated") == 0,
+                            snapshot.get("procs_empty") is True,
+                            snapshot.get("pids_current") == 0,
+                            path_state in {"same", "absent"},
+                        ))
                     cleanup_entries = [
                         entry for entry in entries if entry.event == "CLEANUP_VERIFIED"
                     ]
@@ -556,6 +598,11 @@ class StopRecoveryCoordinator:
                     },
                 )
                 head, entries = self.journal.verify()
+
+            # StopUnit terminates the manager-owned unit process. systemd does
+            # not manage descendants below Delegate=yes; the enrolled TCB must
+            # issue cgroup.kill before any empty-subtree proof is accepted.
+            self._terminate_delegated_subtree()
 
             deadline = self.clock() + self.timeout_seconds
             snapshot: Mapping[str, object] = {}
