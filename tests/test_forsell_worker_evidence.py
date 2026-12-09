@@ -69,8 +69,8 @@ def test_os_evidence_rejects_non_tcb_cgroup_layout(tmp_path):
 
 def test_resource_usage_reads_unit_root_not_init_leaf(tmp_path):
     unit_root, leaf = _make_run_tree(tmp_path)
-    (unit_root / "memory.peak").write_text("123456\\n", encoding="ascii")
-    (unit_root / "cpu.stat").write_text("usage_usec 7654321\\n", encoding="ascii")
+    (unit_root / "memory.peak").write_text("123456\n", encoding="ascii")
+    (unit_root / "cpu.stat").write_text("usage_usec 7654321\n", encoding="ascii")
 
     class _CaptureManager:
         def __init__(self):
