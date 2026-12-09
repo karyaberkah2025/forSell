@@ -758,6 +758,43 @@ worker_source_id = artifact_store.put(
     "worker-source", canonicalize_to_bytes({{"source": worker_source}})
 )
 worker_input_id = artifact_store.put("worker-input", b"{{}}")
+
+def _forsell_admission_trace(frame, event, arg):
+    if (
+        frame.f_code.co_name == "execute_artifacts"
+        and frame.f_code.co_filename.endswith("/sandbox/execution_backend.py")
+    ):
+        if event == "line" and 3340 <= frame.f_lineno <= 3385:
+            print(
+                "FORESELL_ADMISSION_LINE="
+                + str(frame.f_lineno)
+                + " locals="
+                + ",".join(sorted(frame.f_locals)),
+                file=sys.stderr, flush=True,
+            )
+        elif event == "exception" and 3340 <= frame.f_lineno <= 3385:
+            exc_type, exc_value, _trace = arg
+            print(
+                "FORESELL_ADMISSION_EXCEPTION="
+                + json.dumps({
+                    "line": frame.f_lineno,
+                    "type": exc_type.__name__,
+                    "error": str(exc_value),
+                    "locals": {
+                        name: type(value).__name__
+                        for name, value in frame.f_locals.items()
+                        if name in {
+                            "seccomp_hash", "installed_rules", "worker_seccomp_hash",
+                            "worker_seccomp_rules", "policy_manifest", "policy_digest",
+                            "collected_evidence", "worker_pidfd", "worker_identity",
+                        }
+                    },
+                }, sort_keys=True),
+                file=sys.stderr, flush=True,
+            )
+    return _forsell_admission_trace
+
+sys.settrace(_forsell_admission_trace)
 worker_binding = client.policy_binding()["tcb_execution"]
 expected_worker_uid = int(worker_binding["worker_uid"])
 expected_worker_gid = int(worker_binding["worker_gid"])
