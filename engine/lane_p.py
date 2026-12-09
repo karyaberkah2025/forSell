@@ -58,6 +58,9 @@ class LanePExecutor:
     ) -> "LanePExecutor":
         from sandbox.execution_backend import SandboxExecutionBackend
 
+        if backend_options.get("tcb_client") is None:
+            from engine.forsell_tcb_adapter import create_forsell_tcb_client
+            backend_options["tcb_client"] = create_forsell_tcb_client()
         backend = SandboxExecutionBackend(
             artifact_store,
             require_external_tcb=True,
