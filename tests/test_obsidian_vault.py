@@ -277,9 +277,6 @@ class ObsidianVaultTests(unittest.TestCase):
         self.assertTrue(result_note.is_file())
         result_note_text = result_note.read_text(encoding="utf-8")
         self.assertIn("A result published as native Markdown notes", result_note_text)
-        self.assertIn("## Reasoning provider provenance\n\n", result_note_text)
-        self.assertNotIn(r"## Reasoning provider provenance\\n\\n", result_note_text)
-        self.assertIn("Provider assessments are recorded interpretations", result_note_text)
         claim_path = "claims/" + execution.bundle.graph.claims[next(iter(
             execution.bundle.graph.claims
         ))].claim_id[:20] + ".md"
@@ -292,6 +289,41 @@ class ObsidianVaultTests(unittest.TestCase):
         source_backlinks = {path for path, _ in self.vault.backlinks(source_path)}
         self.assertIn(claim_path, source_backlinks)
         self.assertIn(result_path, source_backlinks)
+        self.assertEqual(self.memory.verify_event_chain(), ())
+
+    def test_hypothesis_research_note_uses_real_markdown_line_breaks(self):
+        run_id = "b" * 64
+        artifact_id = "a" * 64
+        run_node_id = "research-run:" + run_id
+        self.memory.append_node(
+            run_node_id,
+            "hypothesis_research_run",
+            {"artifact_id": artifact_id, "status": "completed"},
+        )
+        execution = {
+            "schema": "FORESELL-HYPOTHESIS-RESEARCH-RESULT-1",
+            "run_id": run_id,
+            "question": "A bounded test of the reasoning provider publisher",
+            "scope": "Markdown rendering contract",
+            "hypotheses": [],
+            "observations": [],
+            "assessments": [],
+            "critiques": [],
+            "iteration_count": 1,
+            "termination_reason": "completed",
+            "evidence_level": "computational",
+            "empirical_validation": "not_performed",
+            "limitations": ["Synthetic regression fixture only."],
+            "provider_metadata": {"provider": "test-provider"},
+        }
+        path = self.vault.publish_hypothesis_research_execution(
+            execution, artifact_id,
+        )
+        note = (self.root / path).read_text(encoding="utf-8")
+        self.assertIn("## Reasoning provider provenance\n\n", note)
+        self.assertNotIn(r"## Reasoning provider provenance\\n\\n", note)
+        self.assertIn('{"provider":"test-provider"}', note)
+        self.assertIn("Provider assessments are recorded interpretations", note)
         self.assertEqual(self.memory.verify_event_chain(), ())
 
     def test_research_core_pbe_is_persisted_and_linked_to_research(self):
