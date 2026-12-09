@@ -286,44 +286,90 @@ class _Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     request_queue_size = 8
 
 
+def _bind_backend_control_socket(
+    socket_path: Path,
+    *,
+    backend_uid: int,
+    api_gid: int,
+) -> _Server:
+    """Bind a group-inherited API socket without supplementary group privileges."""
+    parent = socket_path.parent.lstat()
+    if (
+        not stat.S_ISDIR(parent.st_mode)
+        or stat.S_ISLNK(parent.st_mode)
+        or parent.st_uid != backend_uid
+        or parent.st_gid != api_gid
+        or stat.S_IMODE(parent.st_mode) != 0o2710
+    ):
+        raise RuntimeError(
+            "research backend runtime directory must be backend-owned, "
+            "bedrock-api-group, setgid and mode 02710"
+        )
+    try:
+        existing = socket_path.lstat()
+    except FileNotFoundError:
+        existing = None
+    if existing is not None:
+        if not stat.S_ISSOCK(existing.st_mode) or existing.st_uid != backend_uid:
+            raise RuntimeError("refusing to replace a non-owned or non-socket research backend path")
+        socket_path.unlink()
+
+    server = _Server(str(socket_path), _Handler)
+    try:
+        # Linux inherits the parent directory's GID for new entries in a
+        # setgid directory. Do not chown: the backend intentionally has no
+        # bedrock-api supplementary group or CAP_CHOWN.
+        bound = socket_path.lstat()
+        if (
+            not stat.S_ISSOCK(bound.st_mode)
+            or bound.st_uid != backend_uid
+            or bound.st_gid != api_gid
+        ):
+            raise RuntimeError("research backend socket did not inherit the bedrock-api group")
+        os.chmod(socket_path, 0o660, follow_symlinks=False)
+        secured = socket_path.lstat()
+        if (
+            not stat.S_ISSOCK(secured.st_mode)
+            or secured.st_uid != backend_uid
+            or secured.st_gid != api_gid
+            or stat.S_IMODE(secured.st_mode) != 0o660
+        ):
+            raise RuntimeError("research backend socket ownership/mode did not match API-only access")
+        return server
+    except Exception:
+        server.server_close()
+        try:
+            current = socket_path.lstat()
+            if stat.S_ISSOCK(current.st_mode) and current.st_uid == backend_uid:
+                socket_path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+
 def main() -> int:
-    if os.getuid() != pwd.getpwnam("frontier-backend").pw_uid:
+    backend_uid = pwd.getpwnam("frontier-backend").pw_uid
+    backend_gid = pwd.getpwnam("frontier-backend").pw_gid
+    api_gid = pwd.getpwnam("bedrock-api").pw_gid
+    if os.getuid() != backend_uid:
         raise RuntimeError("research backend daemon must run as the frontier-backend UID")
-    if os.getgid() != pwd.getpwnam("frontier-backend").pw_gid:
+    if os.getgid() != backend_gid:
         raise RuntimeError("research backend daemon must use the frontier-backend primary GID")
     socket_path = Path(os.environ.get(
         "FORSELL_RESEARCH_BACKEND_SOCKET", "/run/forsell-research/control.sock"
     ))
     if not socket_path.is_absolute():
         raise RuntimeError("research backend socket path must be absolute")
-    parent = socket_path.parent.lstat()
-    if (
-        not stat.S_ISDIR(parent.st_mode)
-        or stat.S_ISLNK(parent.st_mode)
-        or parent.st_uid != os.getuid()
-        or parent.st_gid != os.getgid()
-        or stat.S_IMODE(parent.st_mode) != 0o711
-    ):
-        raise RuntimeError("research backend runtime directory must be owned by backend and mode 0711")
-    api_gid = pwd.getpwnam("bedrock-api").pw_gid
+    server = _bind_backend_control_socket(
+        socket_path, backend_uid=backend_uid, api_gid=api_gid,
+    )
     try:
-        existing = socket_path.lstat()
-    except FileNotFoundError:
-        existing = None
-    if existing is not None:
-        if not stat.S_ISSOCK(existing.st_mode) or existing.st_uid != os.getuid():
-            raise RuntimeError("refusing to replace a non-owned or non-socket research backend path")
-        socket_path.unlink()
-    server = _Server(str(socket_path), _Handler)
-    try:
-        os.chown(socket_path, os.getuid(), api_gid)
-        os.chmod(socket_path, 0o660)
         server.serve_forever(poll_interval=0.25)
     finally:
         server.server_close()
         try:
             current = socket_path.lstat()
-            if stat.S_ISSOCK(current.st_mode) and current.st_uid == os.getuid():
+            if stat.S_ISSOCK(current.st_mode) and current.st_uid == backend_uid:
                 socket_path.unlink()
         except FileNotFoundError:
             pass
