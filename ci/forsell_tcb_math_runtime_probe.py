@@ -525,10 +525,25 @@ _original_collect_worker_evidence = (
 def _instrumented_collect_worker_evidence(
     self, worker_pidfd, worker_identity, cgroup_leaf, evidence_run_id,
 ):
+    print(
+        "FORESELL_WORKER_EVIDENCE_COLLECTION_ENTERED="
+        + evidence_run_id,
+        file=sys.stderr, flush=True,
+    )
     try:
-        return _original_collect_worker_evidence(
+        evidence = _original_collect_worker_evidence(
             self, worker_pidfd, worker_identity, cgroup_leaf, evidence_run_id,
         )
+        print(
+            "FORESELL_WORKER_EVIDENCE_COLLECTION_PASS="
+            + json.dumps({
+                "run_id": evidence_run_id,
+                "checks": evidence.get("checks"),
+                "cgroup": evidence.get("cgroup"),
+            }, sort_keys=True),
+            file=sys.stderr, flush=True,
+        )
+        return evidence
     except Exception as exc:
         failure = {{
             "run_id": evidence_run_id,
