@@ -644,6 +644,99 @@ mathematical_worker_execution = {{
     "certificate_normalization_digest": math_certificate["normalization_digest"],
     "certificate_independently_verified": True,
 }}
+
+# Exercise the actual Research Core CEGIS pipeline with the mandatory TCB gate.
+# This verifies synthesis, repeated attested Lane P normalization, theorem
+# classification, artifact persistence, GraphMemory integrity and Obsidian sync.
+os.environ["FORESELL_REQUIRE_TCB_MATH"] = "1"
+from engine.core import ResearchIntelligenceCore
+from engine.pbe import Example, Expr, SynthesisConfig
+
+research_core = ResearchIntelligenceCore(artifact_store, workspace_path=runtime)
+vault_root = runtime / "obsidian-vault"
+vault_root.mkdir(mode=0o700)
+research_core.attach_obsidian_vault(vault_root)
+try:
+    square_x = Expr("field", value=("x",))
+    square_specification = Expr("mul", (square_x, square_x))
+    cegis_result = research_core.research_polynomial_conjecture(
+        "aSelf TCB full Research Core CEGIS acceptance",
+        (Example({{"x": 1}}, 1),),
+        (Example({{"x": 0}}, 0),),
+        square_specification,
+        config=SynthesisConfig(
+            max_cost=4,
+            max_candidates=30_000,
+            max_per_training_signature=64,
+        ),
+        max_iterations=4,
+        max_counterexample_evaluations=25,
+    )
+    cegis_artifact = artifact_store.get(
+        "research.polynomial_cegis", cegis_result["artifact_id"],
+    )
+    cegis_node = research_core.graph_memory.get_node(cegis_result["graph_node_id"])
+    chain_errors = research_core.graph_memory.verify_event_chain()
+    projection_errors = research_core.graph_memory.verify_projection()
+    note_relative = cegis_result.get("published_note_path")
+    note_path = vault_root / note_relative if type(note_relative) is str else None
+    note_text = note_path.read_text(encoding="utf-8") if note_path and note_path.is_file() else ""
+    verified_tcb_runs = [
+        item for item in cegis_result["tcb_executions"]
+        if item.get("status") == "VERIFIED"
+    ]
+    if (
+        cegis_result.get("status") != "THEOREM_PROVED"
+        or not str(cegis_result.get("proof_method", "")).startswith(
+            "aself_lane_p_exact_polynomial_normalization"
+        )
+        or cegis_result.get("execution_requirement") != "aSelf_TCB_Lane_P_required"
+        or cegis_result.get("counterexamples_added", 0) < 1
+        or len(verified_tcb_runs) < 2
+        or cegis_node.node_type != "polynomial_research_run"
+        or cegis_artifact.get("schema") != "FORESELL-POLYNOMIAL-CEGIS-RESEARCH-1"
+        or chain_errors
+        or projection_errors
+        or not note_text
+        or "THEOREM_PROVED" not in note_text
+        or "Research delta" not in note_text
+    ):
+        raise RuntimeError(
+            "Research Core did not complete end-to-end under mandatory aSelf TCB: "
+            + repr({{
+                "status": cegis_result.get("status"),
+                "proof_method": cegis_result.get("proof_method"),
+                "execution_requirement": cegis_result.get("execution_requirement"),
+                "counterexamples_added": cegis_result.get("counterexamples_added"),
+                "tcb_execution_statuses": [
+                    item.get("status") for item in cegis_result.get("tcb_executions", [])
+                ],
+                "graph_node_type": cegis_node.node_type,
+                "chain_errors": chain_errors,
+                "projection_errors": projection_errors,
+                "published_note_path": note_relative,
+                "note_present": bool(note_text),
+            }})
+        )
+    polynomial_cegis_integration = {{
+        "status": "VERIFIED",
+        "execution_location": "aSelf_TCB_Lane_P",
+        "research_status": cegis_result["status"],
+        "proof_method": cegis_result["proof_method"],
+        "theorem_statement": cegis_result["theorem_statement"],
+        "counterexamples_added": cegis_result["counterexamples_added"],
+        "verified_tcb_execution_count": len(verified_tcb_runs),
+        "graph_node_id": cegis_result["graph_node_id"],
+        "graph_node_type": cegis_node.node_type,
+        "artifact_id": cegis_result["artifact_id"],
+        "graph_event_chain_valid": True,
+        "graph_projection_valid": True,
+        "published_note_path": note_relative,
+        "obsidian_note_verified": True,
+    }}
+finally:
+    research_core.close()
+
 policy = dict(client.policy_binding())
 limits = backend.limits
 execution = policy["tcb_execution"]
@@ -727,6 +820,7 @@ try:
         "worker_gid": remote.worker_gid,
         "worker_execution": worker_launch,
         "mathematical_worker_execution": mathematical_worker_execution,
+        "polynomial_cegis_integration": polynomial_cegis_integration,
         "run_id": run_id,
         "payload_digest": remote.identity.payload_digest,
         "payload_identity_match": True,
@@ -1635,6 +1729,21 @@ def main():
                 + repr(worker_execution)
             )
         evidence["clone3_worker_launch"] = worker_execution
+        cegis = report.get("polynomial_cegis_integration")
+        if (
+            not isinstance(cegis, dict)
+            or cegis.get("status") != "VERIFIED"
+            or cegis.get("execution_location") != "aSelf_TCB_Lane_P"
+            or cegis.get("research_status") != "THEOREM_PROVED"
+            or cegis.get("graph_event_chain_valid") is not True
+            or cegis.get("graph_projection_valid") is not True
+            or cegis.get("obsidian_note_verified") is not True
+        ):
+            raise RuntimeError(
+                "Research Core CEGIS, GraphMemory and Obsidian did not pass under aSelf TCB: "
+                + repr(cegis)
+            )
+        evidence["polynomial_cegis_integration"] = cegis
         evidence["final_observation"] = final.get("observation", {})
         evidence["final_verdict"] = final.get("verdict", {})
         if final.get("ok") is not True or final.get("attestation_bundle_present") is not True:
