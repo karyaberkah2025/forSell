@@ -35,6 +35,9 @@ class ForsellTcbDeploymentTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         lines = unit.splitlines()
         env_file_index = lines.index("EnvironmentFile=/etc/forsell/research.env")
+        bwrap_env_index = lines.index("EnvironmentFile=/etc/frontier-tcb/bubblewrap.env")
+        self.assertGreater(bwrap_env_index, env_file_index)
+        self.assertIn("ExecStartPre=/usr/bin/test -r /etc/frontier-tcb/bubblewrap.env", lines)
         required = (
             "Environment=PYTHONPATH=/opt/forsell/current",
             "Environment=FORSELL_RUNTIME_ROOT=/opt/forsell/current",
@@ -45,6 +48,17 @@ class ForsellTcbDeploymentTests(unittest.TestCase):
         for setting in required:
             self.assertEqual(lines.count(setting), 1, setting)
             self.assertGreater(lines.index(setting), env_file_index, setting)
+
+    def test_installer_captures_authenticated_bubblewrap_identity_before_starting_backend(self):
+        installer = Path(
+            "integrations/forsell/deploy/install.sh"
+        ).read_text(encoding="utf-8")
+        capture = installer.index("ci/capture_bubblewrap_identity.py")
+        backend_start = installer.index("systemctl enable --now forsell-research-backend.service")
+        self.assertLess(capture, backend_start)
+        self.assertIn("apt-get update -qq", installer[capture - 700:capture + 1200])
+        self.assertIn("mv -Tf", installer[capture:capture + 1200])
+        self.assertIn("bubblewrap.env", installer[capture:capture + 1200])
 
     def test_derives_only_public_root_owned_backend_trust_anchors(self):
         result = self.derive()
