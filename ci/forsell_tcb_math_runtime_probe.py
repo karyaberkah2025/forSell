@@ -1234,6 +1234,12 @@ def main():
             stat.S_IMODE(ancestor_stat.st_mode), ancestor_stat.st_nlink,
         )
         os.chown(common_ancestor_procs, 0, backend.pw_gid)
+        after_chown = common_ancestor_procs.lstat()
+        common_ancestor_procs_after = (
+            after_chown.st_dev, after_chown.st_ino,
+            after_chown.st_uid, after_chown.st_gid,
+            stat.S_IMODE(after_chown.st_mode), after_chown.st_nlink,
+        )
         ancestor_mode = stat.S_IMODE(ancestor_stat.st_mode)
         # Remove group/world write before granting only the backend group.
         os.chmod(common_ancestor_procs, (ancestor_mode | stat.S_IWGRP) & ~stat.S_IWOTH)
