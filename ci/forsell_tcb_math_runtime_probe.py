@@ -607,6 +607,29 @@ _execution_backend.SandboxExecutionBackend._release_payload_after_admission = (
     _instrumented_release_payload
 )
 
+_original_canonicalize = _execution_backend.canonicalize_to_bytes
+
+def _instrumented_canonicalize(value):
+    try:
+        return _original_canonicalize(value)
+    except Exception as exc:
+        if isinstance(value, dict) and "worker_process_identity" in value:
+            print(
+                "FORESELL_OS_EVIDENCE_CANONICALIZATION_FAILED="
+                + json.dumps({{
+                    "error_type": type(exc).__name__,
+                    "error": str(exc),
+                    "value_types": {{
+                        str(key): type(item).__name__ for key, item in value.items()
+                    }},
+                    "policy_manifest_type": type(value.get("policy_manifest")).__name__,
+                }}, sort_keys=True),
+                file=sys.stderr, flush=True,
+            )
+        raise
+
+_execution_backend.canonicalize_to_bytes = _instrumented_canonicalize
+
 _original_artifact_put = artifact_store.put
 
 def _instrumented_artifact_put(artifact_kind, raw_json):
