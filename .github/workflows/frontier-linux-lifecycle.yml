@@ -207,8 +207,17 @@ jobs:
           assert math.get("certificate_identity") is True, math
           assert math.get("certificate_independently_verified") is True, math
           assert math.get("tcb_attestation_artifact_id"), math
+          cegis = evidence.get("polynomial_cegis_integration")
+          assert isinstance(cegis, dict) and cegis.get("status") == "VERIFIED", cegis
+          assert cegis.get("execution_location") == "aSelf_TCB_Lane_P", cegis
+          assert cegis.get("research_status") == "THEOREM_PROVED", cegis
+          assert cegis.get("verified_tcb_execution_count", 0) >= 2, cegis
+          assert cegis.get("graph_event_chain_valid") is True, cegis
+          assert cegis.get("graph_projection_valid") is True, cegis
+          assert cegis.get("obsidian_note_verified") is True, cegis
           assert evidence.get("cleanup_complete") is True, evidence.get("cleanup_errors")
           print("ASELF_TCB_LANE_P_POLYNOMIAL_WORKER=PASS")
+          print("ASELF_TCB_LANE_P_FULL_CEGIS_GRAPH_OBSIDIAN=PASS")
           PY
       - name: Stop delegated cgroup v2 test service
         if: always()
