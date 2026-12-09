@@ -74,6 +74,7 @@ fn default_acquire_literature() -> bool {
     true
 }
 
+#[derive(Debug)]
 struct ApiError {
     status: StatusCode,
     code: String,
