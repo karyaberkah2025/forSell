@@ -618,14 +618,39 @@ worker_binding = client.policy_binding()["tcb_execution"]
 expected_worker_uid = int(worker_binding["worker_uid"])
 expected_worker_gid = int(worker_binding["worker_gid"])
 worker_result = backend.execute_artifacts(worker_source_id, worker_input_id)
+worker_stdout_text = worker_result.stdout.decode("utf-8", "replace")
+worker_stderr_text = worker_result.stderr.decode("utf-8", "replace")
+worker_lines = worker_stdout_text.strip().splitlines()
+worker_diagnostics = {{
+    "execution_status": worker_result.execution_status,
+    "exit_code": worker_result.exit_code,
+    "timed_out": worker_result.timed_out,
+    "output_limit_exceeded": worker_result.output_limit_exceeded,
+    "isolation_status": worker_result.isolation_status,
+    "termination_verified": worker_result.termination_verified,
+    "cgroup_removed": worker_result.cgroup_removed,
+    "cleanup_error": worker_result.cleanup_error,
+    "report_artifact_id": worker_result.report_artifact_id,
+    "verification_artifact_id": worker_result.verification_artifact_id,
+    "os_evidence_artifact_id": worker_result.os_evidence_artifact_id,
+    "tcb_attestation_artifact_id": worker_result.tcb_attestation_artifact_id,
+    "stdout": worker_stdout_text[-2_000:],
+    "stderr": worker_stderr_text[-4_000:],
+}}
+if not worker_lines:
+    raise RuntimeError(
+        "production Lane P worker produced no stdout; execution evidence: "
+        + repr(worker_diagnostics)
+    )
 try:
-    worker_identity_text = worker_result.stdout.decode("ascii", "strict").strip().splitlines()[-1]
+    worker_identity_text = worker_lines[-1]
     worker_uid_text, worker_gid_text = worker_identity_text.split(":", 1)
     observed_worker_uid = int(worker_uid_text, 10)
     observed_worker_gid = int(worker_gid_text, 10)
 except (UnicodeError, ValueError, IndexError) as exc:
     raise RuntimeError(
-        "production Lane P worker did not return its in-namespace UID/GID"
+        "production Lane P worker returned malformed UID/GID output; execution evidence: "
+        + repr(worker_diagnostics)
     ) from exc
 if (
     worker_result.execution_status != "EXITED"
