@@ -6,8 +6,9 @@ It runs the production polynomial worker through LanePExecutor and independently
 checks the exact certificate before completing the aSelf enrollment/restart tests.
 
 Requires root, systemd PID 1, D-Bus, polkit, cgroup v2 and a disposable host.
-Creates three distinct host users, installs a temporary TCB service and polkit
-rule, exercises enrollment/worker UID separation/daemon restart/adoption, then
+Creates separate TCB/backend test principals and uses the production Bubblewrap
+worker identity (nobody, UID/GID 65534), installs a temporary TCB service and
+polkit rule, exercises the real Lane P worker plus daemon restart/adoption, then
 removes every resource it created.
 """
 from __future__ import annotations
@@ -480,7 +481,7 @@ def wait_socket(socket_path: Path, service: str, timeout=30):
 def backend_probe_source(repo_path: Path, runtime: Path, ready: Path,
                          go: Path, final_path: Path, run_id: str) -> str:
     return f'''from __future__ import annotations
-import json, os, select, sys, time, hashlib
+import atexit, json, os, select, sys, time, hashlib
 from pathlib import Path
 sys.path.insert(0, {str(repo_path)!r})
 from engine.artifact_store import (
@@ -494,6 +495,7 @@ from sandbox.systemd_tcb_client import TcbClientError
 
 runtime = Path({str(runtime)!r})
 artifact_store = ContentAddressedArtifactStore(runtime / "artifacts")
+atexit.register(artifact_store.close)
 backend = SandboxExecutionBackend(
     artifact_store,
     workspace_root=runtime / "workspaces",
@@ -643,7 +645,6 @@ mathematical_worker_execution = {{
     "certificate_normalization_digest": math_certificate["normalization_digest"],
     "certificate_independently_verified": True,
 }}
-artifact_store.close()
 policy = dict(client.policy_binding())
 limits = backend.limits
 execution = policy["tcb_execution"]
@@ -944,8 +945,8 @@ def main():
         raise RuntimeError("BLOCKED: unified cgroup v2 is unavailable")
 
     token = uuid.uuid4().hex[:10]
-    names = ("frontier-tcb", "frontier-backend", "frontier-worker")
-    ids = allocate_ids()
+    names = ("frontier-tcb", "frontier-backend")
+    ids = allocate_ids(count=2)
     service = f"frontier-tcb-runtime-{token}.service"
     anchor_service = f"frontier-wal-anchor-runtime-{token}.service"
     outside_unit = f"frontier-deny-{token}.service"
@@ -1009,7 +1010,11 @@ def main():
             account_create(name, uid, account_owner_marker)
         tcb = pwd.getpwnam("frontier-tcb")
         backend = pwd.getpwnam("frontier-backend")
-        worker = pwd.getpwnam("frontier-worker")
+        worker = pwd.getpwnam("nobody")
+        if worker.pw_uid != 65534 or worker.pw_gid != 65534:
+            raise RuntimeError(
+                "production Bubblewrap worker identity must be nobody:65534/65534"
+            )
 
         config_dir.mkdir(mode=0o755)
         os.chown(config_dir, 0, 0)
@@ -1337,7 +1342,7 @@ def main():
             raise RuntimeError("TCB socket directory/socket DAC policy differs from backend-only contract")
 
         worker_socket_probe = run([
-            RUNUSER, "-u", "frontier-worker", "--", str(python), "-c",
+            RUNUSER, "-u", "nobody", "--", str(python), "-c",
             "import errno,socket,sys\n"
             "s=socket.socket(socket.AF_UNIX,socket.SOCK_SEQPACKET)\n"
             "try:\n s.connect(sys.argv[1])\n"
@@ -1395,6 +1400,23 @@ def main():
         evidence["rt67_env_override"] = "BLOCKED_AS_EXPECTED"
 
         backend_env = {"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C"}
+        for name in (
+            "FRONTIER_BWRAP_PATH",
+            "FRONTIER_BWRAP_SHA256",
+            "FRONTIER_BWRAP_ST_DEV",
+            "FRONTIER_BWRAP_ST_INO",
+            "FRONTIER_BWRAP_PACKAGE",
+            "FRONTIER_BWRAP_PACKAGE_VERSION",
+            "FRONTIER_BWRAP_PACKAGE_ARCH",
+            "FRONTIER_BWRAP_ANCHOR_METHOD",
+        ):
+            value = os.environ.get(name)
+            if not value:
+                raise RuntimeError(
+                    "verified Bubblewrap identity is missing from the TCB probe environment: "
+                    + name
+                )
+            backend_env[name] = value
         backend_proc = subprocess.Popen(
             [RUNUSER, "-u", "frontier-backend", "--", str(python), str(backend_script)],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -1449,7 +1471,7 @@ def main():
         # RT-65: as the distinct worker UID, write-open attempts must fail both
         # directly and through /proc/<backend-pid>/fd/<leaf-fd>.
         attack = run([
-            RUNUSER, "-u", "frontier-worker", "--", str(python),
+            RUNUSER, "-u", "nobody", "--", str(python),
             str(attack_script), str(report["backend_pid"]),
             str(report["leaf_fd"]), report["leaf_path"], report["resource_control_root"],
             report["delegated_parent_path"],
@@ -1788,6 +1810,26 @@ def main():
                         cleanup_errors.append(
                             f"scratch:{filename}: registration failed: {type(exc).__name__}: {exc}"
                         )
+        artifacts_path = runtime / "artifacts"
+        try:
+            artifact_st = artifacts_path.lstat()
+            if (
+                not stat.S_ISDIR(artifact_st.st_mode)
+                or stat.S_ISLNK(artifact_st.st_mode)
+                or artifact_st.st_uid != backend.pw_uid
+                or artifact_st.st_gid != backend.pw_gid
+            ):
+                cleanup_errors.append(
+                    "scratch:artifacts: type or owner differs from the backend-owned artifact store"
+                )
+            else:
+                shutil.rmtree(artifacts_path)
+        except FileNotFoundError:
+            pass
+        except Exception as exc:
+            cleanup_errors.append(
+                f"scratch:artifacts cleanup failed: {type(exc).__name__}: {exc}"
+            )
         if not runtime_scratch.cleanup():
             if runtime_scratch.cleanup_complete is None:
                 cleanup_errors.append("scratch:directory was not created by this probe")
