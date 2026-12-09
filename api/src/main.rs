@@ -812,7 +812,7 @@ mod tests {
                 .unwrap();
         });
         let result = run_research(
-            br#"{\\"schema\\":\\"FORESELL-HYPOTHESIS-REQUEST-1\\",\\"question\\":\\"a bounded test question\\"}"#.to_vec(),
+            br#"{"schema":"FORESELL-HYPOTHESIS-REQUEST-1","question":"a bounded test question"}"#.to_vec(),
             "job-0123456789abcdef0123456789abcdef".to_string(),
             socket_path.clone(),
             false,
