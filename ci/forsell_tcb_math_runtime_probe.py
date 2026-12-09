@@ -1171,6 +1171,11 @@ def main():
     # workspaces directory; any unexpected content blocks cleanup.
     owned_paths: dict[Path, OwnedPath] = {}
     created_accounts: list[tuple[str, int]] = []
+    # Save and restore the exact system.slice/cgroup.procs DAC state while
+    # proving the cgroup-v2 common-ancestor delegation requirement.
+    common_ancestor_procs: Path | None = None
+    common_ancestor_procs_before: tuple[int, int, int, int, int, int] | None = None
+    common_ancestor_procs_after: tuple[int, int, int, int, int, int] | None = None
     backend_proc = None
     started_units: list[str] = []
     wrapper_path = libexec / "daemon-wrapper"
@@ -1204,6 +1209,54 @@ def main():
         tcb = pwd.getpwnam("frontier-tcb")
         backend = pwd.getpwnam("frontier-backend")
         worker = pwd.getpwnam("nobody")
+
+        # cgroups(7) requires write access to both the destination cgroup.procs
+        # and the nearest common ancestor's cgroup.procs. The delegated run
+        # cgroup is already backend-owned; its common ancestor with this
+        # backend service is system.slice. Grant only the dedicated backend
+        # primary group access to that one control file, never to the directory
+        # or any sibling cgroup. This is a temporary, reversible CI-host probe.
+        common_ancestor_procs = Path("/sys/fs/cgroup/system.slice/cgroup.procs")
+        ancestor_stat = common_ancestor_procs.lstat()
+        if (
+            not stat.S_ISREG(ancestor_stat.st_mode)
+            or stat.S_ISLNK(ancestor_stat.st_mode)
+            or ancestor_stat.st_uid != 0
+            or ancestor_stat.st_gid == backend.pw_gid
+        ):
+            raise RuntimeError(
+                "system.slice/cgroup.procs must be a root-owned cgroup-v2 control file "
+                "with a distinct group before delegated-ancestor acceptance"
+            )
+        common_ancestor_procs_before = (
+            ancestor_stat.st_dev, ancestor_stat.st_ino,
+            ancestor_stat.st_uid, ancestor_stat.st_gid,
+            stat.S_IMODE(ancestor_stat.st_mode), ancestor_stat.st_nlink,
+        )
+        os.chown(common_ancestor_procs, 0, backend.pw_gid)
+        ancestor_mode = stat.S_IMODE(ancestor_stat.st_mode)
+        # Remove group/world write before granting only the backend group.
+        os.chmod(common_ancestor_procs, (ancestor_mode | stat.S_IWGRP) & ~stat.S_IWOTH)
+        ancestor_after = common_ancestor_procs.lstat()
+        common_ancestor_procs_after = (
+            ancestor_after.st_dev, ancestor_after.st_ino,
+            ancestor_after.st_uid, ancestor_after.st_gid,
+            stat.S_IMODE(ancestor_after.st_mode), ancestor_after.st_nlink,
+        )
+        if (
+            ancestor_after.st_dev != ancestor_stat.st_dev
+            or ancestor_after.st_ino != ancestor_stat.st_ino
+            or ancestor_after.st_uid != 0
+            or ancestor_after.st_gid != backend.pw_gid
+            or not (stat.S_IMODE(ancestor_after.st_mode) & stat.S_IWGRP)
+            or (stat.S_IMODE(ancestor_after.st_mode) & stat.S_IWOTH)
+            or not stat.S_ISDIR(common_ancestor_procs.parent.lstat().st_mode)
+            or (common_ancestor_procs.parent.lstat().st_mode & 0o022)
+        ):
+            raise RuntimeError(
+                "system.slice common-ancestor cgroup.procs could not be delegated "
+                "to the backend primary group without broad directory access"
+            )
         if worker.pw_uid != 65534 or worker.pw_gid != 65534:
             raise RuntimeError(
                 "production Bubblewrap worker identity must be nobody:65534/65534"
@@ -2053,6 +2106,45 @@ def main():
             if runtime_scratch.cleanup_complete is None:
                 cleanup_errors.append("scratch:directory was not created by this probe")
             cleanup_errors.extend(f"scratch:{item}" for item in runtime_scratch.errors)
+        if common_ancestor_procs is not None and common_ancestor_procs_before is not None:
+            try:
+                current = common_ancestor_procs.lstat()
+                expected_dev, expected_ino, _uid, original_gid, original_mode, _nlink = (
+                    common_ancestor_procs_before
+                )
+                expected_after = common_ancestor_procs_after
+                if (
+                    expected_after is None
+                    or not stat.S_ISREG(current.st_mode)
+                    or stat.S_ISLNK(current.st_mode)
+                    or (current.st_dev, current.st_ino) != (expected_dev, expected_ino)
+                    or current.st_uid != expected_after[2]
+                    or current.st_gid != expected_after[3]
+                    or stat.S_IMODE(current.st_mode) != expected_after[4]
+                    or current.st_nlink != expected_after[5]
+                ):
+                    cleanup_errors.append(
+                        "system.slice/cgroup.procs identity or permissions changed; "
+                        "refusing to overwrite the current state"
+                    )
+                else:
+                    os.chown(common_ancestor_procs, 0, original_gid)
+                    os.chmod(common_ancestor_procs, original_mode)
+                    restored = common_ancestor_procs.lstat()
+                    if (
+                        (restored.st_dev, restored.st_ino) != (expected_dev, expected_ino)
+                        or restored.st_uid != 0
+                        or restored.st_gid != original_gid
+                        or stat.S_IMODE(restored.st_mode) != original_mode
+                    ):
+                        cleanup_errors.append(
+                            "system.slice/cgroup.procs original DAC state did not restore exactly"
+                        )
+            except Exception as exc:
+                cleanup_errors.append(
+                    "system.slice/cgroup.procs restore failed: "
+                    + type(exc).__name__ + ": " + str(exc)
+                )
         for name, uid, owner_marker in reversed(created_accounts):
             try:
                 account_remove(name, uid, owner_marker)
