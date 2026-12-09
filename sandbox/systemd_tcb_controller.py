@@ -218,6 +218,18 @@ class SystemdTcbController:
                 ):
                     return False
 
+                # The TCB finalizer uses cgroup.kill through its pinned run
+                # directory FD. The delegated backend group may write this
+                # one control file; the worker's cleared credentials may not.
+                kill_st = (directory / "cgroup.kill").stat(follow_symlinks=False)
+                if (
+                    not stat.S_ISREG(kill_st.st_mode)
+                    or self._mode_allows_worker_write(
+                        kill_st, self.worker_uid, self.worker_gid
+                    )
+                ):
+                    return False
+
                 for entry in os.scandir(directory):
                     if entry.is_symlink():
                         return False

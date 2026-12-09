@@ -912,6 +912,10 @@ def main():
 
         libexec.mkdir(mode=0o755, parents=True)
         _register_owned_path(libexec, owned_paths)
+        delegation_helper = libexec / "cgroup_delegate_setup.py"
+        shutil.copyfile(repo_path / "sandbox/cgroup_delegate_setup.py", delegation_helper)
+        os.chown(delegation_helper, 0, 0)
+        os.chmod(delegation_helper, 0o555)
         launcher = libexec / "frontier-clone3-launcher"
         run([
             "cc", "-O2", "-Wall", "-Wextra", "-Werror",
@@ -1042,8 +1046,12 @@ def main():
         )
         write(service_path, service_source.encode(), 0o644, 0, 0)
         _register_owned_path(service_path, owned_paths)
-        template_source = (REPO / "systemd/frontier-run@.service").read_bytes()
-        write(run_template_path, template_source, 0o644, 0, 0)
+        template_source = (REPO / "systemd/frontier-run@.service").read_text(encoding="utf-8")
+        template_marker = "/usr/libexec/frontier/cgroup_delegate_setup.py"
+        if template_marker not in template_source:
+            raise RuntimeError("run-unit cgroup delegation helper path is not declared")
+        template_source = template_source.replace(template_marker, str(delegation_helper))
+        write(run_template_path, template_source.encode(), 0o644, 0, 0)
         _register_owned_path(run_template_path, owned_paths)
 
         rule_source = (REPO / "polkit/50-frontier-tcb.rules").read_bytes()

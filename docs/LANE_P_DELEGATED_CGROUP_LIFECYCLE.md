@@ -22,3 +22,15 @@ The TCB remains a dedicated unprivileged service with `NoNewPrivileges=yes`, emp
 ## Acceptance requirement
 
 A source-pin pass or unit test is not runtime acceptance. Production acceptance still requires the disposable-host Lane P workflow to demonstrate a real worker execution, successful pinned `cgroup.kill`, `populated=0`, empty process enumeration, cgroup removal, valid TCB attestation, and cleanup of all probe-created resources.
+
+
+## Delegated termination access
+
+The run-unit `ExecStartPost` helper runs as `frontier-backend` and changes only
+the group-write bit on that unit's own backend-owned `cgroup.kill` control file.
+It verifies the exact unit cgroup membership, directory/control-file ownership,
+device/inode identity, and `domain` cgroup type before changing permissions.
+The unprivileged TCB has `frontier-backend` as a supplementary group, so it can
+write the pinned termination file without capabilities. The worker runs with
+cleared supplementary groups and is checked against every `cgroup.kill` DAC
+entry as well as `cgroup.procs`; it must not gain this group-write permission.

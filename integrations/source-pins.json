@@ -28,8 +28,8 @@
     },
     "aSelf": {
       "repository": "karyaberkah2025/aSelf",
-      "commit": "adbb59eb29437111359ac0a6c5395c02f5ccf8a2",
-      "tree": "dc80d8a7cd93f2c596f074b4eb9ecf13674b360b",
+      "commit": "f9f68484c35254d7e39d74bd0c759edb9c5322ba",
+      "tree": "7fc69607b23ddc8ba0871a56ae43069db54acf26",
       "files": {
         "vendor/aself/engine/artifact_store.py": "813db39718d66814ef7d93276a1e3464f00bcb3f",
         "verification/independent_report_verifier.py": "bc32dceb90fdf94331aae840b6d5f9219c911441",
@@ -54,7 +54,7 @@
         "sandbox/supervisor_ipc.py": "b247e8c7b41acfb3d8d1168673b397808a4a947c",
         "sandbox/systemd_job_events.py": "2683fd39e7af7aaa7c167dab56036b2ade323b1d",
         "sandbox/systemd_tcb_client.py": "a17696a6b469b3a91ea6f51d334783363081bc39",
-        "sandbox/systemd_tcb_controller.py": "80bcb404bc024d9d714eed362feffd9e97b8d4a9",
+        "sandbox/systemd_tcb_controller.py": "c956f318640e8a499e51e05cc9d5603d136907a3",
         "sandbox/systemd_tcb_daemon.py": "d51acec206bf420d1590ca7b9255a349888829bb",
         "sandbox/systemd_unit_pin.py": "ce0c6ccdf555b4b3cd3d998601f04dafe651439b",
         "sandbox/tcb_anchor_broker.py": "368ebd6d5cf4888234eca37ff9610df1dcfd5300",
@@ -68,7 +68,7 @@
         "sandbox/worker_process_identity.py": "a6a98cd71cd8cb9af0fb08635595183939dda93f",
         "policy/frontier-ci-userns.apparmor": "fc5e1d91e2aa1b1b7806a12604cf0344eb76b661",
         "polkit/50-frontier-tcb.rules": "2b2e2dbcdbf2a8e0e8e4d6188555027006a1f511",
-        "systemd/frontier-run@.service": "8e138258993bb0846cda407e9b48a9d04ff982e9",
+        "systemd/frontier-run@.service": "209a9828e1ae0a398b0bd7a770944ec849e1b6f8",
         "systemd/frontier-tcb.service": "d07691c4fd1ee13e576808860c15451a5d84a5e5",
         "systemd/frontier-tcb-config.example.json": "507ac36afaf38a70c3e1af6fe7cd33defcd709a4",
         "systemd/frontier-wal-anchor-config.example.json": "b2a85af20bfb0ec962d47fbd83433b090a63696a",
@@ -80,7 +80,7 @@
         "pytest.ini": "2804425d717ed2e348b10aec8de09ca023795ea7",
         "tests/test_run_envelope_contract.py": "ae57e06cb1185397b91f1d9b4c9e9be02fc8b246",
         "tests/test_systemd_tcb_daemon.py": "774792ba5ba920e46faaaf1453c68ec04c009222",
-        "tests/test_systemd_tcb_controller.py": "2e6ce0c64f63097a5dbde0aefc9f88f41b6495c7",
+        "tests/test_systemd_tcb_controller.py": "f80690e7411567cd9b7c6aa5359e4929305722c0",
         "tests/test_tcb_stop_recovery.py": "0dd2b281efa220efe176f8a755b209e0187a8c07",
         "tests/test_tcb_state_wal.py": "a9150f10fe8dd28bfe7566a682009a381b06bf52",
         "tests/test_worker_process_identity.py": "f3835bb9df24fc6f65953779cd2da26720337b5b",
@@ -125,7 +125,7 @@
         "ci/systemd_delegated_migration_probe.py": "a65b70ccb497afcc04fb9296858d2b58147c627e",
         "ci/systemd_invocation_lifetime_probe.py": "49e31b14f2a7de5467a3a790fda178c1dd94c792",
         "ci/systemd_run_envelope_probe.py": "e3bbed948c96c6145070ed23fd7569a999ceb30d",
-        "ci/tcb_runtime_deployment_probe.py": "f4dd3cf651f5bb942531251f079f752dd3047362",
+        "ci/tcb_runtime_deployment_probe.py": "b0f4162e4f160cc5571a505ed4c37ed373b7d2bf",
         "ci/trusted_aeda_5vm_verify.py": "43286ccd2a71b647db88110adf63384e11d47924",
         "ci/verify_aeda_junit.py": "47b90a0095b4a28667f6874fbb7a66c93e718bf1",
         "ci/verify_junit_no_skips.py": "0d894cc6acb26d886f9cb5e76edf3f17b51c1732",
@@ -133,7 +133,9 @@
         "ci/verify_release_journals.py": "b15c7afd29ddbf5ef57d0e42fed375da1285bc72",
         "research/worker_admission/fifo_gate_primitive_probe.py": "3cc2ede812e86d12803221201741000c6d007f88",
         "requirements-ci-static.txt": "a41d1f6275aeb9602a388961159097470b718168",
-        "tests/test_clone3_native_build.py": "f02fea75357c3f11c3ccfc54a0df9e411ed8c705"
+        "tests/test_clone3_native_build.py": "f02fea75357c3f11c3ccfc54a0df9e411ed8c705",
+        "sandbox/cgroup_delegate_setup.py": "cafc94639e59bb70658cac19a3e8973d0c14f56c",
+        "tests/test_cgroup_delegate_setup.py": "ab8fac524cda095c03eded9dad90c645a44adcee"
       },
       "imported_runtime": "undefined, ci/ runtime deployment and hardening probes, research/ worker-admission probe",
       "imported_tests": "undefined, native clone3 compiler/build test"

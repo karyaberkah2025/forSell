@@ -37,10 +37,10 @@
   "sources": {
     "aSelf": {
       "repository": "karyaberkah2025/aSelf",
-      "pinned_commit": "adbb59eb29437111359ac0a6c5395c02f5ccf8a2",
-      "pinned_tree": "dc80d8a7cd93f2c596f074b4eb9ecf13674b360b",
+      "pinned_commit": "f9f68484c35254d7e39d74bd0c759edb9c5322ba",
+      "pinned_tree": "7fc69607b23ddc8ba0871a56ae43069db54acf26",
       "imported_runtime": "sandbox/, systemd/, policy/, polkit/, verification/tcb_ed25519_verifier.py, complete ci/ probe suite and research/ worker-admission primitive probe",
-      "imported_tests": "selected Lane P TCB, run-envelope, worker identity, cgroup, seccomp, WAL, attestation and recovery tests, native clone3 compiler/build regression",
+      "imported_tests": "selected Lane P TCB, run-envelope, worker identity, cgroup, seccomp, WAL, attestation and recovery tests, native clone3 compiler/build regression, delegated cgroup kill DAC setup",
       "lane_l": {
         "artifact_store_original": "vendor/aself/engine/artifact_store.py",
         "independent_report_verifier": "verification/independent_report_verifier.py",

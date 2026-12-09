@@ -8,12 +8,14 @@ Type=exec
 Slice=system.slice
 User=frontier-backend
 Group=frontier-backend
+WorkingDirectory=/opt/frontier
 # ExecStart is a cgroup-owning placeholder, not the enrolled worker.
 # MainPID must never be treated as worker identity. The TCB's worker identity
 # comes from the native clone3 enrollment and the signed run record.
 # Unit inactivity is administrative state only; finalization still requires
 # the pinned run-envelope subtree to be empty and its identity to match.
 ExecStart=/usr/bin/sleep infinity
+ExecStartPost=/usr/bin/python3 /usr/libexec/frontier/cgroup_delegate_setup.py %n
 Restart=no
 
 # TCB owns the start/stop decision. This root-installed template fixes the
@@ -40,6 +42,6 @@ ProtectSystem=strict
 ProtectHome=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
-ProtectControlGroups=yes
+ProtectControlGroups=no
 RestrictAddressFamilies=AF_UNIX
 SystemCallArchitectures=native

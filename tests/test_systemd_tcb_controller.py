@@ -118,6 +118,34 @@ def test_tcb_refuses_cgroup_kill_when_enrolled_inode_changes(tmp_path):
         parent_pin.close()
 
 
+def test_worker_dac_scan_rejects_group_writable_cgroup_kill(tmp_path):
+    cgroup_root = tmp_path / "cgroup"
+    parent = cgroup_root / "system.slice"
+    root = parent / ("frontier-run@run-" + "a" * 24 + ".service")
+    leaf = root / "init"
+    for directory in (cgroup_root, parent, root, leaf):
+        directory.mkdir(parents=True)
+        (directory / "cgroup.procs").write_text("", encoding="ascii")
+        (directory / "cgroup.kill").write_text("", encoding="ascii")
+        os.chmod(directory, 0o755)
+        os.chmod(directory / "cgroup.procs", 0o200)
+        os.chmod(directory / "cgroup.kill", 0o220)
+
+    controller = object.__new__(SystemdTcbController)
+    controller.cgroup_root = cgroup_root
+    controller.worker_uid = os.getuid() + 1
+    controller.worker_gid = os.getgid()
+    controller.backend_uid = os.getuid()
+    controller.backend_gid = os.getgid() + 1
+
+    # A worker with the cgroup.kill group cannot pass the DAC proof.
+    assert controller._verify_worker_dac_containment(parent, root, leaf) is False
+
+    # A worker with a different primary group cannot write the backend group file.
+    controller.worker_gid = os.getgid() + 2
+    assert controller._verify_worker_dac_containment(parent, root, leaf) is True
+
+
 def test_tcb_service_keeps_cgroup_write_dac_scoped_and_unprivileged():
     unit = (
         Path(__file__).resolve().parents[1] / "systemd/frontier-tcb.service"
@@ -127,6 +155,11 @@ def test_tcb_service_keeps_cgroup_write_dac_scoped_and_unprivileged():
     assert "SupplementaryGroups=frontier-backend" in unit
     assert "ProtectControlGroups=no" in unit
     assert "ProtectControlGroups=yes" not in unit
+    run_unit = (
+        Path(__file__).resolve().parents[1] / "systemd/frontier-run@.service"
+    ).read_text(encoding="utf-8")
+    assert "ExecStartPost=/usr/bin/python3 /usr/libexec/frontier/cgroup_delegate_setup.py %n" in run_unit
+    assert "ProtectControlGroups=no" in run_unit
     assert "NoNewPrivileges=yes" in unit
     assert "CapabilityBoundingSet=" in unit
     assert "AmbientCapabilities=" in unit
