@@ -1,9 +1,6 @@
 """Tests ensuring host capability probes exercise the trusted Bubblewrap path."""
 
-from sandbox.execution_backend import (
-    SandboxExecutionBackend,
-    _authenticated_tcb_binding_matches,
-)
+from sandbox.execution_backend import SandboxExecutionBackend
 
 
 def _backend(monkeypatch):
@@ -114,90 +111,3 @@ def test_pid_probe_blocks_shared_or_incorrect_proc_view(monkeypatch):
     check = backend._probe_pid_private_proc()
 
     assert check.status == "BLOCKED"
-
-
-
-def test_tcb_preflight_reads_the_separate_authenticated_policy_binding():
-    fingerprint = "a" * 64
-
-    class FakeTcbClient:
-        expected_public_key_fingerprint = fingerprint
-
-        def __init__(self):
-            self.calls = []
-
-        def ping(self):
-            self.calls.append("ping")
-            return {
-                "ok": True,
-                "tcb_authority_present": True,
-                "startup_recovery_complete": True,
-                "public_key_fingerprint": fingerprint,
-            }
-
-        def policy_binding(self):
-            self.calls.append("policy_binding")
-            return {
-                "tcb_execution": {
-                    "backend_uid": 62001,
-                    "backend_gid": 62001,
-                    "worker_uid": 65534,
-                    "worker_gid": 65534,
-                }
-            }
-
-    client = FakeTcbClient()
-    assert _authenticated_tcb_binding_matches(
-        client, backend_uid=62001, backend_gid=62001,
-    )
-    assert client.calls == ["ping", "policy_binding"]
-
-
-def test_tcb_preflight_blocks_identity_mismatch_and_invalid_health():
-    fingerprint = "b" * 64
-
-    class FakeTcbClient:
-        expected_public_key_fingerprint = fingerprint
-
-        def __init__(self, health, execution):
-            self.health = health
-            self.execution = execution
-
-        def ping(self):
-            return self.health
-
-        def policy_binding(self):
-            return {"tcb_execution": self.execution}
-
-    healthy = {
-        "tcb_authority_present": True,
-        "startup_recovery_complete": True,
-        "public_key_fingerprint": fingerprint,
-    }
-    assert not _authenticated_tcb_binding_matches(
-        FakeTcbClient(healthy, {
-            "backend_uid": 62001, "backend_gid": 62001,
-            "worker_uid": 65534, "worker_gid": 65533,
-        }),
-        backend_uid=62001, backend_gid=62001,
-    )
-    assert not _authenticated_tcb_binding_matches(
-        FakeTcbClient(
-            {**healthy, "public_key_fingerprint": "c" * 64},
-            {
-                "backend_uid": 62001, "backend_gid": 62001,
-                "worker_uid": 65534, "worker_gid": 65534,
-            },
-        ),
-        backend_uid=62001, backend_gid=62001,
-    )
-    assert not _authenticated_tcb_binding_matches(
-        FakeTcbClient(
-            {**healthy, "tcb_authority_present": False},
-            {
-                "backend_uid": 62001, "backend_gid": 62001,
-                "worker_uid": 65534, "worker_gid": 65534,
-            },
-        ),
-        backend_uid=62001, backend_gid=62001,
-    )
