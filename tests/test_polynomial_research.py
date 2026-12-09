@@ -188,6 +188,37 @@ class PolynomialConjectureResearchTests(unittest.TestCase):
         # the modelling assumption or turn finite observations into empirical truth.
         self.assertIn("does not prove that the supplied specification models", result["what_was_not_proved"])
 
+    def test_required_tcb_math_rejects_malformed_attestation_digest(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        class FakeExecutor:
+            def execute(self, _source, _payload):
+                return SimpleNamespace(result=SimpleNamespace(
+                    execution_status="EXITED",
+                    exit_code=0,
+                    timed_out=False,
+                    output_limit_exceeded=False,
+                    isolation_status="VERIFIED",
+                    termination_verified=True,
+                    cgroup_removed=True,
+                    cleanup_error=None,
+                    tcb_attestation_artifact_id="z" * 64,
+                    stdout=b"{}",
+                ))
+
+        with patch(
+            "engine.lane_p.LanePExecutor.from_host",
+            return_value=FakeExecutor(),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "complete verified TCB execution"):
+                from engine.polynomial_research import _run_tcb_polynomial_verifier
+                _run_tcb_polynomial_verifier(
+                    SimpleNamespace(artifact_store=object()),
+                    {"op": "var", "name": "x"},
+                    {"op": "var", "name": "x"},
+                )
+
     def test_required_tcb_math_fails_closed_without_external_tcb(self):
         from unittest.mock import patch
 
