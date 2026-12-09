@@ -14,7 +14,7 @@ fail() {
 }
 
 [ "$(id -u)" -eq 0 ] || fail "run with sudo/root"
-for command_name in python3 visudo openssl sha256sum systemctl sudo getent; do
+for command_name in python3 visudo openssl sha256sum systemctl sudo getent bwrap apt-cache apt-get dpkg-deb; do
   command -v "$command_name" >/dev/null 2>&1 || fail "$command_name is required"
 done
 
@@ -107,9 +107,11 @@ fi
 release="$RELEASES/$release_id"
 stage=$(mktemp -d "$RELEASES/.stage.XXXXXX")
 next_link="$APP_ROOT/.current.$release_id.$$"
+bwrap_env_tmp=
 cleanup() {
   [ ! -d "$stage" ] || rm -rf "$stage"
   [ ! -L "$next_link" ] || rm -f "$next_link"
+  [ -z "$bwrap_env_tmp" ] || [ ! -e "$bwrap_env_tmp" ] || rm -f "$bwrap_env_tmp"
 }
 trap cleanup EXIT HUP INT TERM
 
@@ -153,6 +155,25 @@ install -d -o frontier-backend -g frontier-backend -m 0700 /var/lib/forsell-rese
 [ "$(stat -c '%u' /var/lib/forsell-research)" = "$(id -u frontier-backend)" ] || fail "research workspace owner must be frontier-backend"
 [ "$(stat -c '%g' /var/lib/forsell-research)" = "$(id -g frontier-backend)" ] || fail "research workspace group must be frontier-backend"
 [ "$(stat -c '%a' /var/lib/forsell-research)" = "700" ] || fail "research workspace permissions must be 0700"
+
+# The host backend must pin the exact Bubblewrap binary before it can run
+# any mathematical worker. Derive the pin from the authenticated APT package,
+# write a root-owned systemd EnvironmentFile atomically, and fail closed if the
+# installed binary cannot be tied back to its package.
+install -d -o root -g root -m 0755 /etc/frontier-tcb
+[ ! -L /etc/frontier-tcb/bubblewrap.env ] || fail "Bubblewrap identity environment must not be a symlink"
+if [ -e /etc/frontier-tcb/bubblewrap.env ]; then
+  [ -f /etc/frontier-tcb/bubblewrap.env ] || fail "Bubblewrap identity environment must be a regular file"
+  [ "$(stat -c '%u' /etc/frontier-tcb/bubblewrap.env)" = "0" ] || fail "Bubblewrap identity environment must be root-owned"
+fi
+apt-get update -qq
+bwrap_env_tmp=$(mktemp /etc/frontier-tcb/.bubblewrap.env.XXXXXX)
+GITHUB_ENV="$bwrap_env_tmp" python3 "$ROOT/ci/capture_bubblewrap_identity.py"
+[ -s "$bwrap_env_tmp" ] || fail "authenticated Bubblewrap identity capture produced no environment values"
+chown root:root "$bwrap_env_tmp"
+chmod 0644 "$bwrap_env_tmp"
+mv -Tf "$bwrap_env_tmp" /etc/frontier-tcb/bubblewrap.env
+bwrap_env_tmp=
 
 # Provider credentials are operator-managed; only the TCB-bound backend may read them.
 if [ ! -e /etc/forsell/research.env ]; then
