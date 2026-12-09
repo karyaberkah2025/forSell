@@ -69,10 +69,14 @@ class LanePExecutor:
         # aSelf pins resource controls at the systemd Unit cgroup root while
         # clone3 places the worker in its "init" leaf. Keep process-membership
         # checks on the leaf but read memory/pids/CPU limits from the Unit root.
-        from engine.forsell_worker_evidence import ForSellLinuxOSEvidenceCollector
+        from engine.forsell_worker_evidence import (
+            ForSellCgroupV2Manager,
+            ForSellLinuxOSEvidenceCollector,
+        )
         backend.evidence_collector = ForSellLinuxOSEvidenceCollector(
             backend.evidence_collector,
         )
+        backend.cgroup = ForSellCgroupV2Manager(backend.cgroup)
         return cls(artifact_store, backend)
 
     @staticmethod
