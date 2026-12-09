@@ -25,6 +25,7 @@ import signal
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 import uuid
@@ -61,6 +62,20 @@ def run(argv, *, check=True, timeout=30, env=None):
             f"stdout={result.stdout[-4000:]}\nstderr={result.stderr[-4000:]}"
         )
     return result
+
+
+def _backend_log_tail(stream, maximum_bytes=12_000):
+    """Read a bounded tail from the file-backed backend log without changing its offset."""
+    stream.flush()
+    descriptor = stream.fileno()
+    size = os.fstat(descriptor).st_size
+    offset = max(0, size - maximum_bytes)
+    raw = os.pread(descriptor, size - offset, offset)
+    prefix = (
+        f"[{offset} earlier log bytes omitted]\n"
+        if offset else ""
+    )
+    return prefix + raw.decode("utf-8", "replace")
 
 
 def write(path: Path, data: bytes, mode: int, uid: int, gid: int):
@@ -1513,6 +1528,7 @@ def main():
     common_ancestor_procs_before: tuple[int, int, int, int, int, int] | None = None
     common_ancestor_procs_after: tuple[int, int, int, int, int, int] | None = None
     backend_proc = None
+    backend_log = None
     started_units: list[str] = []
     wrapper_path = libexec / "daemon-wrapper"
     evidence = {
@@ -2005,6 +2021,13 @@ def main():
                     + name
                 )
             backend_env[name] = value
+        # File-backed output is intentional: an undrained PIPE can fill while
+        # the backend emits instrumented admission/worker diagnostics. That
+        # would block the child before it writes ready.json, while this process
+        # waits for ready.json. A private unlinked temporary file avoids that
+        # parent/child deadlock and preserves a bounded diagnostic tail.
+        backend_log = tempfile.TemporaryFile(mode="w+b")
+        backend_env["PYTHONUNBUFFERED"] = "1"
         backend_proc = subprocess.Popen(
             [
                 SETPRIV,
@@ -2018,17 +2041,27 @@ def main():
                 "--",
                 str(python), str(backend_script),
             ],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, encoding="utf-8", errors="replace", env=backend_env,
+            stdin=subprocess.DEVNULL, stdout=backend_log, stderr=backend_log,
+            env=backend_env,
         )
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline and not ready.is_file():
             if backend_proc.poll() is not None:
-                out, err = backend_proc.communicate()
-                raise RuntimeError(f"backend enrollment/clone3 probe exited early\n{out}\n{err}")
+                raise RuntimeError(
+                    "backend enrollment/clone3 probe exited early; captured log tail:\\n"
+                    + _backend_log_tail(backend_log)
+                )
+            if os.fstat(backend_log.fileno()).st_size > 8 * 1024 * 1024:
+                raise RuntimeError(
+                    "backend probe log exceeded the 8 MiB diagnostic budget; captured log tail:\\n"
+                    + _backend_log_tail(backend_log)
+                )
             time.sleep(0.1)
         if not ready.is_file():
-            raise TimeoutError("backend did not publish live run/worker probe")
+            raise TimeoutError(
+                "backend did not publish live run/worker probe within 45 seconds; "
+                "captured log tail:\\n" + _backend_log_tail(backend_log)
+            )
         report = json.loads(ready.read_text(encoding="utf-8"))
         if report.get("unit_name") not in started_units:
             started_units.append(report["unit_name"])
@@ -2180,9 +2213,18 @@ def main():
         run(["systemctl", "restart", service], timeout=30)
         wait_socket(socket_path, service, timeout=30)
         go.touch(mode=0o444)
-        out, err = backend_proc.communicate(timeout=45)
+        try:
+            backend_proc.communicate(timeout=45)
+        except subprocess.TimeoutExpired as exc:
+            raise TimeoutError(
+                "backend post-restart/finalize did not terminate within 45 seconds; "
+                "captured log tail:\\n" + _backend_log_tail(backend_log)
+            ) from exc
         if backend_proc.returncode != 0:
-            raise RuntimeError(f"backend post-restart/finalize failed\n{out}\n{err}")
+            raise RuntimeError(
+                "backend post-restart/finalize failed; captured log tail:\\n"
+                + _backend_log_tail(backend_log)
+            )
         if not final_path.is_file():
             raise RuntimeError("backend did not persist final TCB attestation")
         final = json.loads(final_path.read_text(encoding="utf-8"))
@@ -2298,6 +2340,13 @@ def main():
                         )
             if backend_proc.poll() is None:
                 cleanup_errors.append("backend process remains alive after terminate/kill")
+        if backend_log is not None:
+            try:
+                backend_log.close()
+            except OSError as exc:
+                cleanup_errors.append(
+                    f"backend diagnostic log close failed: {type(exc).__name__}: {exc}"
+                )
         for unit in reversed(started_units):
             try:
                 stop = run(["systemctl", "stop", unit], check=False, timeout=12)

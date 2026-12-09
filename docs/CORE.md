@@ -22,14 +22,22 @@ verification, and content-addressed publication.
 ## Provider contract
 
 A ResearchProvider implements `research(ResearchRequest) -> ResearchDraft`.
-It is the adapter boundary for retrieval and reasoning systems. Providers must
-return captured source content, source metadata, atomic claims, explicit
-evidence relations, and limitations. Provider output is untrusted input.
+It is the adapter boundary for retrieval and reasoning systems. Provider output
+is untrusted input and must return captured source material, source metadata,
+atomic claims, explicit evidence relations, and limitations.
 
-The current CLI uses an inline JSON provider. This makes the execution path
-usable and testable now, but it does not perform internet search or claim
-autonomous discovery. Search, Qwen, and Claude adapters are future providers
-and must obey the same contract.
+The command `python -m engine.cli` currently uses `InlineDraftProvider` and
+accepts a researcher-supplied JSON draft. This is a real persistence and
+verification path, but it does not perform internet search or autonomous
+literature discovery.
+
+The separate `engine.hypothesis_cli` path uses the configured provider
+adapters in `engine/model_providers.py` and the literature adapters in
+`engine/literature_sources.py`. It can call configured reasoning services and
+supported literature indexes when the required credentials, network access,
+and provider settings are present. These are deployment prerequisites, not
+guaranteed by the inline CLI. Provider output remains untrusted and is checked
+against the application contracts.
 
 ## Failure and publication semantics
 
