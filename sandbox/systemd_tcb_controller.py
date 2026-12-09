@@ -169,12 +169,12 @@ class SystemdTcbController:
         root_path: Path | None = None,
         leaf_path: Path | None = None,
     ) -> bool:
-        """Prove worker DAC cannot migrate to any cgroup outside its envelope.
+        """Prove worker DAC cannot mutate cgroup topology or termination controls.
 
         The clone3 launcher clears supplementary groups before setting the
         worker UID/GID. Scan the mounted cgroup-v2 tree and fail closed if the
-        worker could write any cgroup directory (create a new child) or any
-        cgroup.procs control file (migrate into an existing cgroup).
+        worker could write a cgroup directory, cgroup.procs, or any present
+        cgroup.kill control. The enrolled run root must expose cgroup.kill.
         """
         if (
             self.worker_uid <= 0
@@ -187,6 +187,7 @@ class SystemdTcbController:
             parent = parent_path.resolve(strict=True)
             if parent != cgroup_root and cgroup_root not in parent.parents:
                 return False
+            root = None
             if root_path is not None and leaf_path is not None:
                 root = root_path.resolve(strict=True)
                 leaf = leaf_path.resolve(strict=True)
@@ -221,14 +222,22 @@ class SystemdTcbController:
                 # The TCB finalizer uses cgroup.kill through its pinned run
                 # directory FD. The delegated backend group may write this
                 # one control file; the worker's cleared credentials may not.
-                kill_st = (directory / "cgroup.kill").stat(follow_symlinks=False)
-                if (
-                    not stat.S_ISREG(kill_st.st_mode)
-                    or self._mode_allows_worker_write(
-                        kill_st, self.worker_uid, self.worker_gid
-                    )
-                ):
-                    return False
+                try:
+                    kill_st = (directory / "cgroup.kill").stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    # Some mounted cgroup-v2 roots do not expose cgroup.kill.
+                    # Missing termination control is fatal only for the exact
+                    # enrolled run root that the TCB must later terminate.
+                    if root is not None and directory == root:
+                        return False
+                else:
+                    if (
+                        not stat.S_ISREG(kill_st.st_mode)
+                        or self._mode_allows_worker_write(
+                            kill_st, self.worker_uid, self.worker_gid
+                        )
+                    ):
+                        return False
 
                 for entry in os.scandir(directory):
                     if entry.is_symlink():

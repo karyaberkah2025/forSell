@@ -455,6 +455,8 @@ def test_worker_dac_closure_premise_rejects_writable_sibling_cgroup(tmp_path):
         directory.mkdir(parents=True, exist_ok=True, mode=0o755)
         (directory / "cgroup.procs").write_text("", encoding="ascii")
         (directory / "cgroup.procs").chmod(0o644)
+        (directory / "cgroup.kill").write_text("", encoding="ascii")
+        (directory / "cgroup.kill").chmod(0o220)
 
     controller = object.__new__(SystemdTcbController)
     controller.cgroup_root = cgroup_root
@@ -477,6 +479,8 @@ def test_worker_dac_closure_premise_rejects_writable_ancestor_directory(tmp_path
         directory.mkdir(parents=True, exist_ok=True, mode=0o755)
         (directory / "cgroup.procs").write_text("", encoding="ascii")
         (directory / "cgroup.procs").chmod(0o644)
+        (directory / "cgroup.kill").write_text("", encoding="ascii")
+        (directory / "cgroup.kill").chmod(0o220)
 
     controller = object.__new__(SystemdTcbController)
     controller.cgroup_root = cgroup_root
