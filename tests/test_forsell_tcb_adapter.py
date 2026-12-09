@@ -91,7 +91,16 @@ def test_lane_p_factory_injects_the_forsell_adapter(monkeypatch):
         def __init__(self, artifact_store, **kwargs):
             observed["artifact_store"] = artifact_store
             observed["kwargs"] = kwargs
-            self.evidence_collector = object()
+            self.evidence_collector = FakeCollector()
+            self.cgroup = FakeCgroup()
+
+    class FakeCollector:
+        def collect(self, *args, **kwargs):
+            raise AssertionError("collect() must not run during adapter composition")
+
+    class FakeCgroup:
+        def resource_usage(self, cgroup_leaf):
+            raise AssertionError("resource_usage() must not run during adapter composition")
 
     class FakeClient:
         pass
@@ -112,3 +121,5 @@ def test_lane_p_factory_injects_the_forsell_adapter(monkeypatch):
     from engine.forsell_worker_evidence import ForSellLinuxOSEvidenceCollector
     assert isinstance(executor.backend.evidence_collector, ForSellLinuxOSEvidenceCollector)
     assert executor.backend.evidence_collector.delegate is not None
+    from engine.forsell_worker_evidence import ForSellCgroupV2Manager
+    assert isinstance(executor.backend.cgroup, ForSellCgroupV2Manager)

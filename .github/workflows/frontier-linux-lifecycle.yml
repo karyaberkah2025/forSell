@@ -129,7 +129,7 @@ jobs:
       - name: Verify exact donor source pins
         run: python scripts/verify_source_pins.py
       - name: Compile Lane P, CI probes and test source
-        run: python -m compileall -q sandbox systemd policy polkit verification ci research tests engine forsell_control
+        run: python -m compileall -q sandbox systemd policy polkit verification ci tests engine forsell_control
       - name: Run independent Pyflakes gate with negative controls
         run: python ci/pyflakes_gate.py ci sandbox engine verification/independent_report_verifier.py forsell_control tests/test_*.py
       - name: Prove delegated cgroup v2 CPU, memory and PID enforcement
@@ -165,6 +165,7 @@ jobs:
             tests/test_tcb_receipt_model.py \
             tests/test_tcb_payload_binding.py \
             tests/test_cgroup_finalization.py \
+            tests/test_cgroup_delegate_setup.py \
             tests/test_systemd_job_events.py \
             tests/test_systemd_unit_pin.py \
             tests/test_sandbox_security_contracts.py \
