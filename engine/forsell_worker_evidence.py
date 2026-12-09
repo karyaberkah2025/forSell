@@ -87,3 +87,20 @@ class ForSellLinuxOSEvidenceCollector:
             limits,
             run_id,
         )
+
+
+class ForSellCgroupV2Manager:
+    """Read resource counters from the aSelf Unit root, not its init leaf."""
+
+    def __init__(self, delegate: Any):
+        if not callable(getattr(delegate, "resource_usage", None)):
+            raise TypeError("cgroup manager delegate must implement resource_usage()")
+        self.delegate = delegate
+
+    def __getattr__(self, name: str):
+        return getattr(self.delegate, name)
+
+    def resource_usage(self, cgroup_leaf: Path) -> dict[str, int]:
+        leaf = Path(cgroup_leaf)
+        ForSellLinuxOSEvidenceCollector._validate_cgroup_layout(leaf)
+        return self.delegate.resource_usage(leaf.parent)
