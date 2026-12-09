@@ -514,7 +514,9 @@ assert client is not None
 # Capture the actual cgroup descriptor and process credentials at the exact
 # clone3 boundary; no aSelf source is patched and no access checks are relaxed.
 import sandbox.execution_backend as _execution_backend
+import sandbox.clone3_enrollment as _clone3_module
 _original_clone3_launcher = _execution_backend.launch_with_native_clone3
+_original_popen = _clone3_module.subprocess.Popen
 
 def _clone3_diagnostics(kwargs):
     diagnostics = {{
@@ -557,13 +559,41 @@ def _clone3_diagnostics(kwargs):
         }}
     except OSError as exc:
         diagnostics["process_status_error"] = type(exc).__name__ + ": " + str(exc)
+    try:
+        for attr in ("/proc/self/attr/current",):
+            diagnostics["lsm_profile"] = Path(attr).read_text(encoding="ascii").strip()
+        for line in Path("/proc/self/status").read_text(encoding="ascii").splitlines():
+            if line.startswith(("Seccomp:", "Seccomp_filters:")):
+                diagnostics[line.split(":", 1)[0]] = line.split(":", 1)[1].strip()
+    except OSError as exc:
+        diagnostics["lsm_status_error"] = type(exc).__name__ + ": " + str(exc)
     return diagnostics
 
 def _instrumented_clone3_launcher(**kwargs):
     diagnostics = _clone3_diagnostics(kwargs)
+    captured = {{}}
+    class _CaptureLauncherProcess(_original_popen):
+        def __init__(self, args, *positional, **options):
+            super().__init__(args, *positional, **options)
+            if isinstance(args, (list, tuple)) and args and args[0] == kwargs["launcher_path"]:
+                captured["process"] = self
     try:
-        return _original_clone3_launcher(**kwargs)
+        _clone3_module.subprocess.Popen = _CaptureLauncherProcess
+        try:
+            return _original_clone3_launcher(**kwargs)
+        finally:
+            _clone3_module.subprocess.Popen = _original_popen
     except Exception as exc:
+        native_process = captured.get("process")
+        if native_process is not None:
+            diagnostics["native_launcher_returncode"] = native_process.returncode
+            if native_process.stderr is not None:
+                try:
+                    diagnostics["native_launcher_stderr"] = native_process.stderr.read(4096).decode(
+                        "utf-8", "replace",
+                    )
+                except Exception:
+                    diagnostics["native_launcher_stderr"] = "unavailable"
         diagnostics["error"] = type(exc).__name__ + ": " + str(exc)
         print(
             "FORESELL_CLONE3_DIAGNOSTICS=" + json.dumps(diagnostics, sort_keys=True),
