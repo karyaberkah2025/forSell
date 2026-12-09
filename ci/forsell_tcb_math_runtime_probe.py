@@ -2055,9 +2055,35 @@ def main():
         deadline = time.monotonic() + 45
         while time.monotonic() < deadline and not ready.is_file():
             if backend_proc.poll() is not None:
+                run_unit = f"frontier-run@{evidence['run_id']}.service"
+                diagnostic_units = (
+                    run_unit,
+                    evidence.get("service", ""),
+                    f"frontier-wal-anchor-runtime-{token}.service",
+                )
+                systemd_diagnostics = []
+                for diagnostic_unit in diagnostic_units:
+                    if not diagnostic_unit:
+                        continue
+                    status = run(
+                        ["systemctl", "status", diagnostic_unit, "--no-pager"],
+                        check=False, timeout=8,
+                    )
+                    journal = run(
+                        ["journalctl", "-u", diagnostic_unit, "--no-pager", "-n", "100"],
+                        check=False, timeout=8,
+                    )
+                    systemd_diagnostics.append(
+                        f"\\n--- {diagnostic_unit} status ---\\n"
+                        + status.stdout[-5000:] + status.stderr[-2000:]
+                        + f"\\n--- {diagnostic_unit} journal ---\\n"
+                        + journal.stdout[-10000:] + journal.stderr[-2000:]
+                    )
                 raise RuntimeError(
                     "backend enrollment/clone3 probe exited early; captured log tail:\\n"
                     + _backend_log_tail(backend_log)
+                    + "\\nSYSTEMD_DIAGNOSTICS:"
+                    + "".join(systemd_diagnostics)
                 )
             if os.fstat(backend_log.fileno()).st_size > 8 * 1024 * 1024:
                 raise RuntimeError(
