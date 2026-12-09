@@ -536,11 +536,11 @@ def _instrumented_collect_worker_evidence(
         )
         print(
             "FORESELL_WORKER_EVIDENCE_COLLECTION_PASS="
-            + json.dumps({
+            + json.dumps({{
                 "run_id": evidence_run_id,
                 "checks": evidence.get("checks"),
                 "cgroup": evidence.get("cgroup"),
-            }, sort_keys=True),
+            }}, sort_keys=True),
             file=sys.stderr, flush=True,
         )
         return evidence
