@@ -1476,6 +1476,27 @@ else:
 print(json.dumps(result, sort_keys=True))
 '''
 
+RUN_TEMPLATE_HELPER_MARKER = "/usr/libexec/frontier/cgroup_delegate_setup.py"
+RUN_TEMPLATE_CWD_MARKER = "WorkingDirectory=/opt/frontier"
+
+
+def render_run_template(template_source: str, delegation_helper: Path) -> str:
+    """Adapt the byte-pinned frontier-run@.service to a disposable host.
+
+    The pinned template runs a cgroup-owning placeholder (sleep infinity) with
+    WorkingDirectory=/opt/frontier, which a disposable host does not have; systemd
+    then fails the unit with status=200/CHDIR before enrollment can proceed. The
+    placeholder needs no particular directory, so the disposable copy uses "/".
+    """
+    if RUN_TEMPLATE_HELPER_MARKER not in template_source:
+        raise RuntimeError("run-unit cgroup delegation helper path is not declared")
+    if template_source.count(RUN_TEMPLATE_CWD_MARKER) != 1:
+        raise RuntimeError("run-unit working directory contract changed")
+    return template_source.replace(
+        RUN_TEMPLATE_HELPER_MARKER, str(delegation_helper)
+    ).replace(RUN_TEMPLATE_CWD_MARKER, "WorkingDirectory=/")
+
+
 def main():
     # Executed as ci/<script>.py, so the repository root is not on sys.path.
     sys.path.insert(0, str(REPO))
@@ -1805,11 +1826,10 @@ def main():
         )
         write(service_path, service_source.encode(), 0o644, 0, 0)
         _register_owned_path(service_path, owned_paths)
-        template_source = (REPO / "systemd/frontier-run@.service").read_text(encoding="utf-8")
-        template_marker = "/usr/libexec/frontier/cgroup_delegate_setup.py"
-        if template_marker not in template_source:
-            raise RuntimeError("run-unit cgroup delegation helper path is not declared")
-        template_source = template_source.replace(template_marker, str(delegation_helper))
+        template_source = render_run_template(
+            (REPO / "systemd/frontier-run@.service").read_text(encoding="utf-8"),
+            delegation_helper,
+        )
         write(run_template_path, template_source.encode(), 0o644, 0, 0)
         _register_owned_path(run_template_path, owned_paths)
 

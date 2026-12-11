@@ -56,6 +56,7 @@ getent group frontier-backend >/dev/null 2>&1 || fail "install/configure the aSe
 getent group frontier-tcb >/dev/null 2>&1 || fail "install/configure the aSelf frontier-tcb group first"
 id frontier-backend >/dev/null 2>&1 || fail "install/configure the aSelf frontier-backend user first"
 id frontier-tcb >/dev/null 2>&1 || fail "install/configure the aSelf frontier-tcb user first"
+[ -d /opt/frontier ] || fail "install the aSelf runtime at /opt/frontier first (frontier-tcb.service and frontier-run@.service use it as WorkingDirectory)"
 systemctl cat frontier-tcb.service >/dev/null 2>&1 || fail "frontier-tcb.service must be installed by aSelf first"
 id bedrock-mon >/dev/null 2>&1 || useradd -r -M -s /usr/sbin/nologin -g bedrock-api -G bedrock,bedrock-ctl bedrock-mon
 usermod -aG bedrock,bedrock-ctl bedrock-mon
