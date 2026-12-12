@@ -61,8 +61,15 @@ def grant_group_write_to_cgroup_kill(
     *,
     backend_uid: int,
     backend_gid: int,
+    adopt_root_owned: bool = False,
 ) -> tuple[int, int, int]:
-    """Use the backend-owned cgroup inode to add only its group-write bit."""
+    """Use the backend-owned cgroup inode to add only its group-write bit.
+
+    systemd 255 delegates the cgroup directory and cgroup.procs to the unit user but leaves
+    cgroup.kill at the kernel default root:root 0200. With adopt_root_owned=True (root-run
+    ExecStartPost=+ step only) such a still-default, non-world-writable file is handed to
+    the backend identity first; any other owner is refused exactly as before.
+    """
     directory_st = os.fstat(directory_fd)
     if (
         not stat.S_ISDIR(directory_st.st_mode)
@@ -72,13 +79,30 @@ def grant_group_write_to_cgroup_kill(
     ):
         raise PermissionError("delegated run cgroup ownership/type does not match frontier-backend")
 
-    fd = os.open(
-        "cgroup.kill",
-        os.O_WRONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0),
-        dir_fd=directory_fd,
-    )
+    try:
+        fd = os.open(
+            "cgroup.kill",
+            os.O_WRONLY | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0),
+            dir_fd=directory_fd,
+        )
+    except PermissionError as exc:
+        observed = os.stat("cgroup.kill", dir_fd=directory_fd, follow_symlinks=False)
+        raise PermissionError(
+            "cannot open cgroup.kill for writing "
+            f"(owner={observed.st_uid}:{observed.st_gid} mode={oct(stat.S_IMODE(observed.st_mode))} "
+            f"euid={os.geteuid()})"
+        ) from exc
     try:
         before = os.fstat(fd)
+        if (
+            adopt_root_owned
+            and stat.S_ISREG(before.st_mode)
+            and before.st_uid == 0
+            and before.st_gid == 0
+            and not (stat.S_IMODE(before.st_mode) & stat.S_IWOTH)
+        ):
+            os.fchown(fd, backend_uid, backend_gid)
+            before = os.fstat(fd)
         mode = stat.S_IMODE(before.st_mode)
         if (
             not stat.S_ISREG(before.st_mode)
@@ -87,7 +111,10 @@ def grant_group_write_to_cgroup_kill(
             or not (mode & stat.S_IWUSR)
             or (mode & stat.S_IWOTH)
         ):
-            raise PermissionError("cgroup.kill is not a private backend-owned control file")
+            raise PermissionError(
+                "cgroup.kill is not a private backend-owned control file "
+                f"(owner={before.st_uid}:{before.st_gid} mode={oct(mode)})"
+            )
 
         os.fchmod(fd, mode | stat.S_IWGRP)
         after = os.fstat(fd)
@@ -109,15 +136,23 @@ def configure_current_run_unit(
     cgroup_root: str = "/sys/fs/cgroup",
     proc_cgroup_path: str = "/proc/self/cgroup",
 ) -> tuple[int, int, int]:
+    backend_uid = pwd.getpwnam("frontier-backend").pw_uid
+    backend_gid = grp.getgrnam("frontier-backend").gr_gid
     uid, gid = os.geteuid(), os.getegid()
-    if (
-        pwd.getpwuid(uid).pw_name != "frontier-backend"
-        or grp.getgrgid(gid).gr_name != "frontier-backend"
-    ):
-        raise PermissionError("cgroup delegation helper must run as frontier-backend")
+    if (uid, gid) == (backend_uid, backend_gid):
+        adopt_root_owned = False
+    elif uid == 0:
+        adopt_root_owned = True  # the ExecStartPost=+ step adopts the root-owned cgroup.kill
+    else:
+        raise PermissionError(
+            "cgroup delegation helper must run as frontier-backend, "
+            "or as root from the ExecStartPost=+ step"
+        )
 
     with open(proc_cgroup_path, "r", encoding="ascii") as stream:
-        cgroup_path = resolve_unit_cgroup(unit_name, stream.read())
+        proc_cgroup = stream.read()
+    cgroup_path = resolve_unit_cgroup(unit_name, proc_cgroup)
+    membership = [line[3:] for line in proc_cgroup.splitlines() if line.startswith("0::")][0]
 
     flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_NOFOLLOW", 0)
     root_fd = os.open(cgroup_root, flags)
@@ -127,7 +162,10 @@ def configure_current_run_unit(
             unit_fd = os.open(unit_name, flags, dir_fd=slice_fd)
             try:
                 result = grant_group_write_to_cgroup_kill(
-                    unit_fd, backend_uid=uid, backend_gid=gid,
+                    unit_fd,
+                    backend_uid=backend_uid,
+                    backend_gid=backend_gid,
+                    adopt_root_owned=adopt_root_owned,
                 )
             finally:
                 os.close(unit_fd)
@@ -137,7 +175,7 @@ def configure_current_run_unit(
         os.close(root_fd)
     print(
         "FRONTIER_CGROUP_KILL_GROUP_ACCESS=PASS "
-        f"unit={unit_name} cgroup={cgroup_path} "
+        f"unit={unit_name} cgroup={cgroup_path} membership={membership} "
         f"device={result[0]} inode={result[1]} mode={oct(result[2])}",
         flush=True,
     )

@@ -145,7 +145,9 @@
       "based_on_blob": "cafc94639e59bb70658cac19a3e8973d0c14f56c",
       "hardening": [
         "accepts exactly the unit .control subgroup used by systemd >= 254 for ExecStartPost=",
-        "reports the observed cgroup membership when the run-cgroup contract is violated"
+        "reports the observed cgroup membership when the run-cgroup contract is violated",
+        "adopts a still-default root:root, non-world-writable cgroup.kill from the root ExecStartPost=+ step only (systemd 255 does not delegate it)",
+        "reports owner and mode when cgroup.kill cannot be opened or is not backend-owned"
       ],
       "original": "vendor/aself/sandbox/cgroup_delegate_setup.py"
     }

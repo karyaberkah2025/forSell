@@ -1477,6 +1477,7 @@ print(json.dumps(result, sort_keys=True))
 '''
 
 RUN_TEMPLATE_HELPER_MARKER = "/usr/libexec/frontier/cgroup_delegate_setup.py"
+RUN_TEMPLATE_EXEC_START_POST = f"ExecStartPost=/usr/bin/python3 {RUN_TEMPLATE_HELPER_MARKER} %n"
 RUN_TEMPLATE_CWD_MARKER = "WorkingDirectory=/opt/frontier"
 
 
@@ -1487,13 +1488,17 @@ def render_run_template(template_source: str, delegation_helper: Path) -> str:
     WorkingDirectory=/opt/frontier, which a disposable host does not have; systemd
     then fails the unit with status=200/CHDIR before enrollment can proceed. The
     placeholder needs no particular directory, so the disposable copy uses "/".
+
+    systemd 255 leaves cgroup.kill root-owned, so the helper step runs as root
+    (ExecStartPost=+) and only adopts that one control file; see the helper.
     """
-    if RUN_TEMPLATE_HELPER_MARKER not in template_source:
+    if template_source.count(RUN_TEMPLATE_EXEC_START_POST) != 1:
         raise RuntimeError("run-unit cgroup delegation helper path is not declared")
     if template_source.count(RUN_TEMPLATE_CWD_MARKER) != 1:
         raise RuntimeError("run-unit working directory contract changed")
     return template_source.replace(
-        RUN_TEMPLATE_HELPER_MARKER, str(delegation_helper)
+        RUN_TEMPLATE_EXEC_START_POST,
+        f"ExecStartPost=+/usr/bin/python3 {delegation_helper} %n",
     ).replace(RUN_TEMPLATE_CWD_MARKER, "WorkingDirectory=/")
 
 

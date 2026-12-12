@@ -31,7 +31,7 @@ def test_rendered_template_no_longer_depends_on_opt_frontier():
 def test_rendered_template_points_at_the_disposable_helper():
     helper = Path("/usr/libexec/frontier-tcb-runtime-x/helper.py")
     rendered = _probe().render_run_template(TEMPLATE, helper)
-    assert f"ExecStartPost=/usr/bin/python3 {helper} %n" in rendered
+    assert f"ExecStartPost=+/usr/bin/python3 {helper} %n" in rendered
     assert "/usr/libexec/frontier/cgroup_delegate_setup.py" not in rendered
 
 

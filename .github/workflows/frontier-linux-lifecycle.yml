@@ -145,7 +145,7 @@ jobs:
       - name: Run root-required TCB ownership adversarial test
         run: |
           python_bin="$(command -v python)"
-          sudo "$python_bin" -m pytest -q -rs tests/test_tcb_runtime_probe_cleanup.py
+          sudo "$python_bin" -m pytest -q -rs tests/test_tcb_runtime_probe_cleanup.py tests/test_forsell_cgroup_kill_adoption.py
       - name: Run Lane P contracts and failure-path tests
         run: |
           sudo sh -c 'printf "%s\n" "$1" > "$2/init/cgroup.procs"' _ "$BASHPID" "$FRONTIER_CGROUP_PARENT"
