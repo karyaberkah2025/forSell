@@ -132,10 +132,13 @@ jobs:
           sudo install -m 0644 -o root -g root /tmp/vmlinuz /var/lib/bedrock/img/vmlinuz
           sudo install -m 0644 -o root -g root /tmp/initramfs.gz /var/lib/bedrock/img/initramfs.gz
           sudo usermod -aG bedrock,bedrock-ctl runner
+          # Principal uji untuk kontrak sudoers grup bedrock-ctl (bedrock-mon hanya ada di host terpadu).
+          sudo useradd -r -M -s /usr/sbin/nologin -g bedrock -G bedrock,bedrock-ctl bedrock-ctl-probe
       - name: Exercise isolated per-run UID, guest broker and cleanup
         run: |
-          sudo -n setpriv --reuid=runner --regid=bedrock --init-groups             env "PATH=$PATH" "HOME=$HOME"             BEDROCK_KERNEL=/var/lib/bedrock/img/vmlinuz             BEDROCK_INITRD=/var/lib/bedrock/img/initramfs.gz             BEDROCK_REQUIRE_VM=1 BEDROCK_DRIVER=systemd             python -m pytest -v -rs               tests/bedrock/test_isolation_vm.py               tests/bedrock/test_qemu_vm.py               tests/bedrock/test_qemu_broker.py               tests/bedrock/test_qemu_attacks.py               tests/bedrock/test_isolation_state.py               tests/bedrock/test_sudoers.py               tests/bedrock/test_isolation_secrets.py               tests/bedrock/test_isolation_memory.py
+          sudo -n setpriv --reuid=runner --regid=bedrock --init-groups             env "PATH=$PATH" "HOME=$HOME"             BEDROCK_KERNEL=/var/lib/bedrock/img/vmlinuz             BEDROCK_INITRD=/var/lib/bedrock/img/initramfs.gz             BEDROCK_REQUIRE_VM=1 BEDROCK_DRIVER=systemd BEDROCK_CTL_PRINCIPAL=bedrock-ctl-probe             python -m pytest -v -rs               tests/bedrock/test_isolation_vm.py               tests/bedrock/test_qemu_vm.py               tests/bedrock/test_qemu_broker.py               tests/bedrock/test_qemu_attacks.py               tests/bedrock/test_isolation_state.py               tests/bedrock/test_sudoers.py               tests/bedrock/test_isolation_secrets.py               tests/bedrock/test_isolation_memory.py
       - name: Exercise QEMU hardening and guest attack tests
+        if: ${{ !cancelled() }}
         env:
           BEDROCK_KERNEL: /tmp/vmlinuz
           BEDROCK_INITRD: /tmp/initramfs.gz
@@ -230,6 +233,9 @@ jobs:
           sudo install -m 0644 -o root -g root /tmp/vmlinuz /var/lib/bedrock/img/vmlinuz
           sudo install -m 0644 -o root -g root /tmp/initramfs.gz /var/lib/bedrock/img/initramfs.gz
           sudo usermod -aG bedrock,bedrock-ctl runner
+      - name: Verify BedRock sudoers contract with the real monitor principal
+        run: |
+          sudo -n setpriv --reuid=runner --regid=bedrock --init-groups env "PATH=$PATH" "HOME=$HOME" BEDROCK_REQUIRE_VM=1 python -m pytest -v -rs tests/bedrock/test_sudoers.py
       - name: Provision test-only service credentials
         run: |
           set -e

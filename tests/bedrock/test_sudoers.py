@@ -5,6 +5,9 @@ import pytest
 
 LAUNCHER = "/usr/local/sbin/bedrock-launch"
 REQUIRE = os.environ.get("BEDROCK_REQUIRE_VM") == "1"
+# Principal yang menjalankan Monitor: bedrock-mon pada host terpadu forSell; job BedRock-only
+# menyediakan principal uji sendiri dengan keanggotaan grup yang sama (bedrock, bedrock-ctl).
+PRINCIPAL = os.environ.get("BEDROCK_CTL_PRINCIPAL", "bedrock-mon")
 pytestmark = pytest.mark.skipif(
     not os.path.exists(LAUNCHER) and not REQUIRE,
     reason="butuh peluncur dan sudoers terpasang")
@@ -29,8 +32,10 @@ def test_vm_user_cannot_use_launcher_via_sudo():
 
 
 def test_monitor_user_can_use_only_the_launcher():
-    ok = as_user("bedrock-mon", "bedrock,bedrock-ctl", "sudo", "-n", LAUNCHER, "destroy", "zz2")
+    ctl = as_user(PRINCIPAL, "bedrock,bedrock-ctl", "/usr/bin/id", "-u")   # kontrol: principal ada
+    assert ctl.returncode == 0 and ctl.stdout.strip().isdigit(), (PRINCIPAL, ctl.stderr)
+    ok = as_user(PRINCIPAL, "bedrock,bedrock-ctl", "sudo", "-n", LAUNCHER, "destroy", "zz2")
     assert ok.returncode == 0, ok.stderr
     for cmd in (["/usr/bin/id"], [LAUNCHER, "bogus"]):
-        r = as_user("bedrock-mon", "bedrock,bedrock-ctl", "sudo", "-n", *cmd)
+        r = as_user(PRINCIPAL, "bedrock,bedrock-ctl", "sudo", "-n", *cmd)
         assert sudo_refused(r), (cmd, r.returncode, r.stdout, r.stderr)

@@ -30,8 +30,14 @@ def resolve_unit_cgroup(unit_name: str, proc_cgroup: str) -> str:
     if len(unified) != 1:
         raise ValueError("process does not have one unified cgroup-v2 membership")
     expected = _CGROUP_PREFIX + unit_name
-    if unified[0] not in {expected, expected + "/init"}:
-        raise ValueError("ExecStartPost is not running in its exact delegated run cgroup")
+    # systemd >= 254 starts control processes (ExecStartPost=) of a Delegate=yes unit in the
+    # unit .control subgroup. Exactly that one child is accepted, nothing deeper.
+    allowed = {expected, expected + "/init", expected + "/.control"}
+    if unified[0] not in allowed:
+        raise ValueError(
+            "ExecStartPost is not running in its exact delegated run cgroup "
+            f"(found {unified[0]!r}, allowed {sorted(allowed)!r})"
+        )
     return expected
 
 

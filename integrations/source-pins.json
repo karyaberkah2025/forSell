@@ -112,8 +112,8 @@
         "ci/tcb_runtime_deployment_probe.py": "b0f4162e4f160cc5571a505ed4c37ed373b7d2bf",
         "requirements-ci-static.txt": "a41d1f6275aeb9602a388961159097470b718168",
         "tests/test_clone3_native_build.py": "f02fea75357c3f11c3ccfc54a0df9e411ed8c705",
-        "sandbox/cgroup_delegate_setup.py": "cafc94639e59bb70658cac19a3e8973d0c14f56c",
-        "tests/test_cgroup_delegate_setup.py": "ab8fac524cda095c03eded9dad90c645a44adcee"
+        "tests/test_cgroup_delegate_setup.py": "ab8fac524cda095c03eded9dad90c645a44adcee",
+        "vendor/aself/sandbox/cgroup_delegate_setup.py": "cafc94639e59bb70658cac19a3e8973d0c14f56c"
       },
       "imported_runtime": "undefined, ci/ runtime deployment and hardening probes, research/ worker-admission probe",
       "imported_tests": "undefined, native clone3 compiler/build test"
@@ -138,6 +138,16 @@
         "canonical_utf8": "{\"a\":1,\"b\":true,\"c\":\"x\\\\u000a\"}",
         "artifact_id": "d877182002b43f1983ffab40d6ef5f1bc112612c4001cd7a22bd3b7a8dc62601"
       }
+    },
+    "sandbox/cgroup_delegate_setup.py": {
+      "based_on_repository": "karyaberkah2025/aSelf",
+      "based_on_commit": "5b2b99634fedafd0e5c1aa9c562461fc4fd737d2",
+      "based_on_blob": "cafc94639e59bb70658cac19a3e8973d0c14f56c",
+      "hardening": [
+        "accepts exactly the unit .control subgroup used by systemd >= 254 for ExecStartPost=",
+        "reports the observed cgroup membership when the run-cgroup contract is violated"
+      ],
+      "original": "vendor/aself/sandbox/cgroup_delegate_setup.py"
     }
   }
 }
